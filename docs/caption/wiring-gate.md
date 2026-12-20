@@ -45,7 +45,7 @@
 - [x] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
 - [x] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
 - [x] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
-- [ ] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
+- [x] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
 - [ ] 10. 登记 B2–B5 为 dropped（写面越界）并写下一 run 入口；台账闭合 | check: 条目 10 | deps: 9
 
 ## Entries
@@ -152,4 +152,15 @@
 - Did: `test/wiring.test.mjs`（7 条：夹具扫描、坏图中断性、缺根、CLI PASS/FAIL、`--json`）、
   `test/reconcile.test.mjs`（7 条：默认根/安装点名/MISMATCH/store 存在但 claims 仍 null/自定义 storeRoot/UNKNOWN/数字同源）。
 - Evidence: `npm test` → `tests 31 · pass 31 · fail 0`（validate 14 + fixtures 4 + wiring 7 + reconcile 7，含子进程 CLI 两次）。
+- Outcome: done
+
+## 9. 真入口一步（不是单测）
+
+- Saw: 前八条的绿都是通过 `node --test` 或单条命令得到的；按规矩还要走一次"人怎么用"。
+- Decided: 用 README 将写的顺序 `npm test && npm run gate && npm run reconcile`，在新 shell 里跑，不借测试框架。
+- Did: 三条命令串跑，各自落日志。
+- Evidence:
+  - `TEST: exit 0` · `tests 31 · pass 31 · fail 0`
+  - `GATE: exit 0` · `result: PASS · unsettled=9 (max 9) · todo=4`
+  - `RECONCILE: exit 0` · `判定: MATCH` · `store: absent` · `claims: null` · 结论「不可对账：记忆侧未安装…claim 侧为 null」
 - Outcome: done
