@@ -42,7 +42,7 @@
 - [x] 3. `contract/schema.json` + `validate.mjs`（六种形状、错误带字段路径） | check: `node --test test/validate.test.mjs` | deps: 2
 - [x] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
 - [x] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
-- [ ] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
+- [x] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
 - [ ] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
 - [ ] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
 - [ ] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
@@ -112,4 +112,18 @@
   修 `contract/validate.mjs` 与 `contract/schema.json` 的 `from` 规则。
 - Evidence: `npm run gate` → `result: PASS · unsettled=9 (max 9) · todo=4`，exit 0；
   A 段 `535 局 / 79277 节点 / 88184 边`、`residue=3 candidate=6`。
+- Outcome: done
+
+## 6. 破守卫证明（四次故意破坏 + 还原）
+
+- Saw: 上一轮 gate 是绿的，但"绿"本身不证明它会在该红的时候红。
+- Decided: 四种破坏各打一处，覆盖 A/B/C/D 四段；破坏全部在临时副本或临时 root 上做，**不碰真库**。
+- Did: ①抽掉 `closed-set.json` 的 `candidate`；②把 `maxUnsettled` 从 9 调到 8；③用 `--root` 指向装着坏图的临时目录；
+  ④放一个没人 import 的 `contract/zz-unwired.mjs`；每项跑完立刻还原。
+- Evidence:
+  - ① `exit=1` · `✗ closed-set.json ≡ names.mjs — enums.danglingKinds.2: "live-unsettled" != "candidate"`
+  - ② `exit=1` · `✗ 棘轮 maxUnsettled=8 — unsettled=9 ... 只许靠清理下降，不许改预算`
+  - ③ `exit=1` · `✗ 逐图校验 — 3 处不合契约：bad/version graph/version；bad/nodes.n1.kind node/kind；bad/edges.e1.ts edge/id`
+  - ④ `exit=1` · `✗ 生产文件可达 — 无入口且不在 allowlist：contract/zz-unwired.mjs`
+  - 还原后 `exit=0` · `result: PASS · unsettled=9 (max 9) · todo=4`
 - Outcome: done
