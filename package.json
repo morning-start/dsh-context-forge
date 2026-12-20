@@ -1,0 +1,16 @@
+{
+  "name": "dsh-compress-memory-container",
+  "version": "0.1.0",
+  "private": true,
+  "description": "压缩与记忆之间的接线层：契约、接线闸门、对账探针（不改两个插件，只做可复算的检查）",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "names": "node scripts/gen-closed-set.mjs",
+    "names:write": "node scripts/gen-closed-set.mjs --write",
+    "gate": "node scripts/wiring.mjs --check",
+    "reconcile": "node scripts/reconcile.mjs",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}

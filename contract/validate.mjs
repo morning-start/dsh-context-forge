@@ -1,0 +1,288 @@
+/**
+ * contract/validate.mjs —— 六种形状的校验器。纯函数，零依赖，不读盘。
+ *
+ * 设计约束：
+ *   · 枚举**只**从 `contract/names.mjs` 来（这里有名字字面量就是漂移源）；
+ *   · 输入可以是任何东西（garbage in 不抛异常，返回 errors）；
+ *   · 每个错误都带 `path`（如 `edges.e39.result`），因为"哪条边坏了"是修复的唯一线索；
+ *   · 不认识 shape 时返回 `contract/unknown-shape`，而不是默默通过。
+ */
+import {
+  GRAPH_VERSION,
+  EDGE_RESULTS,
+  NODE_KINDS,
+  CLAIM_KINDS,
+  SETTLED_BY,
+  BUDGET_OWNERS,
+  REQUIRED,
+} from "./names.mjs";
+
+/** @typedef {{path:string, code:string, message:string}} ValidationError */
+/** @typedef {{ok:boolean, errors:ValidationError[]}} ValidationResult */
+
+const ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\/)/;
+
+/**
+ * @param {unknown} value
+ * @param {string} kind graph|claim|roots|settled|budget
+ * @returns {ValidationResult}
+ */
+export function validate(kind, value) {
+  switch (kind) {
+    case "graph":
+      return validateGraph(value);
+    case "claim":
+      return validateClaim(value);
+    case "roots":
+      return validateRoots(value);
+    case "settled":
+      return validateSettled(value);
+    case "budget":
+      return validateBudget(value);
+    default:
+      return result([{ path: "", code: "contract/unknown-shape", message: `unknown shape: ${String(kind)}` }]);
+  }
+}
+
+/** @param {unknown} graph @returns {ValidationResult} */
+export function validateGraph(graph) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(graph)) {
+    return result([{ path: "", code: "graph/nodes", message: "graph must be an object" }]);
+  }
+  required(errors, graph, "graph", "");
+  if (graph.version !== GRAPH_VERSION) {
+    errors.push({
+      path: "version",
+      code: "graph/version",
+      message: `graph.version must be ${GRAPH_VERSION}, got ${JSON.stringify(graph.version)}`,
+    });
+  }
+  if (!isObject(graph.nodes)) {
+    errors.push({ path: "nodes", code: "graph/nodes", message: "graph.nodes must be an object keyed by node id" });
+  } else {
+    for (const [key, node] of Object.entries(graph.nodes)) {
+      const at = `nodes.${key}`;
+      if (!isObject(node)) {
+        errors.push({ path: at, code: "graph/nodes", message: "node must be an object" });
+        continue;
+      }
+      requiredFields(errors, node, "node", at);
+      if (node.id !== key) {
+        errors.push({ path: `${at}.id`, code: "node/kind", message: `node.id must equal its key (${key})` });
+      }
+      if (!NODE_KINDS.includes(node.kind)) {
+        errors.push({
+          path: `${at}.kind`,
+          code: "node/kind",
+          message: `node.kind must be one of ${NODE_KINDS.join("|")}, got ${JSON.stringify(node.kind)}`,
+        });
+      }
+    }
+  }
+  if (!isObject(graph.edges)) {
+    errors.push({ path: "edges", code: "graph/edges", message: "graph.edges must be an object keyed by edge id" });
+  } else {
+    for (const [key, edge] of Object.entries(graph.edges)) {
+      const at = `edges.${key}`;
+      if (!isObject(edge)) {
+        errors.push({ path: at, code: "graph/edges", message: "edge must be an object" });
+        continue;
+      }
+      requiredFields(errors, edge, "edge", at);
+      if (edge.id !== key) {
+        errors.push({ path: `${at}.id`, code: "edge/id", message: `edge.id must equal its key (${key})` });
+      }
+      if (typeof edge.from !== "string" || edge.from === "") {
+        errors.push({ path: `${at}.from`, code: "edge/from", message: "edge.from must be a non-empty node id" });
+      }
+      if (!EDGE_RESULTS.includes(edge.result)) {
+        errors.push({
+          path: `${at}.result`,
+          code: "edge/result",
+          message: `edge.result must be one of ${EDGE_RESULTS.join("|")}, got ${JSON.stringify(edge.result)}`,
+        });
+      }
+      if (!Number.isFinite(Number(edge.ts))) {
+        errors.push({ path: `${at}.ts`, code: "edge/id", message: "edge.ts must be a finite timestamp" });
+      }
+    }
+  }
+  return result(errors);
+}
+
+/** @param {unknown} claim @returns {ValidationResult} */
+export function validateClaim(claim) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(claim)) return result([{ path: "", code: "claim/id", message: "claim must be an object" }]);
+  requiredFields(errors, claim, "claim", "");
+  if (typeof claim.id !== "string" || claim.id === "") {
+    errors.push({ path: "id", code: "claim/id", message: "claim.id must be a non-empty string" });
+  }
+  if (!CLAIM_KINDS.includes(claim.kind)) {
+    errors.push({
+      path: "kind",
+      code: "claim/kind",
+      message: `claim.kind must be one of ${CLAIM_KINDS.join("|")}, got ${JSON.stringify(claim.kind)}`,
+    });
+  }
+  if (typeof claim.scopeKey !== "string" || claim.scopeKey === "") {
+    errors.push({ path: "scopeKey", code: "claim/scopeKey", message: "claim.scopeKey must be a non-empty string" });
+  }
+  if (!Array.isArray(claim.support) || claim.support.length === 0) {
+    errors.push({ path: "support", code: "claim/support", message: "claim.support must be a non-empty array" });
+  } else {
+    claim.support.forEach((item, index) => {
+      const at = `support.${index}`;
+      if (!isObject(item)) {
+        errors.push({ path: at, code: "claim/support", message: "support entry must be an object" });
+        return;
+      }
+      requiredFields(errors, item, "support", at);
+      if (typeof item.episode !== "string" || item.episode === "") {
+        errors.push({ path: `${at}.episode`, code: "claim/support", message: "support.episode must be an episode id" });
+      }
+      if (!Number.isInteger(item.seq) || item.seq < 0) {
+        errors.push({ path: `${at}.seq`, code: "claim/support", message: "support.seq must be a non-negative integer" });
+      }
+      if (typeof item.quote !== "string" || item.quote.trim() === "") {
+        errors.push({ path: `${at}.quote`, code: "claim/support", message: "support.quote must be verbatim text" });
+      }
+    });
+  }
+  return result(errors);
+}
+
+/** @param {unknown} roots @returns {ValidationResult} */
+export function validateRoots(roots) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(roots)) return result([{ path: "", code: "roots/graphRoot", message: "roots must be an object" }]);
+  requiredFields(errors, roots, "roots", "");
+  for (const key of ["graphRoot", "dshHome"]) {
+    if (typeof roots[key] !== "string" || !ABSOLUTE.test(roots[key])) {
+      errors.push({
+        path: key,
+        code: key === "graphRoot" ? "roots/graphRoot" : "roots/dshHome",
+        message: `${key} must be an absolute path, got ${JSON.stringify(roots[key])}`,
+      });
+    }
+  }
+  if (!Number.isFinite(Number(roots.writtenAt))) {
+    errors.push({ path: "writtenAt", code: "roots/graphRoot", message: "writtenAt must be a finite timestamp" });
+  }
+  return result(errors);
+}
+
+/** @param {unknown} settled @returns {ValidationResult} */
+export function validateSettled(settled) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(settled)) return result([{ path: "", code: "settled/edgeId", message: "settled must be an object" }]);
+  requiredFields(errors, settled, "settled", "");
+  if (typeof settled.edgeId !== "string" || settled.edgeId === "") {
+    errors.push({ path: "edgeId", code: "settled/edgeId", message: "settled.edgeId must be a non-empty string" });
+  }
+  if (!SETTLED_BY.includes(settled.by)) {
+    errors.push({
+      path: "by",
+      code: "settled/by",
+      message: `settled.by must be one of ${SETTLED_BY.join("|")}, got ${JSON.stringify(settled.by)}`,
+    });
+  }
+  if (typeof settled.episode !== "string" || settled.episode === "") {
+    errors.push({ path: "episode", code: "settled/edgeId", message: "settled.episode must be an episode id" });
+  }
+  if (!Number.isFinite(Number(settled.settledAt))) {
+    errors.push({ path: "settledAt", code: "settled/edgeId", message: "settledAt must be a finite timestamp" });
+  }
+  return result(errors);
+}
+
+/** @param {unknown} budget @returns {ValidationResult} */
+export function validateBudget(budget) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(budget)) return result([{ path: "", code: "budget/stepCapTokens", message: "budget must be an object" }]);
+  requiredFields(errors, budget, "budget", "");
+  if (!Number.isInteger(budget.stepCapTokens) || budget.stepCapTokens <= 0) {
+    errors.push({
+      path: "stepCapTokens",
+      code: "budget/stepCapTokens",
+      message: "budget.stepCapTokens must be a positive integer",
+    });
+  }
+  if (!BUDGET_OWNERS.includes(budget.owner)) {
+    errors.push({
+      path: "owner",
+      code: "budget/owner",
+      message: `budget.owner must be one of ${BUDGET_OWNERS.join("|")}, got ${JSON.stringify(budget.owner)}`,
+    });
+  }
+  if (!Number.isFinite(Number(budget.updatedAt))) {
+    errors.push({ path: "updatedAt", code: "budget/stepCapTokens", message: "updatedAt must be a finite timestamp" });
+  }
+  return result(errors);
+}
+
+/** @param {ValidationError[]} errors @returns {ValidationResult} */
+function result(errors) {
+  return { ok: errors.length === 0, errors };
+}
+
+/** @param {unknown} value @returns {value is Record<string, any>} */
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 按 REQUIRED 表补"字段缺失"错误。缺字段时报 `kind/<field>`，与字段类型错用同一个码族。
+ * @param {ValidationError[]} errors
+ * @param {Record<string, any>} value
+ * @param {keyof REQUIRED} shape
+ * @param {string} at
+ */
+function requiredFields(errors, value, shape, at) {
+  required(errors, value, shape, at);
+}
+
+/**
+ * @param {ValidationError[]} errors
+ * @param {Record<string, any>} value
+ * @param {keyof REQUIRED} shape
+ * @param {string} at
+ */
+function required(errors, value, shape, at) {
+  for (const field of REQUIRED[shape] ?? []) {
+    if (value[field] === undefined) {
+      errors.push({
+        path: at ? `${at}.${field}` : field,
+        code: missingCode(shape, field),
+        message: `${shape}.${field} is required`,
+      });
+    }
+  }
+}
+
+/**
+ * 缺字段用哪个码：能归到已有码族的就归，归不了就用 `contract/unknown-shape` 兜底，
+ * 不允许出现"没有码"的错误 —— 没有码的错误在台账里没法被引用。
+ * @param {string} shape
+ * @param {string} field
+ */
+function missingCode(shape, field) {
+  const table = {
+    graph: { version: "graph/version", nodes: "graph/nodes", edges: "graph/edges" },
+    edge: { id: "edge/id", from: "edge/from", result: "edge/result", ts: "edge/id" },
+    node: { id: "node/kind", kind: "node/kind" },
+    claim: { id: "claim/id", kind: "claim/kind", scopeKey: "claim/scopeKey", support: "claim/support" },
+    support: { episode: "claim/support", seq: "claim/support", quote: "claim/support" },
+    roots: { graphRoot: "roots/graphRoot", dshHome: "roots/dshHome", writtenAt: "roots/graphRoot", version: "roots/graphRoot" },
+    settled: { edgeId: "settled/edgeId", settledAt: "settled/edgeId", by: "settled/by", episode: "settled/edgeId" },
+    budget: { stepCapTokens: "budget/stepCapTokens", owner: "budget/owner", updatedAt: "budget/stepCapTokens" },
+  };
+  return table[shape]?.[field] ?? "contract/unknown-shape";
+}
+

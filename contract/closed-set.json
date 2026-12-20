@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "generatedFrom": "contract/names.mjs",
+  "graphVersion": 1,
+  "enums": {
+    "edgeResults": [
+      "success",
+      "failure",
+      "unverified",
+      "untested"
+    ],
+    "nodeKinds": [
+      "user",
+      "agent"
+    ],
+    "danglingKinds": [
+      "none",
+      "residue",
+      "candidate",
+      "live-unsettled",
+      "from-broken"
+    ],
+    "claimKinds": [
+      "fact",
+      "rule",
+      "antipattern",
+      "preference",
+      "pattern"
+    ],
+    "settledBy": [
+      "turn-stopping",
+      "build",
+      "manual"
+    ],
+    "budgetOwners": [
+      "compact",
+      "memory"
+    ]
+  },
+  "required": {
+    "graph": [
+      "version",
+      "nodes",
+      "edges"
+    ],
+    "edge": [
+      "id",
+      "from",
+      "result",
+      "ts"
+    ],
+    "node": [
+      "id",
+      "kind"
+    ],
+    "claim": [
+      "id",
+      "kind",
+      "scopeKey",
+      "support"
+    ],
+    "support": [
+      "episode",
+      "seq",
+      "quote"
+    ],
+    "roots": [
+      "graphRoot",
+      "dshHome",
+      "writtenAt",
+      "version"
+    ],
+    "settled": [
+      "edgeId",
+      "settledAt",
+      "by",
+      "episode"
+    ],
+    "budget": [
+      "stepCapTokens",
+      "owner",
+      "updatedAt"
+    ]
+  },
+  "errorCodes": [
+    "graph/version",
+    "graph/nodes",
+    "graph/edges",
+    "edge/id",
+    "edge/from",
+    "edge/result",
+    "node/kind",
+    "claim/id",
+    "claim/kind",
+    "claim/scopeKey",
+    "claim/support",
+    "roots/graphRoot",
+    "roots/dshHome",
+    "settled/edgeId",
+    "settled/by",
+    "budget/stepCapTokens",
+    "budget/owner",
+    "contract/unknown-shape"
+  ]
+}

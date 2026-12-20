@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MYCF711/dsh-compress-memory-container/contract/schema.json",
+  "title": "压缩↔记忆接线契约 v1",
+  "description": "六种形状的最小契约。枚举一律 $ref 到 closed-set.json —— 本文件不复制枚举，复制就会漂移。",
+  "version": 1,
+  "$defs": {
+    "graph": {
+      "type": "object",
+      "required": ["version", "nodes", "edges"],
+      "properties": {
+        "version": { "const": 1 },
+        "nodes": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/node" }
+        },
+        "edges": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/edge" }
+        }
+      }
+    },
+    "node": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "$ref": "closed-set.json#/enums/nodeKinds" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "required": ["id", "from", "result", "ts"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": ["string", "null"] },
+        "result": { "$ref": "closed-set.json#/enums/edgeResults" },
+        "ts": { "type": "number" },
+        "errorSnippet": { "type": "string" },
+        "verify": { "type": "object" }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "required": ["id", "kind", "scopeKey", "support"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "$ref": "closed-set.json#/enums/claimKinds" },
+        "scopeKey": { "type": "string", "minLength": 1 },
+        "support": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/support" }
+        }
+      }
+    },
+    "support": {
+      "type": "object",
+      "required": ["episode", "seq", "quote"],
+      "properties": {
+        "episode": { "type": "string", "minLength": 1 },
+        "seq": { "type": "integer", "minimum": 0 },
+        "quote": { "type": "string", "minLength": 1 }
+      }
+    },
+    "roots": {
+      "type": "object",
+      "required": ["graphRoot", "dshHome", "writtenAt", "version"],
+      "properties": {
+        "graphRoot": { "type": "string", "pattern": "^(?:[A-Za-z]:[\\\\/]|/)" },
+        "dshHome": { "type": "string", "pattern": "^(?:[A-Za-z]:[\\\\/]|/)" },
+        "writtenAt": { "type": "number" },
+        "version": { "type": "integer" }
+      }
+    },
+    "settled": {
+      "type": "object",
+      "required": ["edgeId", "settledAt", "by", "episode"],
+      "properties": {
+        "edgeId": { "type": "string", "minLength": 1 },
+        "settledAt": { "type": "number" },
+        "by": { "$ref": "closed-set.json#/enums/settledBy" },
+        "episode": { "type": "string", "minLength": 1 }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["stepCapTokens", "owner", "updatedAt"],
+      "properties": {
+        "stepCapTokens": { "type": "integer", "minimum": 1 },
+        "owner": { "$ref": "closed-set.json#/enums/budgetOwners" },
+        "updatedAt": { "type": "number" }
+      }
+    }
+  }
+}

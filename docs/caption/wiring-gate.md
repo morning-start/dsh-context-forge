@@ -1,0 +1,87 @@
+# Caption: 接线闸门与契约（本仓）
+
+- Task: 在 `dsh-compress-memory-container` 内落地设计里的 B0（接线闸门）、B1（契约包）、B6 的只读对账探针；
+  B2–B5 要改 `dsh-GOkifu-compact` 与 `dsh-GOkifu-longmemory` 两个仓，超出本 run 的写面，登记为 dropped。
+- Criteria:
+  - C1 `npm run gate` 在 535 局真实图上 exit 0，输出 residue/candidate/live-unsettled/from-broken 四数与 `maxUnsettled`；
+    未登记名字或超棘轮时 exit 1（用破守卫证明，不靠断言）。
+  - C2 `contract/` 有 schema + validate + 3 个真实夹具 + 1 个反例；夹具全过、反例被拒且报出字段路径。
+  - C3 `npm run reconcile` 输出 roots 判定 + 四数 + 记忆侧存在性；记忆侧不存在时必须写 `absent`，不退化成 0。
+  - C4 `npm test` 全绿（validate / wiring / reconcile 三组）。
+  - C5 台账闭合：plan 无 open；跨仓批次记为 dropped 并写明下一 run 的入口。
+- Gate: `npm test && npm run gate && npm run reconcile`
+- Flow: changing code
+- Approved: 「开工」指令（2026-12-20 22:1x）。**范围收窄了**：批准的批次表里 B2–B5 在本仓之外，
+  本 run 只做 B0/B1/B6；范围变更记录在条目 1 与条目 10，执行完请人确认后再开第二轮。
+
+## 方案
+
+**做什么**：把"接线"变成可复算的东西，而不是再写一层插件。
+
+1. `contract/` —— 一份最小契约：图/边/claim/roots/settled/budget 六种形状的字段与枚举，
+   封闭集只有一个来源（`contract/names.mjs`），`closed-set.json` 由它生成，漂移即红。
+2. `scripts/wiring.mjs` —— Batch 0 的闸门：遍历真实棋谱，按 `classifyDangling` 四态计数，
+   比对棘轮 `contract/ratchet.json`，校验封闭集无漂移。它**只读**，不写任何插件数据。
+3. `scripts/reconcile.mjs` —— Batch 6 的只读探针：解析压缩侧期望的根与记忆侧假设的根，
+   给出 MATCH / MISMATCH / UNKNOWN，再给四数与记忆侧存在性。记忆侧不存在时写 `absent`，不写 0。
+4. `test/` —— 三组用例，全部跑夹具或临时目录，不碰真实库。
+
+**为什么这样做**：`03-修复方案.md` 的 B0 就是"先让数字可复算"。侦察已经证明这一步不是形式——
+它把设计的前提推翻了（见条目 1）：悬空边不是 268 条，是 9 条。前提错了，后面四批的排序必须重排，
+而重排只有在有闸门之后才是可复核的。
+
+**不做什么**：不改两个插件的源码（写面越界）；不安装记忆插件（会改用户 profile）；
+不发明新钩子；不把闸门做成 CI 服务；不因为"顺手"去修 compact 的 repin 逻辑。
+
+**怎么算做完**：C1–C5 全绿；其中 C1 的红必须由一次故意的破坏证明过，而不是相信 exit 0 的意义。
+
+## Plan
+
+- [x] 1. 侦察与前提复核：535 局四数、版本分布、边字段、roots 现状 | check: 扫描命令输出（见条目 1）
+- [ ] 2. 仓骨架：`package.json`、`contract/names.mjs`、生成的 `closed-set.json` | check: `npm run names` 输出与文件逐字一致 | deps: 1
+- [x] 3. `contract/schema.json` + `validate.mjs`（六种形状、错误带字段路径） | check: `node --test test/validate.test.mjs` | deps: 2
+- [ ] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
+- [ ] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
+- [ ] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
+- [ ] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
+- [ ] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
+- [ ] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
+- [ ] 10. 登记 B2–B5 为 dropped（写面越界）并写下一 run 入口；台账闭合 | check: 条目 10 | deps: 9
+
+## Entries
+
+## 1. 侦察与前提复核
+
+- Saw: 535 个 `graph.json`，80.5 MB，79,277 节点 / 88,184 边，`version` 全部为 1，`schemaVersion` 全部缺失；
+  边 `result` 枚举实际只有 `success / failure / unverified / untested`；节点 `kind` 只有 `user / agent`。
+  按 `compact:src/rooms/ledger.mjs:55-70` 复算悬空四态：**residue=3、candidate=6、live-unsettled=0、from-broken=0**。
+  记忆侧：`~/.dsh/memory-context` 不存在，任何 profile 都没有 `dsh-gokifu-longmemory`。
+- Decided: 设计的伤害排序前提（`03` §1 的"268 条悬空"）被推翻，`03` 里写好的翻转条件生效：
+  该走频率优先、S05 在前。但本 run 的写面只到本仓，S05 的修在两仓之外，所以本 run 仍做 B0/B1/B6，
+  并把"前提已翻转"作为条目 10 的必需输出，交给下一轮。
+- Did: 只读扫描（node 一次性脚本，不落盘）。
+- Evidence: `sessions:535 parseErr:0 bytesMB:80.5 version:{1:535} schemaVersion:{undefined:535} nodes:79277 edges:88184
+  kinds:{residue:3,candidate:6,"live-unsettled":0,"from-broken":0,none:88175} medianKB:52 maxKB:5059`；
+  residue 具体边 = `session-95bf65d4…/e39`、`e48`、`session-6d901376…/e2280`。
+- Outcome: done
+## 2. 仓骨架与封闭集单一来源
+
+- Saw: 仓里只有 `docs/design` 与 `.dsh-chat`，不是 git 仓库，没有 `package.json`。
+- Decided: 不引入任何依赖（`node:fs` + `node:test` 够用）；封闭集只从 `contract/names.mjs` 出，
+  `closed-set.json` 是生成物，`--check` 按结构比对而不是按字节，避免格式噪声变成假红。
+- Did: `package.json`（type=module，5 个脚本）、`.gitignore`、`contract/names.mjs`、
+  `scripts/gen-closed-set.mjs`；生成 `contract/closed-set.json`。
+- Evidence: `npm run names:write` → `wrote contract\closed-set.json`；`npm run names -- --check` → `closed-set: ok`，exit 0。
+- Outcome: done
+
+## 3. 契约 schema 与校验器
+
+- Saw: 六种形状里只有 `graph` 有真实数据可对照（535 局）；`claim` / `roots` / `settled` / `budget` 目前**没有一份实例存在**，
+  它们的形状只能来自对端源码与设计决定。
+- Decided: `schema.json` 只写结构，枚举一律 `$ref` 到 `closed-set.json`，避免第二份枚举；
+  `validate.mjs` 手写但不含枚举字面量，错误一律带 `path`+`code`；测试**扫源码**取所有 `code:` 字面量，
+  与封闭集比对 —— 这是"用了没登记"的机械判据。
+- Did: `contract/validate.mjs`（五个校验器 + 未知 shape 兜底 + 垃圾输入不抛）、`contract/schema.json`、`test/validate.test.mjs`（14 条）。
+- Evidence: 首次运行 13→14 条里有一条红：`unregistered code: contract/unknown-shape` —— 守卫当场抓到我自己漏登记，
+  补进 `ERROR_CODES` 后 `npm run names:write` + `node --test test/validate.test.mjs` → `pass 14 / fail 0`。
+- Outcome: done
