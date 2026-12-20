@@ -13,7 +13,8 @@
     "gate": "node scripts/wiring.mjs --check",
     "test": "node --test test/",
     "reconcile": "node scripts/reconcile.mjs",
-    "reconcile:claims": "node scripts/claim-reconcile.mjs"
+    "reconcile:claims": "node scripts/claim-reconcile.mjs",
+    "claims:from-graph": "node scripts/claims-from-graph.mjs"
   },
   "license": "MIT"
 }

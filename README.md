@@ -10,6 +10,14 @@ npm test        # 31 条：契约校验、夹具、门禁 CLI、对账探针
 npm run gate    # 接线闸门：扫真实棋谱，四段全绿才 exit 0
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
+npm run claims:from-graph -- --out <file.jsonl> [--root <棋谱根>] [--include-settled]  # 图 → claims 信封
+```
+
+完整链路（全部只读棋谱，只有 `--out` 那一步写文件）：
+
+```bash
+npm run claims:from-graph -- --out tmp/claims.jsonl   # 待搬运的悬空边 → 信封
+npm run reconcile:claims -- --claims tmp/claims.jsonl  # 信封 → 逐字回指校验
 ```
 
 辅助：
@@ -52,6 +60,11 @@ node scripts/wiring.mjs --root <dir> --json   # 换个根、机读输出
 | 重复 | 同一 `(episode, seq, quote)` 出现两次 = 同一事实重复入馆 |
 
 样本：`contract/fixtures/claims/valid.jsonl`（2 条真实引文）与 `bad.jsonl`（1 条合法 + 4 类缺陷 + 1 条越界 kind）。
+
+**生产者**：`claims:from-graph` 把 `classifyDangling` 判为 `residue`/`candidate` 的边导成 claim：
+`episode=ep-<sid8>`、`seq` 取该边源节点的 seq（根边退到 `to` 节点）、`quote` 取
+`errorSnippet → verify.summary → action` 第一个非空值（逐字）。
+`scopeKey` 写 `w:<unknown>`：图里的 `cwd` 是 profile 目录，不是工作区，不能拿来冒充。
 
 ## 边界
 
