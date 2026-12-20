@@ -100,6 +100,11 @@
     "settled/by",
     "budget/stepCapTokens",
     "budget/owner",
-    "contract/unknown-shape"
+    "contract/unknown-shape",
+    "claim/json",
+    "claim/episode-unresolved",
+    "claim/seq-unresolved",
+    "claim/quote-unresolved",
+    "claim/duplicate"
   ]
 }

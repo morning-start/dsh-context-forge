@@ -4,16 +4,33 @@
     "maxUnsettled": 9,
     "maxParseErrors": 0,
     "maxUnknownVersions": 0,
-    "maxTodo": 4
+    "maxTodo": 3
   },
   "keep": [
-    { "path": "contract/fixtures/**", "why": "夹具：只被测试与 PROVENANCE 读，生产路径不调用" },
-    { "path": "contract/classify.mjs", "why": "只被门禁与测试调用；插件侧有同源实现（compact:src/rooms/ledger.mjs）" }
+    {
+      "path": "contract/fixtures/**",
+      "why": "夹具：只被测试与 PROVENANCE 读，生产路径不调用"
+    },
+    {
+      "path": "contract/classify.mjs",
+      "why": "只被门禁与测试调用；插件侧有同源实现（compact:src/rooms/ledger.mjs）"
+    }
   ],
   "todo": [
-    { "id": "roots-handshake", "why": "B2 未落地：压缩侧不发布 roots.json，记忆侧只能假设默认根", "revisit": "下一 run，写面放开到 compact 仓时" },
-    { "id": "settle-on-turn-stopping", "why": "B4 未落地：未归档会话没有结算器", "revisit": "下一 run，写面放开到 longmemory 仓时" },
-    { "id": "shared-step-budget", "why": "B5 未落地：两侧预算互不相认（500 vs 渲染档位）", "revisit": "下一 run，协议批" },
-    { "id": "claim-side-reconcile", "why": "B6 只做到 roots/图侧；claim 侧对账依赖记忆库存在", "revisit": "记忆插件首次装起来之后" }
+    {
+      "id": "roots-handshake",
+      "why": "B2 未落地：压缩侧不发布 roots.json，记忆侧只能假设默认根",
+      "revisit": "下一 run，写面放开到 compact 仓时"
+    },
+    {
+      "id": "settle-on-turn-stopping",
+      "why": "B4 未落地：未归档会话没有结算器",
+      "revisit": "下一 run，写面放开到 longmemory 仓时"
+    },
+    {
+      "id": "shared-step-budget",
+      "why": "B5 未落地：两侧预算互不相认（500 vs 渲染档位）",
+      "revisit": "下一 run，协议批"
+    }
   ]
 }

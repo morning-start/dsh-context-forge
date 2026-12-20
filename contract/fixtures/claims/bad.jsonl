@@ -1,0 +1,6 @@
+{"id":"c-ok","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}
+{"id":"c-unknown-episode","kind":"fact","scopeKey":"w:e:/x","support":[{"episode":"ep-deadbeef","seq":1,"quote":"anything"}]}
+{"id":"c-bad-seq","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":999999,"quote":"1103 chars, no exit code"}]}
+{"id":"c-bad-quote","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"this sentence never occurred in the graph"}]}
+{"id":"c-dup","kind":"pattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}
+{"id":"c-bad-kind","kind":"memory","scopeKey":"w:e:/x","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}

@@ -9,6 +9,7 @@
 npm test        # 31 条：契约校验、夹具、门禁 CLI、对账探针
 npm run gate    # 接线闸门：扫真实棋谱，四段全绿才 exit 0
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
+npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
 ```
 
 辅助：
@@ -38,9 +39,23 @@ node scripts/wiring.mjs --root <dir> --json   # 换个根、机读输出
   所以 `claims` 是 `null` 而不是 0。
 - 两侧扫图根：**MATCH**（都是 `DSH_HOME/chess-context`）。
 
+## claim 侧对账（`reconcile:claims`）
+
+输入是本仓定义的**导出信封** `claims.jsonl`（一行一个 claim，字段取自长记忆仓的数据契约，**不是**它的原生存储格式）。
+四类判据，每条都能红：
+
+| 判据 | 规则 |
+|---|---|
+| 结构 | `validateClaim`：必填字段、kind 封闭集、support 非空 |
+| episode | `ep-<sid8>`（去 `session-` 前缀取前 8 位）在 `sessions/` 里唯一命中；0 个或 >1 个都算失败 |
+| seq / quote | `seq` 必须在图的节点 seq 集合里；`quote` 必须是图内文本（节点 text、边 action / errorSnippet / verify.summary）的**逐字子串** |
+| 重复 | 同一 `(episode, seq, quote)` 出现两次 = 同一事实重复入馆 |
+
+样本：`contract/fixtures/claims/valid.jsonl`（2 条真实引文）与 `bad.jsonl`（1 条合法 + 4 类缺陷 + 1 条越界 kind）。
+
 ## 边界
 
-- 只读：`gate` 与 `reconcile` 不写棋谱、不建记忆库、不动配置。
+- 只读：`gate` / `reconcile` / `reconcile:claims` 不写棋谱、不建记忆库、不动配置。
 - 不依赖另一个仓：`contract/classify.mjs` 是从 compact **移植**的判据，不是 import。
 - 契约的枚举只有一个来源：`contract/names.mjs`；`schema.json` 用 `$ref` 引用，不复制。
 

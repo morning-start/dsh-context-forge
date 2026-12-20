@@ -62,6 +62,11 @@ export const ERROR_CODES = Object.freeze([
   "budget/stepCapTokens",
   "budget/owner",
   "contract/unknown-shape",
+  "claim/json",
+  "claim/episode-unresolved",
+  "claim/seq-unresolved",
+  "claim/quote-unresolved",
+  "claim/duplicate",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */
