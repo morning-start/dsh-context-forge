@@ -94,8 +94,13 @@ export function validateGraph(graph) {
       if (edge.id !== key) {
         errors.push({ path: `${at}.id`, code: "edge/id", message: `edge.id must equal its key (${key})` });
       }
-      if (typeof edge.from !== "string" || edge.from === "") {
-        errors.push({ path: `${at}.from`, code: "edge/from", message: "edge.from must be a non-empty node id" });
+      // 真实数据里根边（连到首个用户节点）的 from 是 null —— 25 条真实边推翻了"必为字符串"的假设。
+      if (edge.from !== null && (typeof edge.from !== "string" || edge.from === "")) {
+        errors.push({
+          path: `${at}.from`,
+          code: "edge/from",
+          message: "edge.from must be null (root edge) or a non-empty node id",
+        });
       }
       if (!EDGE_RESULTS.includes(edge.result)) {
         errors.push({

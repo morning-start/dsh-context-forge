@@ -41,7 +41,7 @@
 - [x] 2. 仓骨架：`package.json`、`contract/names.mjs`、生成的 `closed-set.json` | check: `npm run names` 输出与文件逐字一致 | deps: 1
 - [x] 3. `contract/schema.json` + `validate.mjs`（六种形状、错误带字段路径） | check: `node --test test/validate.test.mjs` | deps: 2
 - [x] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
-- [ ] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
+- [x] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
 - [ ] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
 - [ ] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
 - [ ] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
@@ -96,4 +96,20 @@
 - Did: `contract/fixtures/sessions/<sid>/graph.json` ×3（2.0 KB / 1.9 KB / 6.4 KB）、`contract/fixtures/bad/invalid-graph.json`、
   `contract/fixtures/PROVENANCE.md`、`contract/classify.mjs`、`test/fixtures.test.mjs`（4 条）。
 - Evidence: `node --test test/fixtures.test.mjs` → `pass 4 / fail 0`；反例报出 4 条以上错误，含 `edges.e1.result`、`node/kind`、`graph/version`、缺 `ts`。
+- Outcome: done
+
+## 5. 接线闸门（wiring.mjs）
+
+- Saw: 第一次跑 `npm run gate`，B 段报 **25 处** `edges.eN.from edge/from`：
+  真实棋谱里**根边**（连到首个用户节点 n1）的 `from` 是 `null`，不是字符串。
+  这是契约的假设错，不是数据脏。其余三段（解析、封闭集、接线）一次通过。
+- Decided: 契约让步于数据——`edge.from` 允许 `null`（根边），其余必须非空字符串；
+  棘轮 `maxUnsettled` 定在 9（= 当前 residue 3 + candidate 6），只许降；
+  `maxTodo` 定在 4（= `contract/wiring.json` 里登记的 4 条 B2–B6 欠账）。
+  接线扫描做成"从 package.json 脚本与测试出发沿相对 import 传播"的可达性判断，
+  不可达的生产文件必须在 `keep` 里——这是"写了没接线"的机械判据，不是约定。
+- Did: `scripts/wiring.mjs`（A 数据 / B 校验 / C 漂移 / D 接线，`--json` 可机读）、`contract/wiring.json`；
+  修 `contract/validate.mjs` 与 `contract/schema.json` 的 `from` 规则。
+- Evidence: `npm run gate` → `result: PASS · unsettled=9 (max 9) · todo=4`，exit 0；
+  A 段 `535 局 / 79277 节点 / 88184 边`、`residue=3 candidate=6`。
 - Outcome: done
