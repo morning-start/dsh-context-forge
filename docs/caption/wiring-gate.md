@@ -46,7 +46,11 @@
 - [x] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
 - [x] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
 - [x] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
-- [ ] 10. 登记 B2–B5 为 dropped（写面越界）并写下一 run 入口；台账闭合 | check: 条目 10 | deps: 9
+- [x] 10. 登记 B2–B5 为 dropped（写面越界）并写下一 run 入口；台账闭合 | check: 条目 10 | deps: 9
+- [-] B2 compact 侧发布 roots.json | 原因：写面越界（本 run 只写本仓）| 下一 run 入口：写面放开到 `E:/Workplace/providers-aaaa/dsh-GOkifu-compact`
+- [-] B3 memory 侧消费 roots | 原因：同上 | 下一 run 入口：写面放开到 `dsh-GOkifu-longmemory`（需先 clone 成持久工作树，现在只有临时副本）
+- [-] B4 turn-stopping 结算（settled 写记忆侧 sidecar） | 原因：同上 | 下一 run 入口：同 B3
+- [-] B5 共存协议（顺序写死 + 总预算 1200） | 原因：跨两仓的协议批，需同版发布 | 下一 run 入口：B2/B3 绿之后单独一批
 
 ## Entries
 
@@ -164,3 +168,58 @@
   - `GATE: exit 0` · `result: PASS · unsettled=9 (max 9) · todo=4`
   - `RECONCILE: exit 0` · `判定: MATCH` · `store: absent` · `claims: null` · 结论「不可对账：记忆侧未安装…claim 侧为 null」
 - Outcome: done
+
+## 10. 跨仓批次登记与闭合
+
+- Saw: C1–C4 已各自绿；剩下的开放项不是"没做"，而是"本 run 的写面到不了"。
+- Decided: 把原设计的 B2–B5 作为 `[-]`（dropped）写进 plan 本身，而不是留在设计文档里假装还在队列；
+  每条写明原因与**下一 run 的入口路径**。设计文档 `03` 的进度表保持"计划"语义不动，
+  执行状态以本台账为准（一份事实一个真源）。
+- Did: plan 补 4 条 dropped；新增 `README.md`（三条命令、四段闸门、今天的实数、边界与下一 run）。
+- Evidence: `grep "^- \[-\]" docs/caption/wiring-gate.md` → 4 行；`README.md` 里的数字与本轮 gate/reconcile 输出逐项一致。
+- Outcome: done
+
+## Close
+
+**Gate**（`npm test && npm run gate && npm run reconcile`，2026-12-20 22:2x，本机）：
+
+```
+TEST: exit 0 · tests 31 · pass 31 · fail 0
+GATE: exit 0 · result: PASS · unsettled=9 (max 9) · todo=4
+RECONCILE: exit 0 · 判定 MATCH · store absent · claims null
+```
+
+**Criteria**
+
+| # | 判据 | 结果 | 证据 |
+|---|---|---|---|
+| C1 | 535 局上 `npm run gate` exit 0，四数 + maxUnsettled；未登记名字/超棘轮时 exit 1 | ✅ | `535 局 / 79277 节点 / 88184 边`；`residue=3 candidate=6`；四次破坏各红一次（条目 6） |
+| C2 | schema + validate + 3 真实夹具 + 1 反例 | ✅ | `pass 14` + `pass 4`；反例报 `bad/version`、`bad/nodes.n1.kind`、`bad/edges.e1.result` |
+| C3 | reconcile 输出 roots 判定 + 四数 + 记忆侧存在性；不存在写 `absent` 不退化成 0 | ✅ | `判定: MATCH` · `store: absent` · `claims: null` · 结论含"不可对账" |
+| C4 | `npm test` 全绿 | ✅ | `tests 31 · pass 31 · fail 0` |
+| C5 | plan 无 open；跨仓批次 dropped 且写明下一 run 入口 | ✅ | plan 10 条 `[x]` + 4 条 `[-]`（各带入口路径） |
+
+**死路（都记了，别重走）**
+
+1. **设计的前提被自己的闸门推翻**：设计里 268 条/27.8% 悬空边，实测只有 9 条（residue 3 + candidate 6）。
+   意义：按设计自己写的翻转条件，"搬运链路"的收益接近 0，下一 run 应改按频率排 S05/S01，而不是继续修 S02/S09。
+   这不影响本轮交付（闸门与契约本身与收益无关），但**影响下一轮先做什么**。
+2. **`edge.from` 允许 `null`**：25 条真实根边的 `from` 是 `null`，第一版契约要求非空字符串，被数据推翻。
+3. **两个"根"不是同一个**：记忆侧扫图根（`DSH_HOME/chess-context`，硬编码）与 store 根（`DSH_HOME/memory-context`）
+   混用会得出假的 `MISMATCH`；第一版就是错的，见条目 7。
+4. **`violationsPerGraph` 截断**：坏图用例第一次红，是因为截断到 3 条；截断是有意的，改测试不改扫描器（条目 8）。
+
+**未验证（不写成结论）**
+
+- 记忆侧**从未在这台机器上跑过**：`claims` 恒为 `null`，所以"搬运后能召回"这件事本轮没有证据；
+  它的验收要等下一 run 把插件装起来。
+- waterfall 注册顺序是否由 bundle 顺序决定：本轮没测（两插件没同时装），B5 的"顺序写死"仍是假设。
+- `graphDir` 覆盖：本机 0 处命中，MISMATCH 分支只有单测覆盖，没有真机证据。
+- 缓存代价（replace 中位重读 281,923 token）未复算。
+
+**Plan 怎么结束的**：10 条全 `[x]`，另有 4 条 `[-]`（B2–B5，写面越界，各带下一 run 入口）。
+没有 `[~]`，因为阻塞的是写面而不是事实。
+
+**下一 run 的最小入口**：写面放开到 `dsh-GOkifu-compact` 与 `dsh-GOkifu-longmemory` 两仓，
+先做 B3（记忆侧读 `roots.json` 之前的落地与装库），并按条目 1/6 的证据把 S05（共存预算）提到 S02 之前。
+本仓的 `npm run gate` 是那一轮的开场闸门——它已经会红。
