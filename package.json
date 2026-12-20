@@ -11,7 +11,8 @@
     "names": "node scripts/gen-closed-set.mjs",
     "names:write": "node scripts/gen-closed-set.mjs --write",
     "gate": "node scripts/wiring.mjs --check",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "reconcile": "node scripts/reconcile.mjs"
   },
   "license": "MIT"
 }

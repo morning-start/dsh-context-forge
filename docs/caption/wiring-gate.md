@@ -43,7 +43,7 @@
 - [x] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
 - [x] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
 - [x] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
-- [ ] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
+- [x] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
 - [ ] 8. 测试三组 + npm scripts 收口 | check: `npm test` 全绿 | deps: 3,5,7
 - [ ] 9. 真入口一步：像人一样跑 `npm run gate && npm run reconcile`，记录输出 | check: 条目 9 的证据 | deps: 8
 - [ ] 10. 登记 B2–B5 为 dropped（写面越界）并写下一 run 入口；台账闭合 | check: 条目 10 | deps: 9
@@ -126,4 +126,19 @@
   - ③ `exit=1` · `✗ 逐图校验 — 3 处不合契约：bad/version graph/version；bad/nodes.n1.kind node/kind；bad/edges.e1.ts edge/id`
   - ④ `exit=1` · `✗ 生产文件可达 — 无入口且不在 allowlist：contract/zz-unwired.mjs`
   - 还原后 `exit=0` · `result: PASS · unsettled=9 (max 9) · todo=4`
+- Outcome: done
+
+## 7. 对账探针（reconcile.mjs）
+
+- Saw: 先把「记忆侧扫图的根」和「记忆侧存记忆的根」当成了同一个，第一版直接输出 `判定: MISMATCH`。
+  读 `longmemory:src/rooms/cli.mjs:142-158` 与 `lifecycle.mjs:388-395` 才发现是两个路径：
+  扫图根恒为 `DSH_HOME/chess-context`（硬编码），store 根才是 `DSH_HOME/memory-context`。
+- Decided: 探针必须把两个根分开输出，判定只比"扫图根 vs 压缩侧写图根"；
+  store 不存在时 `claims` 写 `null` 而不是 0（C3 的要求，也是这台机器的实况）。
+- Did: `scripts/reconcile.mjs`（导出 `reconcile()` / `render()`，CLI 走 `fileURLToPath` 判等）、
+  `contract/scan-graphs.mjs`（与门禁共用的扫描器，`scripts/wiring.mjs` 已改为引用它）。
+- Evidence: `npm run reconcile` → `判定: MATCH`（两侧都是默认根）、
+  `535 局 / 79277 节点 / 88184 边`、`residue 3 · candidate 6`、`store: absent`、`claims: null`、
+  结论 `不可对账：记忆侧未安装（0 个 profile 声明）…claim 侧为 null`。
+  同一轮的 `npm run gate` 仍 `PASS · unsettled=9`，说明抽出共享扫描器没有改变数字。
 - Outcome: done

@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { closedSet } from "../contract/names.mjs";
 import { validateGraph } from "../contract/validate.mjs";
-import { danglingStats } from "../contract/classify.mjs";
+import { scanGraphRoot } from "../contract/scan-graphs.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -39,36 +39,16 @@ const report = {
 };
 
 // ── A 数据扫描 ─────────────────────────────────────────────────────────────
-const sessionsDir = path.join(graphRoot, "sessions");
-const data = { sessions: 0, parseErrors: 0, unknownVersions: 0, nodes: 0, edges: 0 };
-const kinds = { none: 0, residue: 0, candidate: 0, "live-unsettled": 0, "from-broken": 0 };
-const violations = /** @type {any[]} */ ([]);
-
-if (!fs.existsSync(sessionsDir)) {
-  violations.push({ code: "wiring/root-missing", path: sessionsDir, message: "sessions dir not found under graph root" });
-} else {
-  for (const sid of fs.readdirSync(sessionsDir)) {
-    const file = path.join(sessionsDir, sid, "graph.json");
-    if (!fs.existsSync(file)) continue;
-    data.sessions += 1;
-    let graph;
-    try {
-      graph = JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch (error) {
-      data.parseErrors += 1;
-      violations.push({ code: "wiring/parse", path: `${sid}/graph.json`, message: String(error?.message ?? error) });
-      continue;
-    }
-    if (graph?.version !== 1) data.unknownVersions += 1;
-    data.nodes += Object.keys(graph?.nodes ?? {}).length;
-    data.edges += Object.keys(graph?.edges ?? {}).length;
-    const stats = danglingStats(graph, { now });
-    for (const key of Object.keys(kinds)) kinds[key] += stats[key] ?? 0;
-    for (const error of validateGraph(graph).errors.slice(0, 3)) {
-      violations.push({ code: error.code, path: `${sid}/${error.path}`, message: error.message });
-    }
-  }
-}
+const scan = scanGraphRoot(graphRoot, { now });
+const data = {
+  sessions: scan.sessions,
+  parseErrors: scan.parseErrors,
+  unknownVersions: scan.unknownVersions,
+  nodes: scan.nodes,
+  edges: scan.edges,
+};
+const kinds = scan.kinds;
+const violations = scan.violations;
 
 const wiringCfg = readJson(path.join(repoRoot, "contract", "wiring.json"));
 const ratchet = wiringCfg?.ratchet ?? {};
