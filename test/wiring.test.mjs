@@ -1,0 +1,86 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { scanGraphRoot } from "../contract/scan-graphs.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "..");
+const fixtures = path.join(repoRoot, "contract", "fixtures");
+
+/** @returns {{dir: string}} */
+function tempRoot() {
+  return { dir: fs.mkdtempSync(path.join(os.tmpdir(), "wiring-test-")) };
+}
+
+test("扫描夹具目录：3 局、residue 3、candidate 1", () => {
+  const scan = scanGraphRoot(fixtures, { now: Date.parse("2026-12-20T14:20:00Z") });
+  assert.equal(scan.rootMissing, false);
+  assert.equal(scan.sessions, 3);
+  assert.equal(scan.kinds.residue, 3);
+  assert.equal(scan.kinds.candidate, 1);
+});
+
+test("坏图不中断整轮：计入 unknownVersions 并留下 violation", () => {
+  const { dir } = tempRoot();
+  const sid = path.join(dir, "sessions", "bad");
+  fs.mkdirSync(sid, { recursive: true });
+  fs.copyFileSync(path.join(fixtures, "bad", "invalid-graph.json"), path.join(sid, "graph.json"));
+  const scan = scanGraphRoot(dir, { violationsPerGraph: 10 });
+  assert.equal(scan.sessions, 1);
+  assert.equal(scan.unknownVersions, 1);
+  assert.ok(scan.violations.length >= 3, JSON.stringify(scan.violations));
+  assert.ok(scan.violations.some((v) => v.code === "edge/result" && v.path === "bad/edges.e1.result"));
+});
+
+test("根不存在时给出 rootMissing + wiring/root-missing，而不是 0 局通过", () => {
+  const scan = scanGraphRoot(path.join(os.tmpdir(), "definitely-not-here-wiring"));
+  assert.equal(scan.rootMissing, true);
+  assert.equal(scan.sessions, 0);
+  assert.equal(scan.violations[0].code, "wiring/root-missing");
+});
+
+/** 跑一次真实 CLI，返回 {code, stdout}。 */
+function runGate(args) {
+  try {
+    const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", ...args], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    return { code: 0, stdout };
+  } catch (error) {
+    return { code: error.status ?? 1, stdout: `${error.stdout ?? ""}${error.stderr ?? ""}` };
+  }
+}
+
+test("CLI 在夹具 root 上 PASS（exit 0）", () => {
+  const res = runGate(["--root", "contract/fixtures"]);
+  assert.equal(res.code, 0, res.stdout);
+  assert.match(res.stdout, /result: PASS/);
+  assert.match(res.stdout, /unsettled=/);
+});
+
+test("CLI 在坏图 root 上 FAIL（exit 1）", () => {
+  const { dir } = tempRoot();
+  fs.mkdirSync(path.join(dir, "sessions", "bad"), { recursive: true });
+  fs.copyFileSync(path.join(fixtures, "bad", "invalid-graph.json"), path.join(dir, "sessions", "bad", "graph.json"));
+  const res = runGate(["--root", dir]);
+  assert.equal(res.code, 1, res.stdout);
+  assert.match(res.stdout, /result: FAIL/);
+});
+
+test("CLI --json 输出可机读的四数", () => {
+  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "contract/fixtures", "--json"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  const report = JSON.parse(stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.counts.sessions, 3);
+  assert.equal(report.counts.residue, 3);
+  assert.equal(typeof report.ratchet.maxUnsettled, "number");
+});
