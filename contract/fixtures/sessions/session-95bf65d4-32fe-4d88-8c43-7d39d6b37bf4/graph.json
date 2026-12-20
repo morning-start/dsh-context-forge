@@ -1,0 +1,77 @@
+{
+ "version": 1,
+ "sessionId": "session-95bf65d4-32fe-4d88-8c43-7d39d6b37bf4",
+ "cwd": "C:\\Users\\Hanes\\.dsh\\profiles\\desktop",
+ "createdAt": 1794492545926,
+ "updatedAt": 1794598289503,
+ "nextNode": 417,
+ "nextEdge": 427,
+ "foldCount": 1,
+ "nodes": {
+  "n26": {
+   "id": "n26",
+   "kind": "agent",
+   "seq": 250,
+   "turn": 2,
+   "goal": "",
+   "worldHash": "a5089721d557b2a8948825a0e7f78182481ab3d9d3172af15174af7e6afc45d2",
+   "constraintHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "via": "e38",
+   "ts": 1794494189700
+  },
+  "n33": {
+   "id": "n33",
+   "kind": "agent",
+   "seq": 301,
+   "turn": 2,
+   "goal": "",
+   "worldHash": "ece0766f218b25389a0b59c17e40476e4fed88b93cb0e04ae50f91feeb9e824b",
+   "constraintHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "via": "e47",
+   "ts": 1794494286640
+  }
+ },
+ "edges": {
+  "e39": {
+   "id": "e39",
+   "from": "n26",
+   "to": null,
+   "intent": "",
+   "action": "pwsh(command=cd 'E:\\Workplace\\extension\\dsh-myteam'; Select-String -Path plugin\\client\\client.js -Pattern \"内置角色|全局角色|能力包\" | Select-Object -First 20 | ForEach-Object { \"$($_.LineNumber): \" + $_.Line.Trim().)",
+   "sig": "0403e6a273089e88",
+   "result": "unverified",
+   "verify": {
+    "kind": "no-exit",
+    "summary": "1103 chars, no exit code"
+   },
+   "errorSnippet": "",
+   "evidence": {
+    "start": 252,
+    "end": 256
+   },
+   "transposition": false,
+   "ts": 1794494206820,
+   "weak": "shell"
+  },
+  "e48": {
+   "id": "e48",
+   "from": "n33",
+   "to": null,
+   "intent": "",
+   "action": "pwsh(command=cd 'E:\\Workplace\\extension\\dsh-myteam'; Get-Content .debug\\ui-host.log -Tail 25 description=Check host log tail)",
+   "sig": "020323a445d06b4c",
+   "result": "unverified",
+   "verify": {
+    "kind": "no-exit",
+    "summary": "2284 chars, no exit code"
+   },
+   "errorSnippet": "",
+   "evidence": {
+    "start": 303,
+    "end": 307
+   },
+   "transposition": false,
+   "ts": 1794494293353
+  }
+ }
+}

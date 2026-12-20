@@ -1,0 +1,77 @@
+{
+ "version": 1,
+ "sessionId": "session-6d901376-63dc-408a-8577-191e8f44707f",
+ "cwd": "C:\\Users\\Hanes\\.dsh\\profiles\\desktop",
+ "createdAt": 1795315048806,
+ "updatedAt": 1795589026764,
+ "nextNode": 4369,
+ "nextEdge": 4962,
+ "foldCount": 7,
+ "nodes": {
+  "n1793": {
+   "id": "n1793",
+   "kind": "agent",
+   "seq": 13157,
+   "turn": 106,
+   "goal": "",
+   "worldHash": "cb2923f86c066ebcd56e57e80c45fd54dabe0ebc11b9e3a597cbcfa9878f1438",
+   "constraintHash": "3cf6af90be310451721ff6dc9bdf5b58553aa59fcd7de96d8b334a4a246ca70b",
+   "via": "e2252",
+   "ts": 1795358861343
+  },
+  "n1815": {
+   "id": "n1815",
+   "kind": "agent",
+   "seq": 13375,
+   "turn": 111,
+   "goal": "",
+   "worldHash": "cc56751aad040206636b3fe8c64a9b811848fd24eb6427fec279664a947f079a",
+   "constraintHash": "30f29029666dfe001a3c17389b3ff590705a9d3ae2afcad76de04cf1aae608f8",
+   "via": "e2279",
+   "ts": 1795359652611
+  }
+ },
+ "edges": {
+  "e2253": {
+   "id": "e2253",
+   "from": "n1793",
+   "to": null,
+   "intent": "",
+   "action": "pwsh(command=cd E:\\Workplace\\extension\\dsh-myteam; Start-Sleep -Seconds 2; $c = Get-NetTCPConnection -LocalPort 3081 -State Listen -ErrorAction SilentlyContinue; if ($c) { \"3081 still held by $($c.OwningPr)",
+   "sig": "812eb822d97f6e30",
+   "result": "untested",
+   "verify": {
+    "kind": "none",
+    "summary": ""
+   },
+   "errorSnippet": "",
+   "evidence": {
+    "start": 13160,
+    "end": 13160
+   },
+   "transposition": false,
+   "ts": 1795358865109
+  },
+  "e2280": {
+   "id": "e2280",
+   "from": "n1815",
+   "to": null,
+   "intent": "",
+   "action": "cordis_inspect_query(platform=client provider=Slots)",
+   "sig": "784fe14109732154",
+   "result": "unverified",
+   "verify": {
+    "kind": "read",
+    "summary": "16618 chars"
+   },
+   "errorSnippet": "",
+   "evidence": {
+    "start": 13377,
+    "end": 13379
+   },
+   "transposition": false,
+   "ts": 1795359657107,
+   "weak": "read"
+  }
+ }
+}

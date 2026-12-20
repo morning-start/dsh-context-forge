@@ -38,9 +38,9 @@
 ## Plan
 
 - [x] 1. 侦察与前提复核：535 局四数、版本分布、边字段、roots 现状 | check: 扫描命令输出（见条目 1）
-- [ ] 2. 仓骨架：`package.json`、`contract/names.mjs`、生成的 `closed-set.json` | check: `npm run names` 输出与文件逐字一致 | deps: 1
+- [x] 2. 仓骨架：`package.json`、`contract/names.mjs`、生成的 `closed-set.json` | check: `npm run names` 输出与文件逐字一致 | deps: 1
 - [x] 3. `contract/schema.json` + `validate.mjs`（六种形状、错误带字段路径） | check: `node --test test/validate.test.mjs` | deps: 2
-- [ ] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
+- [x] 4. 三张真实夹具 + 一个反例 + `PROVENANCE.md`（出处与抽取规则） | check: 夹具全过、反例被拒并报路径 | deps: 3
 - [ ] 5. `scripts/wiring.mjs`：全量扫描 + 四数 + 棘轮 + 封闭集漂移 | check: `npm run gate` exit 0，输出四数与 maxUnsettled | deps: 2,4
 - [ ] 6. 破守卫证明：塞未登记枚举→红；调低棘轮→红；还原→绿 | check: 三次运行的 exit code 与首行 | deps: 5
 - [ ] 7. `scripts/reconcile.mjs`：roots 判定 + 四数 + 记忆侧存在性 | check: `npm run reconcile` 输出含判定行与 `absent` | deps: 5
@@ -84,4 +84,16 @@
 - Did: `contract/validate.mjs`（五个校验器 + 未知 shape 兜底 + 垃圾输入不抛）、`contract/schema.json`、`test/validate.test.mjs`（14 条）。
 - Evidence: 首次运行 13→14 条里有一条红：`unregistered code: contract/unknown-shape` —— 守卫当场抓到我自己漏登记，
   补进 `ERROR_CODES` 后 `npm run names:write` + `node --test test/validate.test.mjs` → `pass 14 / fail 0`。
+- Outcome: done
+
+## 4. 三张真实夹具 + 一个反例
+
+- Saw: 全库只有 3 条 residue、6 条 candidate，且集中在两个会话（`95bf65d4` 两条 residue，`6d901376` 一条 residue + 六条 candidate）；
+  其余 529 局没有悬空边，需要一张"正常局"当基线。
+- Decided: 夹具只做**截取**，边与节点对象逐字复制；反例必须手写（真实数据里没有不合法的图，
+  拿真实数据当反例是自欺）。分类判据从 compact **移植**而不是 import（本仓不许依赖另一个仓的路径），
+  并在文件头写明"只许搬运、改语义要两边同时改"。
+- Did: `contract/fixtures/sessions/<sid>/graph.json` ×3（2.0 KB / 1.9 KB / 6.4 KB）、`contract/fixtures/bad/invalid-graph.json`、
+  `contract/fixtures/PROVENANCE.md`、`contract/classify.mjs`、`test/fixtures.test.mjs`（4 条）。
+- Evidence: `node --test test/fixtures.test.mjs` → `pass 4 / fail 0`；反例报出 4 条以上错误，含 `edges.e1.result`、`node/kind`、`graph/version`、缺 `ts`。
 - Outcome: done

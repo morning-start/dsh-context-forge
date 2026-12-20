@@ -1,0 +1,16 @@
+{
+ "version": 99,
+ "nodes": {
+  "n1": {
+   "id": "n1",
+   "kind": "system"
+  }
+ },
+ "edges": {
+  "e1": {
+   "id": "e1",
+   "from": "n1",
+   "result": "ok"
+  }
+ }
+}
