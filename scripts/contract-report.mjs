@@ -38,7 +38,7 @@ export function contractReport() {
     catalogSections: catalog.sections.map((sec) => ({
       kind: sec.kind,
       title: sec.title,
-      algorithms: sec.algorithms.map((a) => ({ id: a.id, title: a.title, summary: a.summary, bestFor: a.bestFor, recommendation: a.recommendation })),
+      algorithms: sec.algorithms.map((a) => ({ id: a.id, title: a.title, summary: a.summary, bestFor: a.bestFor, recommendation: a.recommendation, ...(a.autoTrigger ? { autoTrigger: a.autoTrigger } : {}) })),
     })),
     defaultSelection: { ...DEFAULT_SELECTION },
     computedDefault: { ...defaultSelection(REGISTRY) },
@@ -63,7 +63,7 @@ export function renderReport(rep) {
     for (const sec of rep.catalogSections) {
       lines.push(`    [${sec.kind}] ${sec.title}`);
       for (const a of sec.algorithms) {
-        lines.push(`      · ${a.title} (${a.id}) · 擅长：${(a.bestFor || []).join(" / ")}${a.recommendation ? " · ★ " + a.recommendation.text : ""}`);
+        lines.push(`      · ${a.title} (${a.id}) · 擅长：${(a.bestFor || []).join(" / ")}${a.autoTrigger ? " · 自动触发 " + Math.round(a.autoTrigger.pressureThreshold * 100) + "%(" + (a.autoTrigger.source === "algorithm" ? "自带" : "默认") + ")" : ""}${a.recommendation ? " · ★ " + a.recommendation.text : ""}`);
       }
     }
   }

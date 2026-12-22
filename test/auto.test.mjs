@@ -1,30 +1,43 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { AUTO_PRESETS, DEFAULT_AUTO_POLICY, validateAutoPolicy, shouldAutoCompress, recordAutoRun } from "../contract/auto.mjs";
+import {
+  AUTO_PRESETS,
+  DEFAULT_AUTO_POLICY,
+  DEFAULT_PRESSURE_THRESHOLD,
+  validateAutoPolicy,
+  shouldAutoCompress,
+  recordAutoRun,
+  effectivePressureThreshold,
+  effectiveGrowthFloor,
+} from "../contract/auto.mjs";
 
 const std = { ...DEFAULT_AUTO_POLICY, enabled: true };
 
-test("默认策略：关、标准档，三档预设全部合法，且保守 < 标准 < 激进（更爱压）", () => {
+test("默认：关；阀位 35%；目标 30%；硬顶 50%；让路 80%；增长闸 40K 或窗口 5%（取小）", () => {
   assert.equal(DEFAULT_AUTO_POLICY.enabled, false);
+  assert.equal(DEFAULT_PRESSURE_THRESHOLD, 0.35);
+  assert.equal(DEFAULT_AUTO_POLICY.defaultPressureThreshold, 0.35);
+  assert.equal(DEFAULT_AUTO_POLICY.targetRetention, 0.3);
+  assert.equal(DEFAULT_AUTO_POLICY.ceilingRatio, 0.5);
+  assert.equal(DEFAULT_AUTO_POLICY.yieldWatermark, 0.8);
+  assert.equal(validateAutoPolicy(DEFAULT_AUTO_POLICY).ok, true, JSON.stringify(validateAutoPolicy(DEFAULT_AUTO_POLICY).errors));
   for (const name of Object.keys(AUTO_PRESETS)) {
-    const policy = { enabled: true, ...AUTO_PRESETS[name] };
-    const r = validateAutoPolicy(policy);
-    assert.equal(r.ok, true, `${name}: ${JSON.stringify(r.errors)}`);
+    assert.equal(validateAutoPolicy(AUTO_PRESETS[name]).ok, true, `${name}: ${JSON.stringify(validateAutoPolicy(AUTO_PRESETS[name]).errors)}`);
   }
-  const c = AUTO_PRESETS.conservative;
-  const s = AUTO_PRESETS.standard;
-  const a = AUTO_PRESETS.aggressive;
-  assert.ok(c.lowWatermark > s.lowWatermark && s.lowWatermark > a.lowWatermark, "越激进越早触发（低水位更低）");
-  assert.ok(c.maxDropRatio < s.maxDropRatio && s.maxDropRatio < a.maxDropRatio);
-  assert.ok(c.maxPerSession < s.maxPerSession && s.maxPerSession < a.maxPerSession);
+  // 越保守阀位越高、增长闸越大；越激进越早
+  assert.ok(AUTO_PRESETS.conservative.defaultPressureThreshold > AUTO_PRESETS.standard.defaultPressureThreshold);
+  assert.ok(AUTO_PRESETS.standard.defaultPressureThreshold > AUTO_PRESETS.aggressive.defaultPressureThreshold);
+  assert.ok(AUTO_PRESETS.conservative.growthFloorTokens > AUTO_PRESETS.aggressive.growthFloorTokens);
 });
 
-test("策略非法：给出 auto/policy 与字段路径", () => {
+test("策略非法：auto/policy + 字段路径", () => {
   const bad = [
-    [{ ...std, lowWatermark: 0.9 }, "lowWatermark"],
-    [{ ...std, targetRetention: 0.55 }, "targetRetention"],
-    [{ ...std, maxDropRatio: 0.8, minRetainRatio: 0.5 }, "minRetainRatio"],
+    [{ ...std, targetRetention: 0.4 }, "targetRetention"], // 目标 >= 阀位（没有滞回）
+    [{ ...std, ceilingRatio: 0.3 }, "ceilingRatio"], // 硬顶 < 阀位
+    [{ ...std, ceilingRatio: 0.9 }, "ceilingRatio"], // 硬顶 > 让路
+    [{ ...std, defaultPressureThreshold: 0.85 }, "defaultPressureThreshold"],
+    [{ ...std, growthFloorRatio: 0 }, "growthFloorRatio"],
     [{ ...std, maxPerSession: -1 }, "maxPerSession"],
     [{ ...std, timeoutMs: 0 }, "timeoutMs"],
     [{ ...std, enabled: "yes" }, "enabled"],
@@ -38,43 +51,94 @@ test("策略非法：给出 auto/policy 与字段路径", () => {
   assert.equal(validateAutoPolicy(null).ok, false);
 });
 
-test("shouldAutoCompress：默认关；水位区间 [low, high)；≥ high 让路原生压缩", () => {
-  const base = { usageRatio: 0.6, autoRuns: 0 };
+test("有效阀位：算法自带优先，否则默认 35%；非法自带值退回默认", () => {
+  assert.deepEqual(effectivePressureThreshold(std, null), { pressureThreshold: 0.35, source: "default" });
+  assert.deepEqual(effectivePressureThreshold(std, { autoTrigger: { pressureThreshold: 0.42 } }), { pressureThreshold: 0.42, source: "algorithm" });
+  assert.deepEqual(effectivePressureThreshold(std, { autoTrigger: {} }), { pressureThreshold: 0.35, source: "default" });
+  assert.deepEqual(effectivePressureThreshold(std, { autoTrigger: { pressureThreshold: 1 } }), { pressureThreshold: 0.35, source: "default" });
+});
+
+test("有效增长闸：min(growthFloorTokens, ceil(window × ratio))", () => {
+  assert.equal(effectiveGrowthFloor(std, 1_000_000), 40000); // min(40000, 50000)
+  assert.equal(effectiveGrowthFloor(std, 200_000), 10000); // min(40000, 10000)
+  assert.equal(effectiveGrowthFloor(std, 100_000), 5000);
+  assert.equal(effectiveGrowthFloor(std, undefined), 40000);
+  assert.equal(effectiveGrowthFloor({ ...std, growthFloorRatio: 0 }, 100_000), 40000);
+});
+
+test("shouldAutoCompress：关 / 模型算法 / 未知 usage / ≥80% 让路 / <35% 不触发 / =35% 触发", () => {
+  const base = { usageRatio: 0.4, autoRuns: 0, windowTokens: 1_000_000 };
   assert.equal(shouldAutoCompress(DEFAULT_AUTO_POLICY, base).reason, "disabled");
-  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.54 }).reason, "below-low-watermark");
-  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.55 }).reason, "ok");
-  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.79 }).reason, "ok");
-  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.8 }).reason, "yield-to-native-compaction");
+  assert.equal(shouldAutoCompress(std, { ...base, algorithmUsesModel: true }).reason, "model-algorithm-not-allowed");
+  assert.equal(shouldAutoCompress({ ...std, modelAlgorithmsAllowed: true }, { ...base, algorithmUsesModel: true }).reason, "ok");
   assert.equal(shouldAutoCompress(std, { ...base, usageRatio: NaN }).reason, "usage-unknown");
-  const hit = shouldAutoCompress(std, base);
-  assert.equal(hit.targetRetention, 0.45);
-  assert.equal(hit.maxDropRatio, 0.5);
+  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.8 }).reason, "yield-to-native-compaction");
+  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.34 }).reason, "below-pressure-threshold");
+  const at = shouldAutoCompress(std, { ...base, usageRatio: 0.35 });
+  assert.equal(at.run, true);
+  assert.equal(at.reason, "ok");
+  assert.equal(at.pressureThreshold, 0.35);
+  assert.equal(at.targetRetention, 0.3);
+  assert.equal(at.source, "default");
 });
 
-test("shouldAutoCompress：次数上限、步数/增长冷却、无收益挂起、模型算法默认不进自动通道", () => {
-  const s = { usageRatio: 0.6, autoRuns: 1, stepsSinceLast: 10, tokensGrownSinceLast: 20000 };
+test("增长闸：第一次不看增长；之后要 ≥ 增长闸（给 windowTokens 就按窗口 5% 缩放）", () => {
+  const first = { usageRatio: 0.4, autoRuns: 0, tokensGrownSinceLast: 0, windowTokens: 1_000_000 };
+  assert.equal(shouldAutoCompress(std, first).run, true, "第一次没有旧基线，只看压力阀");
+
+  const again = { usageRatio: 0.4, autoRuns: 1, stepsSinceLast: 10, windowTokens: 1_000_000 };
+  assert.equal(shouldAutoCompress(std, { ...again, tokensGrownSinceLast: 39999 }).reason, "growth-floor-not-met");
+  assert.equal(shouldAutoCompress(std, { ...again, tokensGrownSinceLast: 40000 }).run, true);
+  const small = { ...again, windowTokens: 200_000 };
+  assert.equal(shouldAutoCompress(std, { ...small, tokensGrownSinceLast: 9999 }).reason, "growth-floor-not-met");
+  assert.equal(shouldAutoCompress(std, { ...small, tokensGrownSinceLast: 10000 }).run, true);
+});
+
+test("硬顶保险丝：usage ≥ 50% 时不等增长闸，立刻压（ceilingBypassed）", () => {
+  const s = { usageRatio: 0.52, autoRuns: 2, stepsSinceLast: 10, tokensGrownSinceLast: 100, windowTokens: 1_000_000 };
+  const r = shouldAutoCompress(std, s);
+  assert.equal(r.run, true);
+  assert.equal(r.ceilingBypassed, true);
+  // 同时仍受让路水位与次数上限约束
+  assert.equal(shouldAutoCompress(std, { ...s, usageRatio: 0.81 }).reason, "yield-to-native-compaction");
   assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).reason, "max-runs-reached");
-  assert.equal(shouldAutoCompress(std, { ...s, stepsSinceLast: 2 }).reason, "min-steps-cooldown");
-  assert.equal(shouldAutoCompress(std, { ...s, tokensGrownSinceLast: 1000 }).reason, "min-growth-cooldown");
-  assert.equal(shouldAutoCompress(std, { ...s, consecutiveNoBenefit: 2 }).reason, "suspended-no-benefit");
-  assert.equal(shouldAutoCompress(std, { ...s, algorithmUsesModel: true }).reason, "model-algorithm-not-allowed");
-  assert.equal(shouldAutoCompress({ ...std, modelAlgorithmsAllowed: true }, { ...s, algorithmUsesModel: true }).reason, "ok");
-  // 第一次（autoRuns=0）不受冷却约束
-  assert.equal(shouldAutoCompress(std, { usageRatio: 0.6, autoRuns: 0, stepsSinceLast: 0, tokensGrownSinceLast: 0 }).reason, "ok");
+  // 步数冷却仍在硬顶之前判：太密也不连压
+  assert.equal(shouldAutoCompress(std, { ...s, stepsSinceLast: 1 }).reason, "min-steps-cooldown");
 });
 
-test("recordAutoRun：有收益清零；连续两次无收益挂起；超 drop 上限或保留下限都不算收益", () => {
-  assert.equal(recordAutoRun(std, { droppedTokens: 1000, compressibleTokens: 4000, elapsedMs: 30 }).benefit, true);
+test("每压缩算法可以自带阀位：0.45 的算法在 0.40 不触发、0.46 才触发；不带的用 0.35", () => {
+  const custom = { pressureThreshold: 0.45 }; // state.algorithmAutoTrigger = 算法描述符的 autoTrigger 对象
+  const base = { autoRuns: 0, windowTokens: 1_000_000 };
+  const low = shouldAutoCompress(std, { ...base, usageRatio: 0.4, algorithmAutoTrigger: custom });
+  assert.equal(low.run, false);
+  assert.equal(low.reason, "below-pressure-threshold");
+  assert.equal(low.pressureThreshold, 0.45);
+  assert.equal(low.source, "algorithm");
+  const high = shouldAutoCompress(std, { ...base, usageRatio: 0.46, algorithmAutoTrigger: custom });
+  assert.equal(high.run, true);
+  assert.equal(high.pressureThreshold, 0.45);
+  assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.4, algorithmAutoTrigger: null }).run, true, "不带的用默认 35%");
+});
+
+test("次数上限、无收益挂起", () => {
+  const s = { usageRatio: 0.4, autoRuns: 1, stepsSinceLast: 10, tokensGrownSinceLast: 99999, windowTokens: 1_000_000 };
+  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).reason, "max-runs-reached");
+  assert.equal(shouldAutoCompress(std, { ...s, consecutiveNoBenefit: 2 }).reason, "suspended-no-benefit");
+});
+
+test("recordAutoRun：有收益清零；连续两次无收益挂起；超 drop 上限 / 超时 / 压完仍高于目标都不算收益", () => {
+  assert.equal(recordAutoRun(std, { droppedTokens: 1000, compressibleTokens: 4000, elapsedMs: 30, resultingUsageRatio: 0.3 }).benefit, true);
   const noDrop = recordAutoRun(std, { droppedTokens: 0, compressibleTokens: 4000, previousNoBenefit: 0 });
   assert.deepEqual([noDrop.benefit, noDrop.consecutiveNoBenefit, noDrop.suspended], [false, 1, false]);
-  const twice = recordAutoRun(std, { droppedTokens: 0, previousNoBenefit: 1 });
-  assert.equal(twice.suspended, true);
-  const tooMuch = recordAutoRun(std, { droppedTokens: 3000, compressibleTokens: 4000 }); // 75% > maxDropRatio 50%
+  assert.equal(recordAutoRun(std, { droppedTokens: 0, previousNoBenefit: 1 }).suspended, true);
+  const tooMuch = recordAutoRun(std, { droppedTokens: 3000, compressibleTokens: 4000 });
   assert.equal(tooMuch.benefit, false);
   assert.ok(tooMuch.reasons.includes("drop-cap-exceeded"));
   const timeout = recordAutoRun(std, { droppedTokens: 500, compressibleTokens: 4000, elapsedMs: 200 });
-  assert.equal(timeout.benefit, false);
   assert.ok(timeout.reasons.includes("timeout"));
-  const recovered = recordAutoRun(std, { droppedTokens: 500, compressibleTokens: 4000, previousNoBenefit: 1 });
+  const aboveTarget = recordAutoRun(std, { droppedTokens: 500, compressibleTokens: 4000, resultingUsageRatio: 0.36 });
+  assert.equal(aboveTarget.benefit, false);
+  assert.ok(aboveTarget.reasons.includes("above-target"));
+  const recovered = recordAutoRun(std, { droppedTokens: 500, compressibleTokens: 4000, previousNoBenefit: 1, resultingUsageRatio: 0.29 });
   assert.deepEqual([recovered.benefit, recovered.consecutiveNoBenefit], [true, 0]);
 });

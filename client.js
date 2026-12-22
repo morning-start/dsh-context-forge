@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
       ".cmc-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
       ".cmc-summary{margin:0}",
       ".cmc-bestfor{font-size:12px;opacity:.8}",
+      ".cmc-trigger{font-size:12px;opacity:.8}",
       ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
       ".cmc-desc{font-size:12px;opacity:.72}",
       ".cmc-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
@@ -85,6 +86,7 @@ window.__ModuleLoader__.load({
         ),
         h("div", { className: "cmc-summary" }, algo.summary),
         algo.bestFor && algo.bestFor.length ? h("div", { className: "cmc-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
+        algo.autoTrigger ? h("div", { className: "cmc-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
         algo.recommendation ? h("div", { className: "cmc-rec" }, "★ " + algo.recommendation.text) : null,
         algo.description ? h("div", { className: "cmc-desc" }, algo.description) : null,
       );

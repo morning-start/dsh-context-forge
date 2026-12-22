@@ -93,3 +93,19 @@ test("四个内置算法都过一致性检查（新加的两个也一样）", ()
     assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
   }
 });
+
+test("目录里每个压缩算法都带「自动触发阀位」：没有自带的显示默认 35%；自带的显示自己的并标 source=algorithm", () => {
+  const cat = buildCatalog(REGISTRY);
+  for (const a of cat.sections[0].algorithms) {
+    assert.equal(a.autoTrigger.pressureThreshold, 0.35, `${a.id} 应默认 35%`);
+    assert.equal(a.autoTrigger.source, "default");
+  }
+  for (const a of cat.sections[1].algorithms) assert.equal(a.autoTrigger, undefined, "记忆算法没有压力阀位");
+
+  const reg = createRegistry({
+    compression: [{ id: "my-valve", version: 1, title: "自带阀位", summary: "x", description: "x", bestFor: ["a"], deterministic: true, usesModel: false, autoTrigger: { pressureThreshold: 0.42 }, run: () => ({}) }],
+    memory: [],
+  });
+  const custom = buildCatalog(reg);
+  assert.deepEqual(custom.sections[0].algorithms[0].autoTrigger, { pressureThreshold: 0.42, source: "algorithm" });
+});

@@ -14,6 +14,7 @@
  * 对方不存在时不伪造推荐，记进 warnings（provider/pair-unresolved）。
  */
 import { CONTRACT_VERSION } from "./names.mjs";
+import { DEFAULT_AUTO_POLICY, effectivePressureThreshold } from "./auto.mjs";
 import { defaultSelection, resolveSelection } from "./selection.mjs";
 import { validate } from "./validate.mjs";
 
@@ -44,7 +45,7 @@ export function buildCatalog(registry, { selection = null } = {}) {
         warnings.push({ code: "provider/pair-unresolved", message: `${kind} "${d.id}" 的 pairedWith="${d.pairedWith}" 在 ${OPPOSITE[kind]} 里不存在` });
       }
     }
-    return {
+    const entry = {
       id: d.id,
       version: d.version,
       title: d.title,
@@ -56,6 +57,12 @@ export function buildCatalog(registry, { selection = null } = {}) {
       ...(d.lossless !== undefined ? { lossless: d.lossless } : {}),
       recommendation,
     };
+    // 自动触发阀位（只对压缩算法有意义）：算法自带优先，否则默认 0.35。
+    if (kind === "compression") {
+      const eff = effectivePressureThreshold(DEFAULT_AUTO_POLICY, d);
+      entry.autoTrigger = { pressureThreshold: eff.pressureThreshold, source: eff.source };
+    }
+    return entry;
   };
 
   const sections = ["compression", "memory"].map((kind) => ({
@@ -64,10 +71,16 @@ export function buildCatalog(registry, { selection = null } = {}) {
     algorithms: registry.list(kind).map((d) => describe(kind, d)),
   }));
 
+  let fallback = { compression: null, memory: null };
+  try {
+    fallback = { ...defaultSelection(registry) };
+  } catch {
+    /* 注册表某一类为空（部分注册的宿主）：目录照出，默认留空，由调用方决定 */
+  }
   return {
     contractVersion: CONTRACT_VERSION,
     sections,
-    defaultSelection: { ...defaultSelection(registry) },
+    defaultSelection: fallback,
     selection: selection ?? null,
     warnings,
   };

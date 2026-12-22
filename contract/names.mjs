@@ -13,7 +13,7 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 1.4; // v1.4: 设置页目录(介绍/擅长/成套推荐) + 自动压缩策略 // v1.0 → v1.1(claim 可选字段) → v1.2(digest/recall) → v1.3(provider/registry/selection/conformance)
+export const CONTRACT_VERSION = 1.5; // v1.5: 自动触发阀位(算法自带/默认35%) + 增长闸 + 硬顶保险丝 // v1.0 → v1.1(claim 可选字段) → v1.2(digest/recall) → v1.3(provider/registry/selection/conformance)
 
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;

@@ -1,4 +1,4 @@
-# 契约 v1.3（dsh-compress-memory-container）
+# 契约 v1.5（dsh-compress-memory-container）
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -8,12 +8,13 @@
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、51 个错误码（全部只从 `names.mjs` 出） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、59 个错误码（全部只从 `names.mjs` 出） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)` |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35） |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
 | 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |
+| 自动压缩策略 | `auto.mjs` · `catalog.mjs` | 压力阀（默认 35%，算法可自带）+ 增长闸 + 硬顶 50% + 让路 80%；目录给每个压缩算法算有效阀位；设置页显示 |
 | 数据事实 | `session-log.mjs` · `classify.mjs` · `tokens.mjs` · `claims.mjs` · `scan-graphs.mjs` | 读会话日志（多帧 zstd）、悬空四态、token 估算、claim 复核、图扫描 |
 
 ## 2. 形状（14）——必填字段见 `names.mjs` 的 `REQUIRED`
@@ -85,7 +86,7 @@ chosen.compression.run(sample);             // → digest（已被一致性检�
 
 ## 7. 版本政策
 
-- `CONTRACT_VERSION = 1.3`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance）；
+- `CONTRACT_VERSION = 1.5`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶）；
 - **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
 - 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
 

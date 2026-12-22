@@ -16,15 +16,15 @@ npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...]
 npm run contract                            # 契约目录：版本、形状、枚举、已注册算法、默认选择（--json 机读）
 ```
 
-契约总纲在 [docs/contract.md](docs/contract.md)（v1.3）。三步走的进度：
+契约总纲在 [docs/contract.md](docs/contract.md)（v1.5）。三步走的进度：
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.3 | 14 形状 / 9 枚举 / 51 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs` |
+| ① 完成契约 | ✅ v1.5 | 14 形状 / 9 枚举 / 59 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs` |
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
 
-## 设置页插件（v1.4）
+## 设置页插件（v1.5）
 
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
 Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
@@ -34,7 +34,7 @@ Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory}}`）；「恢复默认」删掉它。
   `GET state` / `save` / `reset` 全走同一个 POST 接口（只收 POST + application/json）。
-- **自动压缩边界**：提议见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`（默认关；开关→水位→作用域→频率代价 四道闸）。
+- **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：默认关；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(40000, 窗口×5%)` → 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **尚未验证**：页面没在真实 DSH GUI 里装上点过（未安装到 profile、未重启宿主）；已做的是 vm 冒烟（factory/apply/注册/加载态渲染）+ 路由与接口的单测。
 
 装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
@@ -47,7 +47,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 记忆 = `lexical-claim-recall`（LCR，与 FFE 成套）/ `rule-recency-recall`（RPR：规则·偏好 + 时间衰减，独立）。
 默认选择仍是 FFE + LCR（每类按 id 排序第一个）。
 
-## 内置算法（v1.3：按端口定义并注册）
+## 内置算法（v1.5：按端口定义并注册）
 
 本仓自带两个可用的算法实现（`algorithms/`，零依赖、确定性、不调模型），注册表唯一一份在 `algorithms/index.mjs`：
 

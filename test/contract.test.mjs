@@ -135,3 +135,16 @@ test("第三个算法可按同一契约注册并被用户选中（机制存在�
   assert.equal(out.items.length, 1);
   assert.equal(out.items[0].role, "user");
 });
+test("provider：压缩算法可带 autoTrigger；非法阀位 → provider/invalid + autoTrigger.pressureThreshold", () => {
+  const base = { id: "valve-x", version: 1, title: "阀位测试", run: () => ({}), deterministic: true, usesModel: false };
+  assert.equal(defineCompressionAlgorithm({ ...base, autoTrigger: { pressureThreshold: 0.4, growthFloorTokens: 1000 } }).autoTrigger.pressureThreshold, 0.4);
+  for (const bad of [1.5, 0, -0.1, "0.4"]) {
+    assert.throws(
+      () => defineCompressionAlgorithm({ ...base, autoTrigger: { pressureThreshold: bad } }),
+      (e) => e.code === "provider/invalid" && e.path === "autoTrigger.pressureThreshold",
+      `bad pressureThreshold ${JSON.stringify(bad)}`,
+    );
+  }
+  assert.throws(() => defineCompressionAlgorithm({ ...base, autoTrigger: { growthFloorTokens: -5 } }), (e) => e.path === "autoTrigger.growthFloorTokens");
+  assert.throws(() => defineCompressionAlgorithm({ ...base, autoTrigger: "0.4" }), (e) => e.path === "autoTrigger");
+});

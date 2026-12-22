@@ -71,6 +71,22 @@ export function validateAlgorithmDescriptor(kind, def) {
   if (kind === "compression" && d.lossless !== undefined && typeof d.lossless !== "boolean") {
     bad("lossless", "lossless must be a boolean when present");
   }
+  // v1.5：压缩算法可以自带自动触发阀位（没有就用全局默认 0.35）。
+  if (kind === "compression" && d.autoTrigger !== undefined) {
+    if (typeof d.autoTrigger !== "object" || d.autoTrigger === null || Array.isArray(d.autoTrigger)) {
+      bad("autoTrigger", "autoTrigger must be an object when present");
+    } else {
+      const at = d.autoTrigger;
+      if (at.pressureThreshold !== undefined) {
+        if (typeof at.pressureThreshold !== "number" || !Number.isFinite(at.pressureThreshold) || !(at.pressureThreshold > 0 && at.pressureThreshold < 1)) {
+          bad("autoTrigger.pressureThreshold", "autoTrigger.pressureThreshold must be a number in (0,1)");
+        }
+      }
+      if (at.growthFloorTokens !== undefined && (!Number.isInteger(at.growthFloorTokens) || at.growthFloorTokens < 0)) {
+        bad("autoTrigger.growthFloorTokens", "autoTrigger.growthFloorTokens must be a non-negative integer when present");
+      }
+    }
+  }
   return { ok: errors.length === 0, errors };
 }
 
