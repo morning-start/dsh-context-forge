@@ -36,7 +36,7 @@
 
 ## Plan
 
-- [ ] 1. 侦察：临时 store、真实 claim 字段、回指语义（日志事件 seq / 空白归一化 / ANSI） | check: 条目 1 | deps: 0
+- [x] 1. 侦察：临时 store、真实 claim 字段、回指语义（日志事件 seq / 空白归一化 / ANSI） | check: 条目 1 | deps: 0
 - [x] 2. `contract/session-log.mjs`：帧扫描 + 解码 + 事件文本 + 归一化 | check: `node --test test/session-log.test.mjs` | deps: 1
 - [x] 3. `contract/claims.mjs` 改日志级；`claim/log-missing` 登记 | check: `node --test test/claims.test.mjs` | deps: 2
 - [x] 4. 日志夹具 + 重写 `valid.jsonl` / `bad.jsonl` | check: 同上 | deps: 3
@@ -165,4 +165,3 @@ npm run reconcile:claims --claims …       1 · claims=8 · ok=6 · quote-unres
 **下一轮入口**：把 `c-1e2ce346`（`…` 截断）与 `c-ea211c7d`（丢 `[stderr]`）作为两个缺陷带回 `dsh-GOkifu-longmemory`；
 修它的 `clipQuote`/errLine 抽取，再用本仓同一条命令复核——从 6/8 回到 8/8 才算修完。
 
-- [x] 修正台账：见上。
