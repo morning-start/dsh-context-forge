@@ -87,6 +87,17 @@ export const ERROR_CODES = Object.freeze([
   "claim/preconditions",
   "claim/edge-unresolved",
   "claim/node-unresolved",
+  "digest/episode",
+  "digest/items",
+  "digest/item",
+  "digest/budget",
+  "digest/quote",
+  "digest/source",
+  "recall/query",
+  "recall/hits",
+  "recall/hit",
+  "recall/cite",
+  "recall/budget",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */
@@ -99,6 +110,11 @@ export const REQUIRED = Object.freeze({
   roots: ["graphRoot", "dshHome", "writtenAt", "version"],
   settled: ["edgeId", "settledAt", "by", "episode"],
   budget: ["stepCapTokens", "owner", "updatedAt"],
+  digest: ["episode", "items", "budgetTokens", "tokensEstimate", "dropped"],
+  digestItem: ["seq", "role", "text", "reason"],
+  recall: ["query", "hits", "budgetTokens", "tokensEstimate", "dropped"],
+  recallHit: ["claimId", "kind", "score", "text", "cite"],
+  cite: ["episode", "seq", "quote"],
 });
 
 /**

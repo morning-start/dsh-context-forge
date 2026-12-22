@@ -11,7 +11,22 @@ npm run gate    # 接线闸门：扫真实棋谱，四段全绿才 exit 0
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
 npm run claims:from-store -- --store <记忆库根> --out <file.jsonl>   # 真实 claim → 信封
+npm run algo:compress -- --session <sid前缀> [--budget 500]          # 内置压缩：失败优先抽取式（FFE）
+npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...] [--budget 300]  # 内置记忆：词面召回（LCR）
 ```
+
+## 内置算法（v1.2）
+
+本仓自带两个可用的算法实现（`algorithms/`，零依赖、确定性、不调模型），注册表唯一一份在 `algorithms/index.mjs`：
+
+| 端口 | 内置实现 | 选什么 / 怎么排 | 不变量（可被退出码证明） |
+|---|---|---|---|
+| 压缩 | `failure-first-extractive`（FFE） | ① 图里的 failure 边（含 residue/candidate 悬空边）→ 用边 `evidence` 找到事件 → 取「错误行」（剔掉 PowerShell 样板行）；② **真人** `user/message`（`source.kind==='user'`）最近两条 | 每项 `text` 都是该 seq 事件原文（归一化后）的**逐字子串**；超预算先保 failure，丢掉的进 `dropped` |
+| 记忆 | `lexical-claim-recall`（LCR） | ASCII 词 + 中文 2-gram，IDF 求和 × kind 权重（antipattern ×1.3、rule ×1.15）；作用域**严格相等**；`invalidated/stale/disputed` 不召回；按分数装进预算 | 每个命中带 `cite{episode,seq,quote}`；预算内、不跨域 |
+
+两块输出都有契约形状与校验器：`digest`（`validateDigest` + `verifyDigest`）、`recall`（`validateRecall`）。
+CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`algo:recall` 红 ⇒ 命中形状/cite 坏。
+**还没有做的**：把这两个算法挂成 DSH 插件的 `agent/pre-step` 钩子（当前是模块 + 命令行，可被任何宿主调用）。
 
 完整链路（全部只读；只有 `--out` 那一步写文件）：
 

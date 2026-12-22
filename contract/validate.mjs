@@ -19,6 +19,7 @@ import {
   BUDGET_OWNERS,
   REQUIRED,
 } from "./names.mjs";
+import { eventText, normalizeText } from "./session-log.mjs";
 
 /** @typedef {{path:string, code:string, message:string}} ValidationError */
 /** @typedef {{ok:boolean, errors:ValidationError[]}} ValidationResult */
@@ -42,6 +43,10 @@ export function validate(kind, value) {
       return validateSettled(value);
     case "budget":
       return validateBudget(value);
+    case "digest":
+      return validateDigest(value);
+    case "recall":
+      return validateRecall(value);
     default:
       return result([{ path: "", code: "contract/unknown-shape", message: `unknown shape: ${String(kind)}` }]);
   }
@@ -295,6 +300,117 @@ export function validateBudget(budget) {
   if (!Number.isFinite(Number(budget.updatedAt))) {
     errors.push({ path: "updatedAt", code: "budget/stepCapTokens", message: "updatedAt must be a finite timestamp" });
   }
+  return result(errors);
+}
+
+/**
+ * 压缩输出（digest）的形状。逐字不变式另见 verifyDigest。
+ * @param {unknown} digest @returns {ValidationResult}
+ */
+export function validateDigest(digest) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(digest)) return result([{ path: "", code: "digest/items", message: "digest must be an object" }]);
+  required(errors, digest, "digest", "");
+  if (typeof digest.episode !== "string" || !digest.episode.startsWith("ep-")) {
+    errors.push({ path: "episode", code: "digest/episode", message: "digest.episode must be ep-<sid8>" });
+  }
+  if (!Number.isInteger(digest.budgetTokens) || digest.budgetTokens <= 0) {
+    errors.push({ path: "budgetTokens", code: "digest/budget", message: "digest.budgetTokens must be a positive integer" });
+  }
+  if (!Number.isInteger(digest.tokensEstimate) || digest.tokensEstimate < 0) {
+    errors.push({ path: "tokensEstimate", code: "digest/budget", message: "digest.tokensEstimate must be a non-negative integer" });
+  } else if (Number.isInteger(digest.budgetTokens) && digest.tokensEstimate > digest.budgetTokens) {
+    errors.push({ path: "tokensEstimate", code: "digest/budget", message: "tokensEstimate exceeds budgetTokens" });
+  }
+  if (!isObject(digest.dropped) || !Array.isArray(digest.dropped.failures) || !Array.isArray(digest.dropped.users)) {
+    errors.push({ path: "dropped", code: "digest/items", message: "digest.dropped must have failures[] and users[]" });
+  }
+  if (!Array.isArray(digest.items)) {
+    errors.push({ path: "items", code: "digest/items", message: "digest.items must be an array" });
+  } else {
+    digest.items.forEach((item, index) => {
+      const at = `items.${index}`;
+      if (!isObject(item)) {
+        errors.push({ path: at, code: "digest/item", message: "digest item must be an object" });
+        return;
+      }
+      requiredFields(errors, item, "digestItem", at);
+      if (!Number.isInteger(item.seq) || item.seq < 0) errors.push({ path: `${at}.seq`, code: "digest/item", message: "item.seq must be a non-negative integer" });
+      if (item.role !== "failure" && item.role !== "user") errors.push({ path: `${at}.role`, code: "digest/item", message: "item.role must be failure|user" });
+      if (typeof item.text !== "string" || item.text.trim() === "") errors.push({ path: `${at}.text`, code: "digest/item", message: "item.text must be non-empty" });
+      if (typeof item.reason !== "string" || item.reason.trim() === "") errors.push({ path: `${at}.reason`, code: "digest/item", message: "item.reason must be non-empty" });
+    });
+  }
+  return result(errors);
+}
+
+/**
+ * 记忆召回输出（recall）的形状。
+ * @param {unknown} recall @returns {ValidationResult}
+ */
+export function validateRecall(recall) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(recall)) return result([{ path: "", code: "recall/hits", message: "recall must be an object" }]);
+  required(errors, recall, "recall", "");
+  if (typeof recall.query !== "string") errors.push({ path: "query", code: "recall/query", message: "recall.query must be a string" });
+  if (!Number.isInteger(recall.budgetTokens) || recall.budgetTokens <= 0) errors.push({ path: "budgetTokens", code: "recall/budget", message: "recall.budgetTokens must be a positive integer" });
+  if (!Number.isInteger(recall.tokensEstimate) || recall.tokensEstimate < 0) errors.push({ path: "tokensEstimate", code: "recall/budget", message: "recall.tokensEstimate must be a non-negative integer" });
+  else if (Number.isInteger(recall.budgetTokens) && recall.tokensEstimate > recall.budgetTokens) errors.push({ path: "tokensEstimate", code: "recall/budget", message: "tokensEstimate exceeds budgetTokens" });
+  if (!Array.isArray(recall.hits)) {
+    errors.push({ path: "hits", code: "recall/hits", message: "recall.hits must be an array" });
+  } else {
+    recall.hits.forEach((hit, index) => {
+      const at = `hits.${index}`;
+      if (!isObject(hit)) {
+        errors.push({ path: at, code: "recall/hit", message: "hit must be an object" });
+        return;
+      }
+      requiredFields(errors, hit, "recallHit", at);
+      if (typeof hit.claimId !== "string" || hit.claimId === "") errors.push({ path: `${at}.claimId`, code: "recall/hit", message: "hit.claimId must be non-empty" });
+      if (!CLAIM_KINDS.includes(hit.kind)) errors.push({ path: `${at}.kind`, code: "recall/hit", message: `hit.kind must be one of ${CLAIM_KINDS.join("|")}` });
+      if (!Number.isFinite(Number(hit.score)) || Number(hit.score) <= 0) errors.push({ path: `${at}.score`, code: "recall/hit", message: "hit.score must be a positive number" });
+      if (typeof hit.text !== "string" || hit.text.trim() === "") errors.push({ path: `${at}.text`, code: "recall/hit", message: "hit.text must be non-empty" });
+      if (!isObject(hit.cite)) {
+        errors.push({ path: `${at}.cite`, code: "recall/cite", message: "hit.cite must be an object" });
+        return;
+      }
+      requiredFields(errors, hit.cite, "cite", `${at}.cite`);
+      if (typeof hit.cite.episode !== "string" || !hit.cite.episode.startsWith("ep-")) errors.push({ path: `${at}.cite.episode`, code: "recall/cite", message: "cite.episode must be ep-<sid8>" });
+      if (!Number.isInteger(hit.cite.seq) || hit.cite.seq < 0) errors.push({ path: `${at}.cite.seq`, code: "recall/cite", message: "cite.seq must be a non-negative integer" });
+      if (typeof hit.cite.quote !== "string" || hit.cite.quote.trim() === "") errors.push({ path: `${at}.cite.quote`, code: "recall/cite", message: "cite.quote must be non-empty" });
+    });
+  }
+  return result(errors);
+}
+
+/**
+ * digest 的逐字不变式：每一项 text 必须是该 seq 事件文本（normalizeText 后）的子串，且 seq 必须存在。
+ * @param {any} digest
+ * @param {{events:any[]}} opts
+ * @returns {ValidationResult}
+ */
+export function verifyDigest(digest, { events = [] } = {}) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  /** @type {Map<number,string>} */
+  const bySeq = new Map();
+  for (const ev of events) {
+    if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, normalizeText(eventText(ev)));
+  }
+  const items = Array.isArray(digest?.items) ? digest.items : [];
+  items.forEach((item, index) => {
+    const at = `items.${index}`;
+    if (!Number.isInteger(item?.seq) || !bySeq.has(item.seq)) {
+      errors.push({ path: `${at}.seq`, code: "digest/source", message: `item.seq=${item?.seq} 不是该会话的事件 seq` });
+      return;
+    }
+    const want = normalizeText(item.text);
+    if (want === "" || !bySeq.get(item.seq).includes(want)) {
+      errors.push({ path: `${at}.text`, code: "digest/quote", message: `item.text 不是 seq ${item.seq} 原文的逐字子串：${JSON.stringify(String(item.text).slice(0, 50))}` });
+    }
+  });
   return result(errors);
 }
 

@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { compressSession, pickQuoteLine, name as COMP_NAME } from "../algorithms/compression-failure-first.mjs";
+import { recall, tokenize, name as MEM_NAME } from "../algorithms/memory-lexical.mjs";
+import { validateDigest, validateRecall, verifyDigest, validate } from "../contract/validate.mjs";
+import { BUILTIN, DEFAULT_COMPRESSION, DEFAULT_MEMORY } from "../algorithms/index.mjs";
+
+const ev = (seq, type, text, extra = {}) => ({ type, seq, time: seq, data: extra.data ?? (type === "user/message" ? { content: [{ type: "text", text }], ...(extra.kind ? { source: { kind: extra.kind } } : {}) } : { message: { content: [{ type: "text", text }] } }) });
+
+function graphWith(edges) {
+  const nodes = { n1: { id: "n1", kind: "user", seq: 1 } };
+  const map = {};
+  edges.forEach((e, i) => {
+    map[`e${i + 1}`] = { id: `e${i + 1}`, from: "n1", to: null, result: e.result ?? "failure", ts: 1, evidence: { start: e.start ?? 1, end: e.end ?? e.seq }, ...(e.errorSnippet ? { errorSnippet: e.errorSnippet } : {}) };
+  });
+  return { version: 1, nodes, edges: map };
+}
+
+test("内置注册表：两个算法都在，各一个默认", () => {
+  assert.equal(COMP_NAME, "failure-first-extractive");
+  assert.equal(MEM_NAME, "lexical-claim-recall");
+  assert.equal(DEFAULT_COMPRESSION.id, COMP_NAME);
+  assert.equal(DEFAULT_MEMORY.id, MEM_NAME);
+  assert.equal(BUILTIN.compression.length, 1);
+  assert.equal(BUILTIN.memory.length, 1);
+});
+
+test("pickQuoteLine：跳过 PowerShell 样板行，取真正的错误行", () => {
+  const raw = "[stderr]\r\nuv : Using CPython 3.12\r\n+ CategoryInfo          : NotSpecified: (Using ...) [], RemoteException\r\n+ FullyQualifiedErrorId : NativeCommandError\r\nerror: Failed to download `x`\r\n[exit code: 1]";
+  assert.equal(pickQuoteLine(raw), "error: Failed to download `x`");
+  assert.equal(pickQuoteLine("all good\nno problems here", 10), "all good n");
+});
+
+test("压缩：只要真人 user 消息；注入（chess-context 等）不算 user", () => {
+  const events = [
+    ev(1, "user/message", "真实用户的目标约束：不要动 app/"),
+    ev(2, "user/message", "LEARNED (5 failed attempts):", { kind: "chess-context" }),
+    ev(3, "tool/result", "boom\nerror: real failure\n[exit code: 1]"),
+    ev(4, "user/message", "真实用户的第二条：README 也要更新"),
+  ];
+  const graph = graphWith([{ seq: 3 }]);
+  const d = compressSession({ events, graph, episode: "ep-abcdefgh", budgetTokens: 500 });
+  const roles = d.items.map((i) => i.role);
+  assert.deepEqual(roles.sort(), ["failure", "user", "user"]);
+  assert.equal(d.items.some((i) => i.seq === 2), false, "注入消息不许进 user 摘要");
+  assert.equal(d.items.find((i) => i.role === "failure").text, "error: real failure");
+  assert.equal(validateDigest(d).ok, true);
+  assert.equal(verifyDigest(d, { events }).ok, true);
+});
+
+test("压缩：预算不够先保 failure，丢掉的进 dropped 不静默", () => {
+  const events = [ev(1, "user/message", "很长的用户消息 ".repeat(40)), ev(2, "tool/result", "error: a".repeat(5)), ev(3, "tool/result", "error: b".repeat(5))];
+  const graph = graphWith([{ seq: 2 }, { seq: 3 }]);
+  const roomy = compressSession({ events, graph, episode: "ep-abcdefgh", budgetTokens: 500 });
+  assert.equal(roomy.items.length, 3);
+  const tight = compressSession({ events, graph, episode: "ep-abcdefgh", budgetTokens: 60 });
+  assert.ok(tight.tokensEstimate <= 60);
+  assert.equal(tight.items.every((i) => i.role === "failure"), true);
+  assert.equal(tight.items.length + tight.dropped.failures.length + tight.dropped.users.length, 3 - 1 + 1, "每条候选要么被保留要么被记为丢弃");
+  assert.equal(tight.dropped.users.includes(1), true);
+  assert.equal(tight.dropped.count, tight.dropped.failures.length + tight.dropped.users.length);
+  assert.equal(validateDigest(tight).ok, true);
+});
+
+test("verifyDigest：改一个字 / 不存在的 seq 都要红", () => {
+  const events = [ev(1, "user/message", "真实用户的话")];
+  const d = compressSession({ events, graph: graphWith([]), episode: "ep-abcdefgh" });
+  assert.equal(d.items.length, 1);
+  const tampered = structuredClone(d);
+  tampered.items[0].text = "真实用户的话！";
+  const r1 = verifyDigest(tampered, { events });
+  assert.equal(r1.ok, false);
+  assert.equal(r1.errors[0].code, "digest/quote");
+  const badSeq = structuredClone(d);
+  badSeq.items[0].seq = 999;
+  assert.equal(verifyDigest(badSeq, { events }).errors[0].code, "digest/source");
+});
+
+test("validateDigest 拒绝坏形状", () => {
+  assert.equal(validateDigest({}).ok, false);
+  assert.equal(validate("digest", { episode: "ep-abcdefgh", items: [], budgetTokens: 10, tokensEstimate: 99, dropped: { failures: [], users: [] } }).errors[0].code, "digest/budget");
+  assert.equal(validate("unknown-shape", {}).errors[0].code, "contract/unknown-shape");
+});
+
+const claims = [
+  { id: "c1", kind: "antipattern", scopeKey: "w:e:/a", state: "observed", text: "error: Failed to download uv package", support: [{ episode: "ep-aaaaaaa1", seq: 104, quote: "error: Failed to download uv package" }] },
+  { id: "c2", kind: "antipattern", scopeKey: "w:e:/a", state: "observed", text: "Failed to download something else in another project", support: [{ episode: "ep-aaaaaaa1", seq: 67, quote: "Failed to download something else in another project" }] },
+  { id: "c3", kind: "preference", scopeKey: "w:e:/b", state: "observed", text: "下载失败时不要重试网络", support: [{ episode: "ep-bbbbbbb2", seq: 14, quote: "下载失败时不要重试网络" }] },
+  { id: "c4", kind: "antipattern", scopeKey: "w:e:/a", state: "invalidated", text: "error: Failed to download uv package (已被推翻)", support: [{ episode: "ep-aaaaaaa1", seq: 105, quote: "error: Failed to download uv package (已被推翻)" }] },
+];
+
+test("词面召回：作用域严格相等，跨域一条都不许进；invalidated 不召回", () => {
+  const r = recall({ claims, query: "Failed to download 下载失败", scopeKey: "w:e:/a" });
+  const ids = r.hits.map((h) => h.claimId);
+  assert.equal(ids.includes("c3"), false, "跨作用域泄漏");
+  assert.equal(ids.includes("c4"), false, "被遮蔽的记忆不许召回");
+  assert.equal(ids.includes("c1"), true);
+  assert.equal(r.hits[0].cite.episode, "ep-aaaaaaa1");
+  assert.equal(validateRecall(r).ok, true, JSON.stringify(validateRecall(r).errors));
+});
+
+test("词面召回：antipattern 有加权，引用与分数合形；中文按 2-gram 分词", () => {
+  assert.deepEqual(tokenize("下载失败 uv"), ["uv", "下载", "载失", "失败"]);
+  const r = recall({ claims, query: "uv download", scopeKey: "w:e:/a" });
+  assert.equal(r.hits[0].claimId, "c1");
+  assert.ok(r.hits[0].score > 0);
+  const kinds = recall({ claims, query: "uv", scopeKey: "w:e:/a" });
+  assert.equal(kinds.hits[0].kind, "antipattern");
+});
+
+test("词面召回：不传 scope 时不过滤；空查询不命中也不报错；预算装不下就记 dropped", () => {
+  const all = recall({ claims, query: "Failed to download 下载失败", scopeKey: null });
+  assert.equal(all.hits.some((h) => h.claimId === "c3"), true);
+  const empty = recall({ claims, query: "zzzz-nothing-matches", scopeKey: "w:e:/a" });
+  assert.equal(empty.hits.length, 0);
+  assert.equal(empty.matched, 0);
+  assert.equal(validateRecall(empty).ok, true);
+  const tight = recall({ claims, query: "Failed to download uv", scopeKey: "w:e:/a", budgetTokens: 12 });
+  assert.ok(tight.tokensEstimate <= 12);
+  assert.ok(tight.dropped.count > 0);
+  assert.equal(tight.hits.length + tight.dropped.count, tight.matched);
+});
+
+test("validateRecall 拒绝坏 cite / 坏 kind", () => {
+  const r = recall({ claims, query: "uv", scopeKey: "w:e:/a" });
+  const badKind = structuredClone(r);
+  badKind.hits[0].kind = "memory";
+  assert.ok(validateRecall(badKind).errors.some((e) => e.code === "recall/hit"));
+  const badCite = structuredClone(r);
+  badCite.hits[0].cite.episode = "not-episode";
+  assert.ok(validateRecall(badCite).errors.some((e) => e.code === "recall/cite"));
+});
