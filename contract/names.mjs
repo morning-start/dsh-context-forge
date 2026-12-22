@@ -67,6 +67,7 @@ export const ERROR_CODES = Object.freeze([
   "claim/seq-unresolved",
   "claim/quote-unresolved",
   "claim/duplicate",
+  "claim/log-missing",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */

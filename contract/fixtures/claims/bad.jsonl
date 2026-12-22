@@ -1,6 +1,7 @@
-{"id":"c-ok","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}
+{"id":"c-ok","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
 {"id":"c-unknown-episode","kind":"fact","scopeKey":"w:e:/x","support":[{"episode":"ep-deadbeef","seq":1,"quote":"anything"}]}
-{"id":"c-bad-seq","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":999999,"quote":"1103 chars, no exit code"}]}
-{"id":"c-bad-quote","kind":"antipattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"this sentence never occurred in the graph"}]}
-{"id":"c-dup","kind":"pattern","scopeKey":"w:e:/workplace/extension/dsh/dsh-myteam","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}
-{"id":"c-bad-kind","kind":"memory","scopeKey":"w:e:/x","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"1103 chars, no exit code"}]}
+{"id":"c-bad-seq","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":999999,"quote":"这是需要的字段，你看一下。"}]}
+{"id":"c-bad-quote","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这句话在图和日志里都不存在。"}]}
+{"id":"c-dup","kind":"pattern","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
+{"id":"c-bad-kind","kind":"memory","scopeKey":"w:e:/x","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
+{"id":"c-log-missing","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"anything"}]}

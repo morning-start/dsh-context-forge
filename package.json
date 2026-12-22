@@ -14,7 +14,7 @@
     "test": "node --test test/",
     "reconcile": "node scripts/reconcile.mjs",
     "reconcile:claims": "node scripts/claim-reconcile.mjs",
-    "claims:from-graph": "node scripts/claims-from-graph.mjs"
+    "claims:from-store": "node scripts/claims-from-store.mjs"
   },
   "license": "MIT"
 }

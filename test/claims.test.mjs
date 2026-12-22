@@ -18,26 +18,28 @@ function readClaims(name) {
   return fs.readFileSync(path.join(claimsDir, name), "utf8");
 }
 
-test("合法样本：两条都过，episode 解析到唯一目录", () => {
+test("合法样本：两条都过（episode 唯一 + 事件 seq 命中 + 引文逐字）", () => {
   const report = checkClaims(readClaims("valid.jsonl"), { graphRoot });
   assert.equal(report.claims, 2);
   assert.equal(report.ok, 2);
   assert.deepEqual(report.failures, []);
-  assert.deepEqual(report.episodes.sort(), ["ep-95bf65d4", "ep-cfaf2ba1"]);
+  assert.deepEqual(report.episodes, ["ep-cfaf2ba1"]);
+  assert.equal(report.counts["log-missing"], 0);
 });
 
-test("坏样本：四类缺陷各一条，另有一条合法做对照", () => {
+test("坏样本：六类缺陷各一条，另有一条合法做对照", () => {
   const report = checkClaims(readClaims("bad.jsonl"), { graphRoot });
-  assert.equal(report.claims, 6);
+  assert.equal(report.claims, 7);
   assert.equal(report.ok, 1, "只有第 1 行是干净的");
   for (const code of [
     "claim/episode-unresolved",
+    "claim/log-missing",
     "claim/seq-unresolved",
     "claim/quote-unresolved",
     "claim/duplicate",
     "claim/kind",
   ]) {
-    assert.equal(report.failures.some((f) => f.code === code), true, `missing ${code}: ${JSON.stringify(report.failures)}`);
+    assert.equal(report.failures.some((f) => f.code === code), true, `missing ${code}: ${JSON.stringify(report.failures.map((f) => f.code))}`);
   }
 });
 
@@ -48,17 +50,29 @@ test("重复判据指向第一次出现的行号", () => {
   assert.match(dup.message, /第 1 行/);
 });
 
-test("引文必须逐字：改一个字就红", () => {
+test("引文必须逐字：改一个字就红（日志原文是裁判）", () => {
   const claim = {
     id: "c1",
-    kind: "antipattern",
-    scopeKey: "w:e:/x",
-    support: [{ episode: "ep-95bf65d4", seq: 250, quote: "1103 chars, no exit codes" }],
+    kind: "preference",
+    scopeKey: "w:e:/fixture",
+    support: [{ episode: "ep-cfaf2ba1", seq: 2995, quote: "这是需要的字段，你看一下!" }],
   };
   const report = checkClaims(JSON.stringify(claim), { graphRoot });
   assert.equal(report.ok, 0);
   assert.equal(report.failures[0].code, "claim/quote-unresolved");
   assert.equal(report.failures[0].path, "support.0.quote");
+});
+
+test("没有日志的会话报 claim/log-missing，而不是当成 seq/quote 错", () => {
+  const claim = {
+    id: "c1",
+    kind: "preference",
+    scopeKey: "w:e:/fixture",
+    support: [{ episode: "ep-95bf65d4", seq: 250, quote: "anything" }],
+  };
+  const report = checkClaims(JSON.stringify(claim), { graphRoot });
+  assert.equal(report.failures[0].code, "claim/log-missing");
+  assert.equal(report.counts["log-missing"], 1);
 });
 
 test("坏 JSON 行单独计数，不影响同一文件里的好行", () => {
@@ -98,6 +112,7 @@ test("CLI：valid exit 0，bad exit 1", () => {
   const good = run("valid.jsonl");
   assert.equal(good.code, 0, good.stdout);
   assert.match(good.stdout, /result: PASS/);
+  assert.match(good.stdout, /log-missing=0/);
 
   const bad = run("bad.jsonl");
   assert.equal(bad.code, 1, bad.stdout);

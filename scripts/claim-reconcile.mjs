@@ -51,7 +51,7 @@ export function renderClaimReport(result) {
   lines.push("");
   lines.push(`claims=${result.claims} · ok=${result.ok}`);
   lines.push(
-    `  schema=${c.schema} episode-unresolved=${c["episode-unresolved"]} seq-unresolved=${c["seq-unresolved"]} quote-unresolved=${c["quote-unresolved"]} duplicate=${c.duplicate} json=${c.json}`,
+    `  schema=${c.schema} episode-unresolved=${c["episode-unresolved"]} log-missing=${c["log-missing"] ?? 0} seq-unresolved=${c["seq-unresolved"]} quote-unresolved=${c["quote-unresolved"]} duplicate=${c.duplicate} json=${c.json}`,
   );
   if (result.episodes.length > 0) lines.push(`  episodes: ${result.episodes.join(", ")}`);
   if (result.failures.length > 0) {

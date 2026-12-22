@@ -10,42 +10,19 @@ npm test        # 31 条：契约校验、夹具、门禁 CLI、对账探针
 npm run gate    # 接线闸门：扫真实棋谱，四段全绿才 exit 0
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
-npm run claims:from-graph -- --out <file.jsonl> [--root <棋谱根>] [--include-settled]  # 图 → claims 信封
+npm run claims:from-store -- --store <记忆库根> --out <file.jsonl>   # 真实 claim → 信封
 ```
 
-完整链路（全部只读棋谱，只有 `--out` 那一步写文件）：
+完整链路（全部只读；只有 `--out` 那一步写文件）：
 
 ```bash
-npm run claims:from-graph -- --out tmp/claims.jsonl   # 待搬运的悬空边 → 信封
-npm run reconcile:claims -- --claims tmp/claims.jsonl  # 信封 → 逐字回指校验
+# 1) 用长记忆仓自己的 archive 在**临时目录**建一个小库（不碰 ~/.dsh/memory-context）
+node <长记忆仓>/scripts/archive.mjs --root ~/.dsh --store "$TEMP/lm-store-probe" --session <sid前缀>
+# 2) 真实 claim → 信封
+npm run claims:from-store -- --store "$TEMP/lm-store-probe" --out tmp/real-claims.jsonl
+# 3) 复核（以会话日志为裁判）
+npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 ```
-
-辅助：
-
-```bash
-npm run names            # 打印封闭集（由 contract/names.mjs 生成）
-npm run names:write      # 重新生成 contract/closed-set.json
-npm run names -- --check # 只比漂移
-node scripts/wiring.mjs --root <dir> --json   # 换个根、机读输出
-```
-
-## 门禁检查什么（四段）
-
-| 段 | 内容 | 红线 |
-|---|---|---|
-| A 数据扫描 | 535 局真实棋谱的节点/边与悬空四态 | 解析失败、未知版本、`residue+candidate > maxUnsettled` |
-| B 契约校验 | 逐图跑 `contract/validate.mjs` | 任一节点/边不合封闭集 |
-| C 封闭集漂移 | `closed-set.json` 必须等于 `names.mjs` 的投影 | 手改了 json 没改 mjs |
-| D 接线扫描 | 生产文件必须有入口（从 npm 脚本与测试沿 import 传播） | 写了没人调、又不在 `contract/wiring.json` 的 `keep` 里 |
-
-棘轮：`maxUnsettled` 与 `maxTodo` 只许降。当前 `maxUnsettled=9`、`maxTodo=4`。
-
-## 今天这台机器的实数（2026-12-20）
-
-- 图侧：**535 局 / 79,277 节点 / 88,184 边**，`residue=3`、`candidate=6`、`live-unsettled=0`、`from-broken=0`。
-- 记忆侧：**未安装**（没有 profile 声明 `dsh-gokifu-longmemory`，`~/.dsh/memory-context` 不存在），
-  所以 `claims` 是 `null` 而不是 0。
-- 两侧扫图根：**MATCH**（都是 `DSH_HOME/chess-context`）。
 
 ## claim 侧对账（`reconcile:claims`）
 
@@ -56,15 +33,16 @@ node scripts/wiring.mjs --root <dir> --json   # 换个根、机读输出
 |---|---|
 | 结构 | `validateClaim`：必填字段、kind 封闭集、support 非空 |
 | episode | `ep-<sid8>`（去 `session-` 前缀取前 8 位）在 `sessions/` 里唯一命中；0 个或 >1 个都算失败 |
-| seq / quote | `seq` 必须在图的节点 seq 集合里；`quote` 必须是图内文本（节点 text、边 action / errorSnippet / verify.summary）的**逐字子串** |
+| seq / quote | `seq` 必须是**会话事件** seq；`quote` 去 ANSI + 空白折叠后必须是该事件消息文本的**逐字子串**（与长记忆仓 `clipQuote` 同口径）；找不到日志报 `claim/log-missing` |
 | 重复 | 同一 `(episode, seq, quote)` 出现两次 = 同一事实重复入馆 |
 
 样本：`contract/fixtures/claims/valid.jsonl`（2 条真实引文）与 `bad.jsonl`（1 条合法 + 4 类缺陷 + 1 条越界 kind）。
 
-**生产者**：`claims:from-graph` 把 `classifyDangling` 判为 `residue`/`candidate` 的边导成 claim：
-`episode=ep-<sid8>`、`seq` 取该边源节点的 seq（根边退到 `to` 节点）、`quote` 取
-`errorSnippet → verify.summary → action` 第一个非空值（逐字）。
-`scopeKey` 写 `w:<unknown>`：图里的 `cwd` 是 profile 目录，不是工作区，不能拿来冒充。
+**生产者**：`claims:from-store` 直接读长记忆仓建出的 `<store>/claims/*.json`，只取 `id/kind/scopeKey/support[{episode,seq,quote}]` 四字段。
+`scopeKey` 是真实工作区（例如 `w:e:/Bireturn/dsh-bireturn-worker`）。
+
+> **已退役**：早先的 `claims:from-graph`（图 → 信封）把边的 action / verify.summary 当引文。真实 claim 证明
+> `support.seq` 是会话事件 seq、`quote` 是消息原文的归一化子串——边文本不是消息原文，该生成器语义错误，已删除。
 
 ## 边界
 
