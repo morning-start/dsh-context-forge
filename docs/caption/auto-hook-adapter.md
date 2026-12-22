@@ -8,7 +8,7 @@
   - C2 `plugin/auto-hook.mjs`：策略关 → 原样返回同一个 messages 数组、不写状态；usage 读不到 → 不压不写；命中 → H + digest + T（H/T 原对象）、digest 过 validateDigest + verifyDigest；
     幂等（同 digestHash 不重复替换）；净省才替换；不净省/校验失败 → 原样 + 计一次无收益；`usesModel=true` 的算法默认不进自动通道；reject 决策原样返回。
   - C3 `index.js`：保留 webServer 路由注册，另经 `ctx.effect(() => ctx.on("agent/pre-step", autoPreStep))` 注册钩子（`ctx.on` 缺失时跳过、不抛）。
-  - C4 用例：`test/auto-hook.test.mjs` 8 条；`npm test` 全绿（105 → 113）；`npm run gate` PASS。
+  - C4 用例：`test/auto-hook.test.mjs` 8 条 + host-entry 补一条钩子注册断言；`npm test` 全绿（105 → 114）；`npm run gate` PASS。
   - C5 文档（05 §6.5 + README）与台账同步；**未在真实 DSH 实例里跑过**如实写明。
 - Gate: `npm test && npm run gate`
 - Flow: changing code
@@ -70,7 +70,7 @@
 
 ## 4. 全量回归与收口
 
-- Evidence: `npm test` → `tests 113 · pass 113 · fail 0`（105 → 113）；`npm run gate` → `PASS · unsettled=9 (max 9) · todo=3`、`48 个可达`。
+- Evidence: `npm test` → `tests 114 · pass 114 · fail 0`（105 → 114：+8 适配器 +1 host-entry 钩子断言）；`npm run gate` → `PASS · unsettled=9 (max 9) · todo=3`、`48 个可达`。
 - Did: 05 §6.5（已核对宿主事实表）+ 状态行、§7 标题；README 把"还没接宿主适配器"改成"已接 agent/pre-step，未在真实实例跑过"。
 - Outcome: done
 
@@ -79,7 +79,7 @@
 **Gate**（2026-12-22 深夜，本机）：
 
 ```
-npm test      exit 0 · tests 113 · pass 113 · fail 0
+npm test      exit 0 · tests 114 · pass 114 · fail 0
 npm run gate  exit 0 · PASS · unsettled=9 (max 9) · todo=3 · 48 可达
 ```
 
@@ -90,7 +90,7 @@ npm run gate  exit 0 · PASS · unsettled=9 (max 9) · todo=3 · 48 可达
 | C1 | 宿主契约核对（事件/usage/session/role） | ✅ | 条目 1；05 §6.5 |
 | C2 | 适配器全时序 + 各失败分支透传 | ✅ | 条目 2；auto-hook 8 条用例 |
 | C3 | index.js 注册钩子且保留路由 | ✅ | 条目 3；host-entry 用例仍绿 |
-| C4 | 用例 8 条 + 全量 113 + gate | ✅ | 113 通过；gate PASS；48 可达 |
+| C4 | 用例 8 条 + 全量 114 + gate | ✅ | 114 通过；gate PASS；48 可达 |
 | C5 | 文档同步 + 未在真机验证写明 | ✅ | 05 §6.5/§7；README；本文件 |
 
 **死路 / 我犯的错**
