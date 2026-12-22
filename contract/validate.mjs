@@ -12,6 +12,9 @@ import {
   EDGE_RESULTS,
   NODE_KINDS,
   CLAIM_KINDS,
+  CLAIM_STATES,
+  VALIDITY_TYPES,
+  PRECONDITION_CHECKS,
   SETTLED_BY,
   BUDGET_OWNERS,
   REQUIRED,
@@ -155,7 +158,70 @@ export function validateClaim(claim) {
       if (typeof item.quote !== "string" || item.quote.trim() === "") {
         errors.push({ path: `${at}.quote`, code: "claim/support", message: "support.quote must be verbatim text" });
       }
+      // —— 可选出处字段（真实记录里有；缺了不报错，给了就必须合形）——
+      for (const key of ["edgeId", "nodeId", "threadId"]) {
+        if (item[key] !== undefined && item[key] !== null && typeof item[key] !== "string") {
+          errors.push({ path: `${at}.${key}`, code: "claim/support", message: `support.${key} must be a string or null` });
+        }
+      }
+      if (item.occurredAt !== undefined && item.occurredAt !== null && !Number.isFinite(Number(item.occurredAt))) {
+        errors.push({ path: `${at}.occurredAt`, code: "claim/support", message: "support.occurredAt must be a finite timestamp" });
+      }
     });
+  }
+
+  // —— 可选顶层字段（v1 只有四字段；真实 claim 还带这些，契约现在把它们收进来）——
+  if (claim.text !== undefined && (typeof claim.text !== "string" || claim.text.trim() === "")) {
+    errors.push({ path: "text", code: "claim/text", message: "claim.text must be a non-empty string when present" });
+  }
+  if (claim.state !== undefined && !CLAIM_STATES.includes(claim.state)) {
+    errors.push({
+      path: "state",
+      code: "claim/state",
+      message: `claim.state must be one of ${CLAIM_STATES.join("|")}, got ${JSON.stringify(claim.state)}`,
+    });
+  }
+  if (claim.preconditions !== undefined) {
+    if (!Array.isArray(claim.preconditions)) {
+      errors.push({ path: "preconditions", code: "claim/preconditions", message: "claim.preconditions must be an array" });
+    } else {
+      claim.preconditions.forEach((pre, index) => {
+        const at = `preconditions.${index}`;
+        if (!isObject(pre)) {
+          errors.push({ path: at, code: "claim/preconditions", message: "precondition must be an object" });
+          return;
+        }
+        if (!PRECONDITION_CHECKS.includes(pre.check)) {
+          errors.push({
+            path: `${at}.check`,
+            code: "claim/preconditions",
+            message: `precondition.check must be one of ${PRECONDITION_CHECKS.join("|")}, got ${JSON.stringify(pre.check)}`,
+          });
+        }
+        if (typeof pre.value !== "string" || pre.value === "") {
+          errors.push({ path: `${at}.value`, code: "claim/preconditions", message: "precondition.value must be a non-empty string" });
+        }
+        if (pre.why !== undefined && typeof pre.why !== "string") {
+          errors.push({ path: `${at}.why`, code: "claim/preconditions", message: "precondition.why must be a string when present" });
+        }
+      });
+    }
+  }
+  if (claim.validity !== undefined) {
+    if (!isObject(claim.validity)) {
+      errors.push({ path: "validity", code: "claim/validity", message: "claim.validity must be an object" });
+    } else {
+      if (!VALIDITY_TYPES.includes(claim.validity.type)) {
+        errors.push({
+          path: "validity.type",
+          code: "claim/validity",
+          message: `validity.type must be one of ${VALIDITY_TYPES.join("|")}, got ${JSON.stringify(claim.validity.type)}`,
+        });
+      }
+      if (claim.validity.value !== undefined && claim.validity.value !== null && typeof claim.validity.value !== "string") {
+        errors.push({ path: "validity.value", code: "claim/validity", message: "validity.value must be a string or null" });
+      }
+    }
   }
   return result(errors);
 }

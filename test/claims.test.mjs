@@ -29,7 +29,7 @@ test("合法样本：两条都过（episode 唯一 + 事件 seq 命中 + 引文�
 
 test("坏样本：六类缺陷各一条，另有一条合法做对照", () => {
   const report = checkClaims(readClaims("bad.jsonl"), { graphRoot });
-  assert.equal(report.claims, 7);
+  assert.equal(report.claims, 11);
   assert.equal(report.ok, 1, "只有第 1 行是干净的");
   for (const code of [
     "claim/episode-unresolved",
@@ -38,6 +38,10 @@ test("坏样本：六类缺陷各一条，另有一条合法做对照", () => {
     "claim/quote-unresolved",
     "claim/duplicate",
     "claim/kind",
+    "claim/state",
+    "claim/validity",
+    "claim/edge-unresolved",
+    "claim/node-unresolved",
   ]) {
     assert.equal(report.failures.some((f) => f.code === code), true, `missing ${code}: ${JSON.stringify(report.failures.map((f) => f.code))}`);
   }

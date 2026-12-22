@@ -5,3 +5,7 @@
 {"id":"c-dup","kind":"pattern","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
 {"id":"c-bad-kind","kind":"memory","scopeKey":"w:e:/x","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
 {"id":"c-log-missing","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-95bf65d4","seq":250,"quote":"anything"}]}
+{"id":"c-bad-state","kind":"preference","scopeKey":"w:e:/fixture","state":"confirmed","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
+{"id":"c-bad-validity","kind":"preference","scopeKey":"w:e:/fixture","validity":{"type":"magic","value":null},"support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
+{"id":"c-bad-edge","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。","edgeId":"e999"}]}
+{"id":"c-bad-node","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。","nodeId":"n999"}]}

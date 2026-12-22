@@ -113,6 +113,53 @@
           "items": {
             "$ref": "#/$defs/support"
           }
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "claim 的陈述正文（真实记录里有）"
+        },
+        "state": {
+          "$ref": "closed-set.json#/enums/claimStates"
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "check",
+              "value"
+            ],
+            "properties": {
+              "check": {
+                "$ref": "closed-set.json#/enums/preconditionChecks"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "validity": {
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "$ref": "closed-set.json#/enums/validityTypes"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
       }
     },
@@ -135,6 +182,32 @@
         "quote": {
           "type": "string",
           "minLength": 1
+        },
+        "edgeId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "出处边 id（须在该局图里存在）"
+        },
+        "nodeId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "出处节点 id（须在该局图里存在）"
+        },
+        "occurredAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

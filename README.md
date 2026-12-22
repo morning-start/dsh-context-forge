@@ -31,14 +31,18 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 
 | 判据 | 规则 |
 |---|---|
-| 结构 | `validateClaim`：必填字段、kind 封闭集、support 非空 |
+| 结构 | `validateClaim`：必填字段 `id/kind/scopeKey/support`；kind / state / validity.type / preconditions.check 四个封闭集 |
+| 出处可选字段 | `text`、`state`（observed|candidate|semantic|disputed|invalidated|stale）、`preconditions[{check,value,why}]`、`validity{type,value}`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId` |
 | episode | `ep-<sid8>`（去 `session-` 前缀取前 8 位）在 `sessions/` 里唯一命中；0 个或 >1 个都算失败 |
 | seq / quote | `seq` 必须是**会话事件** seq；`quote` 去 ANSI + 空白折叠后必须是该事件消息文本的**逐字子串**（与长记忆仓 `clipQuote` 同口径）；找不到日志报 `claim/log-missing` |
+| 出处坐标 | `support.edgeId` 必须在该局棋谱的边里；`support.nodeId` 必须在节点里（claim ↔ 图 交叉核对） |
 | 重复 | 同一 `(episode, seq, quote)` 出现两次 = 同一事实重复入馆 |
 
-样本：`contract/fixtures/claims/valid.jsonl`（2 条真实引文）与 `bad.jsonl`（1 条合法 + 4 类缺陷 + 1 条越界 kind）。
+样本：`contract/fixtures/claims/valid.jsonl`（2 条，带完整可选字段）与 `bad.jsonl`（1 条合法 + 11 条缺陷，覆盖 10 个错误码）。
 
-**生产者**：`claims:from-store` 直接读长记忆仓建出的 `<store>/claims/*.json`，只取 `id/kind/scopeKey/support[{episode,seq,quote}]` 四字段。
+**生产者**：`claims:from-store` 直接读长记忆仓建出的 `<store>/claims/*.json`，导出信封 v1.1：
+必填 `id/kind/scopeKey/support[{episode,seq,quote}]`，另带真实记录里有的 `text/state/preconditions/validity` 与
+出处坐标 `support[].edgeId/nodeId/occurredAt/threadId`（去掉 `_store/counters` 等簿记字段）。
 `scopeKey` 是真实工作区（例如 `w:e:/Bireturn/dsh-bireturn-worker`）。
 
 > **已退役**：早先的 `claims:from-graph`（图 → 信封）把边的 action / verify.summary 当引文。真实 claim 证明
@@ -50,7 +54,9 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 - 不依赖另一个仓：`contract/classify.mjs` 是从 compact **移植**的判据，不是 import。
 - 契约的枚举只有一个来源：`contract/names.mjs`；`schema.json` 用 `$ref` 引用，不复制。
 
-## 下一步（下一 run）
+## 跨仓修复（2026-12-22）
 
-原设计里的 B2–B5 要改 `dsh-GOkifu-compact` 与 `dsh-GOkifu-longmemory` 两个仓，超出本仓写面，已在本轮台账里标为 dropped。
-执行记录与证据：`docs/caption/wiring-gate.md`；设计与排序：`docs/design/01`–`03`。
+- `dsh-GOkifu-longmemory`（本地克隆 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，提交 `d78cdcc`）：
+  `extractSignals` 的失败引文改用 `clipQuote`（去省略号），并在 `errorSnippet` 不是事件原文子串时回退到原文错误行；
+  新增回归用例 `test/t67b-extract-quote-verbatim.test.mjs`。修复后同一临时库导出复核：**8/8 PASS**。
+- 其余设计批次（B2 roots.json / B4 中断结算 / B5 共存预算）仍未做；台账 `docs/caption/` 里有各自入口。

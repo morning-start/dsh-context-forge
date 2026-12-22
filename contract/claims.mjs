@@ -35,12 +35,14 @@ import { findSessionLog, logTextBySeq, normalizeText } from "./session-log.mjs";
 export function checkClaims(text, { graphRoot }) {
   /** @type {ClaimFailure[]} */
   const failures = [];
-  const counts = { schema: 0, "episode-unresolved": 0, "log-missing": 0, "seq-unresolved": 0, "quote-unresolved": 0, duplicate: 0, json: 0 };
+  const counts = { schema: 0, "episode-unresolved": 0, "log-missing": 0, "seq-unresolved": 0, "quote-unresolved": 0, "edge-unresolved": 0, "node-unresolved": 0, duplicate: 0, json: 0 };
   const episodes = [];
   const seen = new Map();
   const index = buildSessionIndex(graphRoot);
   /** @type {Map<string, Map<number,string>|null>} */
   const logCache = new Map();
+  /** @type {Map<string, any>} */
+  const graphCache = new Map();
   let claims = 0;
   let ok = 0;
 
@@ -94,6 +96,10 @@ export function checkClaims(text, { graphRoot }) {
       return;
     }
 
+    // 可选出处：support.edgeId / nodeId 必须真的长在这一局的图里（claim ↔ 图的交叉核对）。
+    if (!graphCache.has(resolved.dir)) graphCache.set(resolved.dir, readGraph(resolved.dir));
+    const graph = graphCache.get(resolved.dir);
+
     let clean = true;
     for (const [si, support] of claim.support.entries()) {
       if (!seqText.has(support.seq)) {
@@ -120,6 +126,28 @@ export function checkClaims(text, { graphRoot }) {
             message: `引文不是 seq ${support.seq} 原文的逐字子串（归一化后）：${JSON.stringify(support.quote.slice(0, 60))}`,
           });
         }
+      }
+      if (support.edgeId && graph && !graph.edges?.[support.edgeId]) {
+        counts["edge-unresolved"] += 1;
+        clean = false;
+        failures.push({
+          line,
+          id,
+          code: "claim/edge-unresolved",
+          path: `support.${si}.edgeId`,
+          message: `support.edgeId=${support.edgeId} 不在 ${episode} 的棋谱边里`,
+        });
+      }
+      if (support.nodeId && graph && !graph.nodes?.[support.nodeId]) {
+        counts["node-unresolved"] += 1;
+        clean = false;
+        failures.push({
+          line,
+          id,
+          code: "claim/node-unresolved",
+          path: `support.${si}.nodeId`,
+          message: `support.nodeId=${support.nodeId} 不在 ${episode} 的棋谱节点里`,
+        });
       }
       const key = `${support.episode}\u0000${support.seq}\u0000${support.quote}`;
       if (seen.has(key)) {
@@ -158,6 +186,15 @@ function buildSessionIndex(graphRoot) {
     /* 根不存在：所有 claim 都会落到 episode-unresolved，这是对的 */
   }
   return out;
+}
+
+/** 读一局的 graph.json（读不到返回 null：那会落到 episode 级，不会抛）。 @param {string} dir */
+function readGraph(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, "graph.json"), "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /** @param {string} sid */

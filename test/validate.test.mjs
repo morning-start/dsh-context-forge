@@ -116,6 +116,22 @@ test("budget 的上限必须是正整数", () => {
   assert.equal(validateBudget({ ...goodBudget, owner: "both" }).errors.some((e) => e.code === "budget/owner"), true);
 });
 
+test("可选字段（v1.1）：text/state/preconditions/validity 合形即过，越界即红", () => {
+  const rich = {
+    ...goodClaim,
+    text: "不要动 app/ 下的业务任务",
+    state: "observed",
+    preconditions: [{ check: "scope", value: "w:e:/x", why: "证据只覆盖该作用域" }],
+    validity: { type: "none", value: null },
+  };
+  const ok = validateClaim(rich);
+  assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+  assert.equal(validateClaim({ ...rich, state: "confirmed" }).errors[0].path, "state");
+  assert.equal(validateClaim({ ...rich, validity: { type: "magic" } }).errors[0].path, "validity.type");
+  assert.equal(validateClaim({ ...rich, preconditions: [{ check: "unknown", value: "x" }] }).errors[0].path, "preconditions.0.check");
+  assert.equal(validateClaim({ ...rich, text: "   " }).errors[0].code, "claim/text");
+});
+
 test("未知 shape 不静默通过", () => {
   const res = validate("memory", {});
   assert.equal(res.ok, false);

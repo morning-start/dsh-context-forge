@@ -44,12 +44,20 @@ export function claimsFromStore(storeRoot) {
     }
     kinds[rec.kind] = (kinds[rec.kind] ?? 0) + 1;
     scopes[rec.scopeKey] = (scopes[rec.scopeKey] ?? 0) + 1;
-    out.push({
-      id: rec.id,
-      kind: rec.kind,
-      scopeKey: rec.scopeKey,
-      support: rec.support.map((s) => ({ episode: s.episode, seq: s.seq, quote: s.quote })),
+    // 信封 v1.1：四字段必填 + 真实记录里的可选字段（text/state/preconditions/validity + 出处坐标）。
+    const claim = { id: rec.id, kind: rec.kind, scopeKey: rec.scopeKey };
+    if (typeof rec.text === "string") claim.text = rec.text;
+    if (typeof rec.state === "string") claim.state = rec.state;
+    if (Array.isArray(rec.preconditions)) {
+      claim.preconditions = rec.preconditions.map((p) => ({ check: p?.check, value: p?.value, ...(p?.why !== undefined ? { why: p.why } : {}) }));
+    }
+    if (rec.validity && typeof rec.validity === "object") claim.validity = { type: rec.validity.type, value: rec.validity.value ?? null };
+    claim.support = rec.support.map((s) => {
+      const item = { episode: s.episode, seq: s.seq, quote: s.quote };
+      for (const key of ["edgeId", "nodeId", "occurredAt", "threadId"]) if (s?.[key] !== undefined) item[key] = s[key];
+      return item;
     });
+    out.push(claim);
   }
   return { ok: true, store, claims: out.length, claimsOut: out, kinds, scopes, broken };
 }

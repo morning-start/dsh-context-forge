@@ -27,6 +27,25 @@
       "preference",
       "pattern"
     ],
+    "claimStates": [
+      "observed",
+      "candidate",
+      "semantic",
+      "disputed",
+      "invalidated",
+      "stale"
+    ],
+    "validityTypes": [
+      "none",
+      "file",
+      "commit",
+      "version"
+    ],
+    "preconditionChecks": [
+      "scope",
+      "file-exists",
+      "step-range"
+    ],
     "settledBy": [
       "turn-stopping",
       "build",
@@ -106,6 +125,12 @@
     "claim/seq-unresolved",
     "claim/quote-unresolved",
     "claim/duplicate",
-    "claim/log-missing"
+    "claim/log-missing",
+    "claim/text",
+    "claim/state",
+    "claim/validity",
+    "claim/preconditions",
+    "claim/edge-unresolved",
+    "claim/node-unresolved"
   ]
 }

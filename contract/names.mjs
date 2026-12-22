@@ -36,6 +36,19 @@ export const DANGLING_KINDS = Object.freeze([
 /** 记忆 claim 的类型。与 longmemory 的 CLAIM_KINDS 同源。 */
 export const CLAIM_KINDS = Object.freeze(["fact", "rule", "antipattern", "preference", "pattern"]);
 
+/**
+ * claim 的生命周期状态。来自对端数据契约（`longmemory:docs/数据契约.md:131`）：
+ *   state:"observed"|"candidate"|"semantic"|"disputed"|"invalidated"|"stale"
+ * 真实 8 条里只出现过 observed —— 其余五个是对端契约里写明的合法取值，不是发明。
+ */
+export const CLAIM_STATES = Object.freeze(["observed", "candidate", "semantic", "disputed", "invalidated", "stale"]);
+
+/** claim 的有效性断言类型。`longmemory:src/rooms/claim.mjs:35`：none|file|commit|version。 */
+export const VALIDITY_TYPES = Object.freeze(["none", "file", "commit", "version"]);
+
+/** precondition 的检查类型。对端源码里出现过的三种（`claim.mjs` 的 check:'scope' / 'file-exists' / 'step-range'）。 */
+export const PRECONDITION_CHECKS = Object.freeze(["scope", "file-exists", "step-range"]);
+
 /** settled 标记由谁写下。`turn-stopping` = 会话收尾；`build` = 建库前兜底；`manual` = 人触发。 */
 export const SETTLED_BY = Object.freeze(["turn-stopping", "build", "manual"]);
 
@@ -68,6 +81,12 @@ export const ERROR_CODES = Object.freeze([
   "claim/quote-unresolved",
   "claim/duplicate",
   "claim/log-missing",
+  "claim/text",
+  "claim/state",
+  "claim/validity",
+  "claim/preconditions",
+  "claim/edge-unresolved",
+  "claim/node-unresolved",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */
@@ -96,6 +115,9 @@ export function closedSet() {
       nodeKinds: [...NODE_KINDS],
       danglingKinds: [...DANGLING_KINDS],
       claimKinds: [...CLAIM_KINDS],
+      claimStates: [...CLAIM_STATES],
+      validityTypes: [...VALIDITY_TYPES],
+      preconditionChecks: [...PRECONDITION_CHECKS],
       settledBy: [...SETTLED_BY],
       budgetOwners: [...BUDGET_OWNERS],
     },

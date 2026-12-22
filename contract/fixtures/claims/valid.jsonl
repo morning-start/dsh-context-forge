@@ -1,2 +1,2 @@
-{"id":"c-fx1","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。"}]}
-{"id":"c-fx2","kind":"preference","scopeKey":"w:e:/fixture","support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"联查要有联查的key，现算要有现算的规则。"}]}
+{"id":"c-fx1","kind":"preference","scopeKey":"w:e:/fixture","text":"这是需要的字段，你看一下。","state":"observed","preconditions":[{"check":"scope","value":"w:e:/fixture","why":"证据只覆盖该作用域"}],"validity":{"type":"none","value":null},"support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"这是需要的字段，你看一下。","nodeId":"n1","edgeId":null,"occurredAt":null,"threadId":null}]}
+{"id":"c-fx2","kind":"preference","scopeKey":"w:e:/fixture","text":"联查要有联查的key，现算要有现算的规则。","state":"observed","preconditions":[{"check":"scope","value":"w:e:/fixture","why":"证据只覆盖该作用域"}],"validity":{"type":"none","value":null},"support":[{"episode":"ep-cfaf2ba1","seq":2995,"quote":"联查要有联查的key，现算要有现算的规则。","nodeId":"n1","edgeId":"e1"}]}
