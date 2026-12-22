@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
+import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 
 export const name = "dsh-compress-memory-container";
 export const inject = ["webServer"];
@@ -18,4 +19,16 @@ export function apply(ctx) {
   const register = () => ctx.webServer.register(route);
   if (typeof ctx.effect === "function") ctx.effect(register, "compress-memory-container: api route");
   else register();
+
+  // agent/pre-step：一步自动压缩（默认关：策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
+  const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx });
+  const registerHook = () => {
+    if (typeof ctx.on === "function") {
+      const off = ctx.on("agent/pre-step", autoPreStep);
+      return typeof off === "function" ? off : () => {};
+    }
+    return () => {};
+  };
+  if (typeof ctx.effect === "function") ctx.effect(registerHook, "compress-memory-container: agent/pre-step");
+  else registerHook();
 }
