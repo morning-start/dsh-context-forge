@@ -57,6 +57,14 @@ export function validateAlgorithmDescriptor(kind, def) {
   if (!Number.isInteger(d.version) || d.version < 1) bad("version", "version must be a positive integer");
   if (typeof d.title !== "string" || d.title.trim() === "") bad("title", "title must be a non-empty string");
   if (d.description !== undefined && typeof d.description !== "string") bad("description", "description must be a string when present");
+  // v1.4：给设置页用的介绍字段（可选，但给了就要合形）
+  if (d.summary !== undefined && (typeof d.summary !== "string" || d.summary.trim() === "")) bad("summary", "summary must be a non-empty string when present");
+  if (d.bestFor !== undefined) {
+    if (!Array.isArray(d.bestFor) || d.bestFor.some((x) => typeof x !== "string" || x.trim() === "")) bad("bestFor", "bestFor must be an array of non-empty strings when present");
+  }
+  if (d.pairedWith !== undefined && d.pairedWith !== null && (typeof d.pairedWith !== "string" || !ID_PATTERN.test(d.pairedWith))) {
+    bad("pairedWith", "pairedWith must be a kebab-case id or null when present");
+  }
   if (typeof d.run !== "function") bad("run", "run must be a function");
   if (typeof d.deterministic !== "boolean") bad("deterministic", "deterministic must be declared (boolean)");
   if (typeof d.usesModel !== "boolean") bad("usesModel", "usesModel must be declared (boolean)");

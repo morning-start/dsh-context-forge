@@ -1,0 +1,118 @@
+/**
+ * algorithms/memory-rule-recency.mjs —— 内置记忆算法之二：**规则·偏好优先 + 时间衰减召回**（RPR）。
+ *
+ * 与 LCR 互补：LCR 不给 kind 设门槛、antipattern 加权最高（找"踩过的坑"）；
+ * RPR **只看** `rule / preference / fact / pattern`，antipattern 不召回（找"定过的规矩与偏好"），
+ * 并在宿主传入 `now` 时按 `occurredAt` 做半衰期 14 天的时间衰减（新近的决定更靠前）。
+ *
+ * 规则（机械）：
+ *   · 作用域：给了 scopeKey 就只允许 `claim.scopeKey === scopeKey`；
+ *   · 活性：`invalidated / stale / disputed` 不召回；
+ *   · 类型：只召回 rule / preference / fact / pattern（antipattern 交给 LCR）；
+ *   · 打分：词面 IDF 求和 × kind 权重（rule 1.3、preference 1.2、fact 1.0、pattern 1.0）
+ *           × 时间因子（给了 now 且 claim.occurredAt 是数字：0.5 + 0.5·e^(−ageDays/14)；否则 1）；
+ *   · 预算：按分数装，装不下记 dropped.count。
+ *
+ * 确定性：`now` 必须由宿主经 input 传入（不给就不衰减）——不读系统时钟，两次调用结果一致。
+ */
+import { CLAIM_KINDS } from "../contract/names.mjs";
+import { estimateTokens } from "../contract/tokens.mjs";
+import { tokenize } from "./memory-lexical.mjs";
+
+export const name = "rule-recency-recall";
+export const version = 1;
+
+const RECALLABLE_STATES = new Set(["observed", "candidate", "semantic"]);
+const ALLOWED_KINDS = new Set(["rule", "preference", "fact", "pattern"]);
+const KIND_WEIGHT = { rule: 1.3, preference: 1.2, fact: 1.0, pattern: 1.0 };
+const HALF_LIFE_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function clipChars(text, max) {
+  const chars = [...String(text ?? "")];
+  return chars.length <= max ? String(text ?? "") : chars.slice(0, Math.max(1, max)).join("");
+}
+
+/**
+ * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number, now?:number|null}} input
+ */
+export function recallRuleRecency({ claims = [], query = "", scopeKey = null, budgetTokens = 300, limit = 5, now = null } = {}) {
+  const list = Array.isArray(claims) ? claims.filter((c) => c && typeof c === "object") : [];
+  const queryTokens = [...new Set(tokenize(query))];
+  const pool = list.filter((c) => {
+    if (scopeKey && c.scopeKey !== scopeKey) return false;
+    if (typeof c.state === "string" && !RECALLABLE_STATES.has(c.state)) return false;
+    if (!ALLOWED_KINDS.has(c.kind)) return false;
+    return true;
+  });
+
+  const docTokens = new Map();
+  const df = new Map();
+  for (const c of pool) {
+    const toks = new Set([...tokenize(c.text ?? ""), ...(Array.isArray(c.support) ? c.support : []).flatMap((s) => tokenize(s?.quote ?? ""))]);
+    docTokens.set(c, toks);
+    for (const t of toks) df.set(t, (df.get(t) ?? 0) + 1);
+  }
+  const N = Math.max(1, pool.length);
+  const idf = (t) => Math.log(1 + N / (1 + (df.get(t) ?? 0)));
+  const recency = (claim) => {
+    if (now === null || now === undefined || !Number.isFinite(Number(now))) return 1;
+    const at = Number(claim.occurredAt);
+    if (!Number.isFinite(at)) return 1;
+    const ageDays = Math.max(0, (Number(now) - at) / DAY_MS);
+    return 0.5 + 0.5 * Math.exp(-ageDays / HALF_LIFE_DAYS);
+  };
+
+  const scored = [];
+  for (const c of pool) {
+    const toks = docTokens.get(c);
+    let score = 0;
+    for (const t of queryTokens) if (toks.has(t)) score += idf(t);
+    if (score <= 0) continue;
+    score *= (KIND_WEIGHT[c.kind] ?? 1.0) * recency(c);
+    scored.push({ claim: c, score: Math.round(score * 1000) / 1000 });
+  }
+  scored.sort((a, b) => b.score - a.score || String(a.claim.id ?? "").localeCompare(String(b.claim.id ?? "")));
+
+  const hits = [];
+  let used = 0;
+  let dropped = 0;
+  for (const { claim, score } of scored) {
+    if (hits.length >= limit) {
+      dropped += 1;
+      continue;
+    }
+    const support = Array.isArray(claim.support) ? claim.support[0] : null;
+    if (!support) continue;
+    const text = clipChars(claim.text || support.quote || "", 200);
+    const hit = {
+      rank: hits.length + 1,
+      claimId: String(claim.id ?? ""),
+      kind: CLAIM_KINDS.includes(claim.kind) ? claim.kind : String(claim.kind ?? ""),
+      score,
+      text,
+      cite: { episode: support.episode, seq: support.seq, quote: support.quote },
+    };
+    const line = `- [${hit.kind}] ${hit.text} — (${hit.cite.episode} seq ${hit.cite.seq})`;
+    const cost = estimateTokens(line);
+    if (used + cost > budgetTokens) {
+      dropped += 1;
+      continue;
+    }
+    used += cost;
+    hits.push(hit);
+  }
+
+  return {
+    algorithm: name,
+    version: 1,
+    query: String(query ?? ""),
+    scopeKey: scopeKey ?? null,
+    totalClaims: list.length,
+    matched: scored.length,
+    hits,
+    budgetTokens,
+    tokensEstimate: used,
+    dropped: { count: dropped },
+  };
+}

@@ -1,5 +1,5 @@
 {
-  "version": 1.3,
+  "version": 1.4,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -188,6 +188,14 @@
     "conformance/throw",
     "conformance/nondeterministic",
     "conformance/scope-leak",
-    "conformance/cite-unknown"
+    "conformance/cite-unknown",
+    "auto/policy",
+    "provider/pair-unresolved",
+    "storage/write-failed",
+    "api/unknown-action",
+    "api/method-not-allowed",
+    "api/bad-content-type",
+    "api/bad-json",
+    "api/internal"
   ]
 }

@@ -1,0 +1,60 @@
+/**
+ * algorithms/compression-user-constraint-first.mjs —— 内置压缩算法之二：**用户约束优先抽取**（UCF）。
+ *
+ * 与 FFE 互补的口径：FFE 保"失败教训"（依赖棋谱），UCF 保"用户说过的话"（不依赖棋谱）。
+ * 适合：需求/约束/偏好写得多的会话；没有棋谱或图里没有 failure 边时；代理在长任务里忘了最初要求时。
+ *
+ * 选什么（机械）：
+ *   · 只取**真人** `user/message`（`source.kind === 'user'` 或缺省）——注入的 `chess-context`、`agent-instructions`
+ *     等一律不算（与 FFE / longmemory 的 isUserMessage 同口径）；
+ *   · 从最新的往前装预算，每条取**原文前缀**（去 ANSI + 空白折叠后的前 maxQuoteChars 个码点，**不加省略号**）；
+ *   · 装不下的记进 `dropped.users`，不静默丢。
+ *
+ * 不变式：每一项的 text 都是该 seq 事件文本（normalizeText 后）的子串 —— 由 verifyDigest 证明。
+ */
+import { estimateTokens } from "../contract/tokens.mjs";
+import { eventText, normalizeText } from "../contract/session-log.mjs";
+
+export const name = "user-constraint-first";
+export const version = 1;
+
+function clipChars(text, max) {
+  const chars = [...String(text ?? "")];
+  return chars.length <= max ? String(text ?? "") : chars.slice(0, Math.max(1, max)).join("");
+}
+
+/**
+ * @param {{events:any[], graph?:any|null, episode?:string, budgetTokens?:number, maxQuoteChars?:number, now?:number}} input
+ */
+export function compressUserConstraintFirst({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = 200, now = Date.now() } = {}) {
+  const list = Array.isArray(events) ? events : [];
+  const isRealUser = (ev) => ev?.type === "user/message" && (ev?.data?.source?.kind ?? "user") === "user";
+  const users = list
+    .filter(isRealUser)
+    .filter((ev) => Number.isInteger(ev?.seq))
+    .map((ev) => ({ seq: ev.seq, role: "user", reason: "user-constraint", text: clipChars(normalizeText(eventText(ev)), maxQuoteChars) }))
+    .filter((it) => it.text !== "");
+
+  const render = (items) => items.map((it) => `[seq ${it.seq} · ${it.role}] ${it.text}`).join("\n");
+  /** @type {{seq:number, role:"user", reason:string, text:string}[]} */
+  const kept = [];
+  const droppedUsers = [];
+  for (const item of [...users].reverse()) {
+    const next = [...kept, item].sort((a, b) => a.seq - b.seq);
+    if (estimateTokens(render(next)) <= budgetTokens) kept.push(item);
+    else droppedUsers.push(item.seq);
+  }
+  kept.sort((a, b) => a.seq - b.seq);
+  droppedUsers.sort((a, b) => a - b);
+
+  return {
+    algorithm: name,
+    version,
+    episode: String(episode ?? ""),
+    budgetTokens,
+    tokensEstimate: estimateTokens(render(kept)),
+    items: kept,
+    dropped: { failures: [], users: droppedUsers, count: droppedUsers.length },
+    stats: { failureCandidates: 0, userCandidates: users.length, kept: kept.length },
+  };
+}

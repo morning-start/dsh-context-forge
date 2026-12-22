@@ -24,6 +24,29 @@ npm run contract                            # 契约目录：版本、形状、�
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
 
+## 设置页插件（v1.4）
+
+本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
+Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
+
+- **页面**：上面「压缩算法」、下面「记忆算法」，两组分开；每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明。
+- **推荐**：只有描述符里写了 `pairedWith` 的成套算法才显示「★ 推荐搭配：…」——今天只有 FFE ↔ LCR 这一对；
+  `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
+- **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory}}`）；「恢复默认」删掉它。
+  `GET state` / `save` / `reset` 全走同一个 POST 接口（只收 POST + application/json）。
+- **自动压缩边界**：提议见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`（默认关；开关→水位→作用域→频率代价 四道闸）。
+- **尚未验证**：页面没在真实 DSH GUI 里装上点过（未安装到 profile、未重启宿主）；已做的是 vm 冒烟（factory/apply/注册/加载态渲染）+ 路由与接口的单测。
+
+装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
+
+```bash
+dsh plugin --profile desktop add <本仓绝对路径>
+```
+
+仓库里今天自带 4 个算法：压缩 = `failure-first-extractive`（FFE，与 LCR 成套）/ `user-constraint-first`（UCF，独立）；
+记忆 = `lexical-claim-recall`（LCR，与 FFE 成套）/ `rule-recency-recall`（RPR：规则·偏好 + 时间衰减，独立）。
+默认选择仍是 FFE + LCR（每类按 id 排序第一个）。
+
 ## 内置算法（v1.3：按端口定义并注册）
 
 本仓自带两个可用的算法实现（`algorithms/`，零依赖、确定性、不调模型），注册表唯一一份在 `algorithms/index.mjs`：

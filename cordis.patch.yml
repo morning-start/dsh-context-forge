@@ -1,0 +1,4 @@
+# DSH bundle patch：往 profile 里插入本插件的一行（bundle 合并时生效）。
+- insert:
+    - id: dsh-compress-memory-container
+      name: dsh-compress-memory-container

@@ -1,0 +1,209 @@
+/**
+ * 浏览器半边（DSH Client module）：设置页里的「压缩与记忆」一节。
+ *
+ * 页面布局（按用户要求）：
+ *   ┌ 压缩算法 ────────────────────────────┐   ← 上面
+ *   │ ◉ 失败优先抽取（FFE）  确定性 · 不调模型 │
+ *   │   介绍…  擅长：…   ★ 推荐搭配：词面召回  │
+ *   │ ○ 用户约束优先（UCF）  … 擅长：…        │
+ *   └──────────────────────────────────────┘
+ *   ┌ 记忆算法 ────────────────────────────┐   ← 下面
+ *   │ ◉ 词面召回（LCR）      … ★ 推荐搭配：FFE │
+ *   │ ○ 规则与偏好·近因召回（RPR） … 擅长：…   │
+ *   └──────────────────────────────────────┘
+ *   [保存] [恢复默认]  状态行
+ *
+ * 推荐规则：只有算法描述符里写了 pairedWith（成套匹配）的才显示「★ 推荐搭配」；
+ * 普通算法不显示推荐，只显示「擅长：…」。数据全部来自 Host 的 /compress-memory-container/api。
+ *
+ * 只用浏览器模块表里的 react（require('react')），不引第三方库；颜色继承宿主主题（不写死背景）。
+ */
+window.__ModuleLoader__.load({
+  id: "dsh-compress-memory-container",
+  factory(require) {
+    const React = require("react");
+    const h = React.createElement;
+    const API = "/compress-memory-container/api";
+
+    const CSS = [
+      ".cmc-root{color:inherit;font-size:13px;line-height:1.55}",
+      ".cmc-panel{display:flex;flex-direction:column;gap:18px;padding:4px 2px 18px}",
+      ".cmc-lead{margin:0;opacity:.78}",
+      ".cmc-section{display:flex;flex-direction:column;gap:10px}",
+      ".cmc-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
+      ".cmc-section-sub{font-size:12px;font-weight:400;opacity:.62}",
+      ".cmc-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid rgba(127,127,127,.3);border-radius:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}",
+      ".cmc-card:hover{border-color:rgba(96,148,255,.65)}",
+      ".cmc-card-on{border-color:#4c8bf5;box-shadow:0 0 0 1px #4c8bf5 inset}",
+      ".cmc-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+      ".cmc-card-head input{accent-color:#4c8bf5;margin:0}",
+      ".cmc-title{font-size:14px;font-weight:600}",
+      ".cmc-id{font-size:11px;font-weight:400;opacity:.55;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
+      ".cmc-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
+      ".cmc-summary{margin:0}",
+      ".cmc-bestfor{font-size:12px;opacity:.8}",
+      ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
+      ".cmc-desc{font-size:12px;opacity:.72}",
+      ".cmc-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
+      ".cmc-btn{font:inherit;padding:6px 16px;border-radius:8px;border:1px solid rgba(127,127,127,.4);cursor:pointer;background:transparent;color:inherit}",
+      ".cmc-btn:disabled{opacity:.5;cursor:default}",
+      ".cmc-btn-primary{background:#4c8bf5;border-color:#4c8bf5;color:#fff}",
+      ".cmc-status{font-size:12px;opacity:.85}",
+      ".cmc-foot{font-size:11px;opacity:.55}",
+    ].join("\n");
+
+    async function callApi(payload) {
+      let res;
+      try {
+        res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      } catch (error) {
+        return { ok: false, error: { message: "请求没发出去：" + String((error && error.message) || error) } };
+      }
+      try {
+        return await res.json();
+      } catch (error) {
+        return { ok: false, error: { message: "响应不是 JSON（HTTP " + res.status + "）" } };
+      }
+    }
+
+    function errorText(reply, fallback) {
+      return (reply && reply.error && reply.error.message) || fallback;
+    }
+
+    function AlgorithmCard(props) {
+      const { kind, algo, checked, onPick } = props;
+      return h(
+        "label",
+        { className: "cmc-card" + (checked ? " cmc-card-on" : "") },
+        h(
+          "div",
+          { className: "cmc-card-head" },
+          h("input", { type: "radio", name: "cmc-" + kind, value: algo.id, checked: checked, onChange: function () { onPick(kind, algo.id); } }),
+          h("span", { className: "cmc-title" }, algo.title),
+          h("span", { className: "cmc-id" }, algo.id),
+          h("span", { className: "cmc-badges" }, (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型")),
+        ),
+        h("div", { className: "cmc-summary" }, algo.summary),
+        algo.bestFor && algo.bestFor.length ? h("div", { className: "cmc-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
+        algo.recommendation ? h("div", { className: "cmc-rec" }, "★ " + algo.recommendation.text) : null,
+        algo.description ? h("div", { className: "cmc-desc" }, algo.description) : null,
+      );
+    }
+
+    function Panel() {
+      const [state, setState] = React.useState(null);
+      const [picked, setPicked] = React.useState(null);
+      const [status, setStatus] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+
+      React.useEffect(function () {
+        let alive = true;
+        callApi({ action: "state" }).then(function (st) {
+          if (!alive) return;
+          if (st && st.ok) {
+            setState(st);
+            setPicked(st.selection);
+          } else {
+            setStatus("加载失败：" + errorText(st, "未知错误"));
+          }
+        });
+        return function () {
+          alive = false;
+        };
+      }, []);
+
+      if (!state) {
+        return h("div", { className: "cmc-root" }, h("style", null, CSS), h("div", { className: "cmc-panel" }, h("p", { className: "cmc-lead" }, "压缩与记忆设置加载中… " + status)));
+      }
+
+      const catalog = state.catalog;
+
+      const onPick = function (kind, id) {
+        const next = {};
+        next.compression = picked.compression;
+        next.memory = picked.memory;
+        next[kind] = id;
+        setPicked(next);
+        setStatus("");
+      };
+
+      const save = async function () {
+        setBusy(true);
+        setStatus("保存中…");
+        const reply = await callApi({ action: "save", selection: picked });
+        setBusy(false);
+        if (reply && reply.ok) {
+          setState(reply);
+          setPicked(reply.selection);
+          setStatus("已保存：压缩 = " + reply.selection.compression + "，记忆 = " + reply.selection.memory);
+        } else {
+          setStatus("保存失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const reset = async function () {
+        setBusy(true);
+        setStatus("恢复中…");
+        const reply = await callApi({ action: "reset" });
+        setBusy(false);
+        if (reply && reply.ok) {
+          setState(reply);
+          setPicked(reply.selection);
+          setStatus("已恢复默认。");
+        } else {
+          setStatus("恢复默认失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来" };
+
+      return h(
+        "div",
+        { className: "cmc-root" },
+        h("style", null, CSS),
+        h(
+          "div",
+          { className: "cmc-panel" },
+          h("p", { className: "cmc-lead" }, "下面两组分开选：上面是压缩算法，下面是记忆算法。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          catalog.sections.map(function (section) {
+            return h(
+              "section",
+              { className: "cmc-section", key: section.kind, "data-cmc-section": section.kind },
+              h("h4", { className: "cmc-section-title" }, section.title, h("span", { className: "cmc-section-sub" }, sectionHint[section.kind] || "")),
+              section.algorithms.map(function (algo) {
+                return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
+              }),
+            );
+          }),
+          h(
+            "div",
+            { className: "cmc-actions" },
+            h("button", { type: "button", className: "cmc-btn cmc-btn-primary", disabled: busy, onClick: save }, "保存"),
+            h("button", { type: "button", className: "cmc-btn", disabled: busy, onClick: reset }, "恢复默认"),
+            h("span", { className: "cmc-status", role: "status" }, status),
+          ),
+          h("div", { className: "cmc-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " · 选择写入 compress-memory-container.json"),
+        ),
+      );
+    }
+
+    return {
+      inject: ["slots"],
+      apply(ctx) {
+        ctx.slots.inject("settings.section", function () {
+          return ctx.slots.register(
+            {
+              name: "settings.section",
+              id: "compress-memory-container",
+              order: 60,
+              label: function () {
+                return "压缩与记忆";
+              },
+            },
+            Panel,
+          );
+        });
+      },
+    };
+  },
+});

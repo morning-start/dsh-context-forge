@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { buildCatalog, effectiveSelection } from "../contract/catalog.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
+import { createRegistry } from "../contract/registry.mjs";
+import { BUILTIN } from "../algorithms/index.mjs";
+
+test("目录：两个 section，压缩在上面、记忆在下面", () => {
+  const cat = buildCatalog(REGISTRY);
+  assert.equal(cat.sections.length, 2);
+  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory"]);
+  assert.equal(cat.sections[0].title, "压缩算法");
+  assert.equal(cat.sections[1].title, "记忆算法");
+  assert.deepEqual(cat.sections[0].algorithms.map((a) => a.id), ["failure-first-extractive", "user-constraint-first"]);
+  assert.deepEqual(cat.sections[1].algorithms.map((a) => a.id), ["lexical-claim-recall", "rule-recency-recall"]);
+});
+
+test("每个算法都有介绍（summary）与擅长（bestFor）；元数据齐全", () => {
+  const cat = buildCatalog(REGISTRY);
+  for (const section of cat.sections) {
+    for (const a of section.algorithms) {
+      assert.ok(a.title && a.summary && a.description, `${a.id} 缺 title/summary/description`);
+      assert.ok(Array.isArray(a.bestFor) && a.bestFor.length > 0, `${a.id} 缺 bestFor`);
+      assert.equal(typeof a.deterministic, "boolean");
+      assert.equal(typeof a.usesModel, "boolean");
+    }
+  }
+});
+
+test("推荐只给成套匹配的：FFE ↔ LCR 互相推荐；UCF 与 RPR 是普通算法 → recommendation 为 null，只介绍擅长", () => {
+  const cat = buildCatalog(REGISTRY);
+  const comp = Object.fromEntries(cat.sections[0].algorithms.map((a) => [a.id, a]));
+  const mem = Object.fromEntries(cat.sections[1].algorithms.map((a) => [a.id, a]));
+  assert.equal(comp["failure-first-extractive"].recommendation.id, "lexical-claim-recall");
+  assert.equal(comp["failure-first-extractive"].recommendation.kind, "memory");
+  assert.match(comp["failure-first-extractive"].recommendation.text, /推荐搭配：.*词面召回/);
+  assert.equal(mem["lexical-claim-recall"].recommendation.id, "failure-first-extractive");
+  assert.equal(comp["user-constraint-first"].recommendation, null);
+  assert.equal(mem["rule-recency-recall"].recommendation, null);
+  assert.ok(comp["user-constraint-first"].bestFor.length > 0, "普通算法仍要有 擅长 标签");
+  assert.deepEqual(cat.warnings, []);
+});
+
+test("pair 指向不存在的对方：不伪造推荐，记 provider/pair-unresolved 告警", () => {
+  const reg = createRegistry({
+    compression: [{ id: "fake-comp", version: 1, title: "假压缩", summary: "x", description: "x", bestFor: ["a"], pairedWith: "no-such-memory", deterministic: true, usesModel: false, run: () => ({}) }],
+    memory: [{ id: "memory-a", version: 1, title: "甲记忆", summary: "x", description: "x", bestFor: ["b"], deterministic: true, usesModel: false, run: () => ({}) }],
+  });
+  const cat = buildCatalog(reg);
+  assert.equal(cat.sections[0].algorithms[0].recommendation, null);
+  assert.equal(cat.warnings[0].code, "provider/pair-unresolved");
+});
+
+test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id 退回默认", () => {
+  const d = effectiveSelection(REGISTRY, null);
+  assert.deepEqual(d.selection, { ...DEFAULT_SELECTION });
+  assert.equal(d.saved, false);
+  const ok = effectiveSelection(REGISTRY, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.equal(ok.saved, true);
+  assert.deepEqual(ok.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  const ghost = effectiveSelection(REGISTRY, { compression: "ghost", memory: "lexical-claim-recall" });
+  assert.equal(ghost.saved, false);
+  assert.deepEqual(ghost.selection, { ...DEFAULT_SELECTION });
+  const builtinCount = BUILTIN.compression.length + BUILTIN.memory.length;
+  assert.equal(builtinCount, 4);
+});
+import { checkCompressionConformance, checkMemoryConformance } from "../contract/conformance.mjs";
+
+test("四个内置算法都过一致性检查（新加的两个也一样）", () => {
+  const events = [
+    { type: "user/message", seq: 1, time: 1, data: { content: [{ type: "text", text: "真实用户目标：不要动 app/" }], source: { kind: "user" } } },
+    { type: "tool/result", seq: 2, time: 2, data: { message: { content: [{ type: "text", text: "boom\nerror: real failure\n[exit code: 1]" }] } } },
+  ];
+  const graph = {
+    version: 1,
+    nodes: { n1: { id: "n1", kind: "user", seq: 1 } },
+    edges: { e1: { id: "e1", from: "n1", to: null, result: "failure", ts: 1, evidence: { start: 1, end: 2 } } },
+  };
+  const compSample = { events, graph, episode: "ep-abcdefgh", budgetTokens: 500, now: 1_800_000_000_000 };
+  for (const id of REGISTRY.ids("compression")) {
+    const r = checkCompressionConformance(REGISTRY.select("compression", id), compSample);
+    assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
+  }
+  const claims = [
+    { id: "c1", kind: "rule", scopeKey: "w:e:/a", state: "observed", text: "提交前必须跑测试", occurredAt: 1_700_000_000_000, support: [{ episode: "ep-aaaaaaaa", seq: 5, quote: "提交前必须跑测试" }] },
+    { id: "c2", kind: "antipattern", scopeKey: "w:e:/a", state: "observed", text: "提交前必须跑测试（坑）", support: [{ episode: "ep-aaaaaaaa", seq: 6, quote: "提交前必须跑测试（坑）" }] },
+    { id: "c3", kind: "preference", scopeKey: "w:e:/b", state: "observed", text: "提交前必须跑测试（别的项目）", support: [{ episode: "ep-bbbbbbbb", seq: 7, quote: "提交前必须跑测试（别的项目）" }] },
+  ];
+  const memSample = { claims, query: "提交前必须跑测试", scopeKey: "w:e:/a", budgetTokens: 300, limit: 5, now: 1_800_000_000_000 };
+  for (const id of REGISTRY.ids("memory")) {
+    const r = checkMemoryConformance(REGISTRY.select("memory", id), memSample);
+    assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
+  }
+});

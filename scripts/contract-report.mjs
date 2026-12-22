@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { closedSet, CONTRACT_VERSION, REQUIRED } from "../contract/names.mjs";
 import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { defaultSelection } from "../contract/selection.mjs";
+import { buildCatalog } from "../contract/catalog.mjs";
 
 export function contractReport() {
   const closed = closedSet();
@@ -24,6 +25,7 @@ export function contractReport() {
     usesModel: d.usesModel,
     ...(d.lossless !== undefined ? { lossless: d.lossless } : {}),
   });
+  const catalog = buildCatalog(REGISTRY);
   return {
     contractVersion: CONTRACT_VERSION,
     shapes: Object.keys(REQUIRED),
@@ -33,6 +35,11 @@ export function contractReport() {
       compression: REGISTRY.list("compression").map(describe),
       memory: REGISTRY.list("memory").map(describe),
     },
+    catalogSections: catalog.sections.map((sec) => ({
+      kind: sec.kind,
+      title: sec.title,
+      algorithms: sec.algorithms.map((a) => ({ id: a.id, title: a.title, summary: a.summary, bestFor: a.bestFor, recommendation: a.recommendation })),
+    })),
     defaultSelection: { ...DEFAULT_SELECTION },
     computedDefault: { ...defaultSelection(REGISTRY) },
   };
@@ -51,6 +58,15 @@ export function renderReport(rep) {
     }
   }
   lines.push(`  defaultSelection: compression=${rep.defaultSelection.compression} · memory=${rep.defaultSelection.memory}`);
+  if (Array.isArray(rep.catalogSections)) {
+    lines.push("  catalog (设置页顺序：压缩上 / 记忆下):");
+    for (const sec of rep.catalogSections) {
+      lines.push(`    [${sec.kind}] ${sec.title}`);
+      for (const a of sec.algorithms) {
+        lines.push(`      · ${a.title} (${a.id}) · 擅长：${(a.bestFor || []).join(" / ")}${a.recommendation ? " · ★ " + a.recommendation.text : ""}`);
+      }
+    }
+  }
   return `${lines.join("\n")}\n`;
 }
 

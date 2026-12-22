@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+
+import { handleApi, selectionPath, readSavedSelection } from "../plugin/api.mjs";
+import { createRoute, API_PATH } from "../plugin/route.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
+
+const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmc-home-"));
+
+/** 调一次 route.handler，返回 {status, body}。 */
+async function callRoute(route, { method = "POST", contentType = "application/json", body } = {}) {
+  const chunks = body === undefined ? [] : [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))];
+  const req = Readable.from(chunks);
+  req.method = method;
+  req.headers = contentType === null ? {} : { "content-type": contentType };
+  const res = {
+    statusCode: 0,
+    headers: {},
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    end(text) {
+      this.text = text;
+      this.done();
+    },
+  };
+  const done = new Promise((resolve) => {
+    res.done = resolve;
+  });
+  await route.handler(req, res);
+  return { status: res.statusCode, json: JSON.parse(res.text), headers: res.headers };
+}
+
+test("state：没保存过 → selection 是默认，saved:false；目录带 4 个算法与推荐", () => {
+  const home = tmpHome();
+  const out = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.saved, false);
+  assert.deepEqual(out.body.selection, { ...DEFAULT_SELECTION });
+  const cat = out.body.catalog;
+  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory"]);
+  const ffe = cat.sections[0].algorithms.find((a) => a.id === "failure-first-extractive");
+  assert.ok(ffe.recommendation && ffe.recommendation.id === "lexical-claim-recall");
+  const ucf = cat.sections[0].algorithms.find((a) => a.id === "user-constraint-first");
+  assert.equal(ucf.recommendation, null);
+});
+
+test("save：合法的非默认组合写入 <home>/compress-memory-container.json，再读回就是它；默认不受影响", () => {
+  const home = tmpHome();
+  const out = handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.saved, true);
+  assert.deepEqual(out.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.ok(fs.existsSync(selectionPath(home)));
+  const onDisk = readSavedSelection(home);
+  assert.deepEqual(onDisk, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall" }, "保存不改默认");
+
+  const again = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal(again.body.saved, true);
+  assert.deepEqual(again.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+});
+
+test("save：未知 id / 坏形状 → 400 报错码且不落盘", () => {
+  const home = tmpHome();
+  const ghost = handleApi({ action: "save", selection: { compression: "ghost", memory: "lexical-claim-recall" } }, { home, registry: REGISTRY });
+  assert.equal(ghost.status, 400);
+  assert.equal(ghost.body.error.code, "selection/unknown");
+  const badShape = handleApi({ action: "save", selection: { compression: "Bad Id", memory: "lexical-claim-recall" } }, { home, registry: REGISTRY });
+  assert.equal(badShape.status, 400);
+  assert.equal(badShape.body.error.code, "selection/compression");
+  assert.equal(fs.existsSync(selectionPath(home)), false, "坏请求不许写盘");
+});
+
+test("reset：删掉保存的选择，回到默认；未知动作 400", () => {
+  const home = tmpHome();
+  handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
+  const reset = handleApi({ action: "reset" }, { home, registry: REGISTRY });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.saved, false);
+  assert.deepEqual(reset.body.selection, { ...DEFAULT_SELECTION });
+  assert.equal(fs.existsSync(selectionPath(home)), false);
+  const unknown = handleApi({ action: "nope" }, { home, registry: REGISTRY });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.error.code, "api/unknown-action");
+});
+
+test("路由：POST + JSON 正常往返；非 POST 405、非 JSON 415、坏 JSON 400", async () => {
+  const home = tmpHome();
+  const route = createRoute({ home, registry: REGISTRY });
+  assert.equal(route.path, API_PATH);
+  assert.equal(route.kind, "prefix");
+
+  const ok = await callRoute(route, { body: { action: "save", selection: { compression: "user-constraint-first", memory: "lexical-claim-recall" } } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.ok, true);
+  assert.equal(ok.json.selection.compression, "user-constraint-first");
+  assert.match(ok.headers["content-type"], /application\/json/);
+
+  const get = await callRoute(route, { method: "GET" });
+  assert.equal(get.status, 405);
+  assert.equal(get.json.error.code, "api/method-not-allowed");
+
+  const html = await callRoute(route, { contentType: "text/plain", body: "{}" });
+  assert.equal(html.status, 415);
+  assert.equal(html.json.error.code, "api/bad-content-type");
+
+  const broken = await callRoute(route, { body: "{not json" });
+  assert.equal(broken.status, 400);
+  assert.equal(broken.json.error.code, "api/bad-json");
+});
