@@ -1,0 +1,136 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { defineCompressionAlgorithm, defineMemoryAlgorithm, validateAlgorithmDescriptor, ContractError } from "../contract/provider.mjs";
+import { createRegistry } from "../contract/registry.mjs";
+import { resolveSelection, defaultSelection } from "../contract/selection.mjs";
+import { checkCompressionConformance, checkMemoryConformance } from "../contract/conformance.mjs";
+import { validate } from "../contract/validate.mjs";
+import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "../algorithms/index.mjs";
+
+const realUser = (seq, text) => ({ type: "user/message", seq, time: seq, data: { content: [{ type: "text", text }], source: { kind: "user" } } });
+const toolResult = (seq, text) => ({ type: "tool/result", seq, time: seq, data: { message: { content: [{ type: "text", text }] } } });
+
+const compSample = () => ({
+  events: [realUser(1, "真实用户目标：不要动 app/"), toolResult(2, "boom\nerror: real failure\n[exit code: 1]")],
+  graph: {
+    version: 1,
+    nodes: { n1: { id: "n1", kind: "user", seq: 1 } },
+    edges: { e1: { id: "e1", from: "n1", to: null, result: "failure", ts: 1, evidence: { start: 1, end: 2 } } },
+  },
+  episode: "ep-abcdefgh",
+  budgetTokens: 500,
+});
+
+const claims = () => [
+  { id: "c1", kind: "antipattern", scopeKey: "w:e:/a", state: "observed", text: "error: download failed", support: [{ episode: "ep-aaaaaaaa", seq: 104, quote: "error: download failed" }] },
+  { id: "c2", kind: "preference", scopeKey: "w:e:/b", state: "observed", text: "download failed 时不要重试", support: [{ episode: "ep-bbbbbbbb", seq: 14, quote: "download failed 时不要重试" }] },
+];
+const memSample = () => ({ claims: claims(), query: "download failed", scopeKey: "w:e:/a", budgetTokens: 300, limit: 5 });
+
+test("内置算法已按 v1.3 契约注册：描述符冻结、声明 deterministic/usesModel、默认选择就是它", () => {
+  assert.deepEqual(REGISTRY.ids("compression"), ["failure-first-extractive"]);
+  assert.deepEqual(REGISTRY.ids("memory"), ["lexical-claim-recall"]);
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall" });
+  assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "failure-first-extractive"));
+  assert.equal(DEFAULT_MEMORY.deterministic, true);
+  assert.equal(DEFAULT_MEMORY.usesModel, false);
+  assert.equal(DEFAULT_COMPRESSION.deterministic, true);
+  assert.equal(DEFAULT_COMPRESSION.usesModel, false);
+  assert.equal(DEFAULT_COMPRESSION.lossless, false);
+  assert.equal(Object.isFrozen(DEFAULT_COMPRESSION), true);
+  assert.equal(Object.isFrozen(BUILTIN.memory[0]), true);
+});
+
+test("define*：坏的描述符抛 provider/invalid 并指出字段", () => {
+  const cases = [
+    [{ version: 1, title: "x", run: () => ({}), deterministic: true, usesModel: false }, "id"],
+    [{ id: "Bad_ID", version: 1, title: "x", run: () => ({}), deterministic: true, usesModel: false }, "id"],
+    [{ id: "ok-id", version: 0, title: "x", run: () => ({}), deterministic: true, usesModel: false }, "version"],
+    [{ id: "ok-id", version: 1, title: " ", run: () => ({}), deterministic: true, usesModel: false }, "title"],
+    [{ id: "ok-id", version: 1, title: "x", run: "nope", deterministic: true, usesModel: false }, "run"],
+    [{ id: "ok-id", version: 1, title: "x", run: () => ({}), deterministic: true }, "usesModel"],
+    [{ id: "ok-id", version: 1, title: "x", run: () => ({}), usesModel: false }, "deterministic"],
+  ];
+  for (const [def, path] of cases) {
+    assert.throws(() => defineCompressionAlgorithm(def), (e) => e instanceof ContractError && e.code === "provider/invalid" && e.path === path);
+  }
+  assert.equal(validateAlgorithmDescriptor("memory", { id: "m1", version: 1, title: "x", run: () => ({}), deterministic: true, usesModel: false }).ok, true);
+  assert.equal(validateAlgorithmDescriptor("other", {}).errors[0].code, "provider/unknown-kind");
+});
+
+test("createRegistry：每个宿主各一个；重复注册、未知 kind、未知 id 都有码", () => {
+  const reg = createRegistry();
+  assert.deepEqual(reg.list("compression"), []);
+  const d = defineCompressionAlgorithm({ id: "my-comp", version: 1, title: "我的压缩", run: () => ({}), deterministic: true, usesModel: false });
+  reg.register("compression", d);
+  reg.register("compression", { id: "aaa-comp", version: 2, title: "另一个", run: () => ({}), deterministic: false, usesModel: true });
+  assert.deepEqual(reg.ids("compression"), ["aaa-comp", "my-comp"], "list 按 id 排序");
+  assert.throws(() => reg.register("compression", d), (e) => e.code === "provider/duplicate");
+  assert.throws(() => reg.register("video", d), (e) => e.code === "provider/unknown-kind");
+  assert.throws(() => reg.select("compression", "nope"), (e) => e.code === "selection/unknown" && /my-comp/.test(e.message));
+  assert.equal(REGISTRY.ids("compression").includes("my-comp"), false, "注册表互不污染");
+});
+
+test("selection：形状校验 → 解析出描述符；未知 id 是 selection/unknown；默认取排序第一个", () => {
+  assert.equal(validate("selection", { compression: "failure-first-extractive", memory: "lexical-claim-recall" }).ok, true);
+  assert.equal(validate("selection", { compression: "Bad Id", memory: "lexical-claim-recall" }).errors[0].code, "selection/compression");
+  assert.equal(validate("selection", { compression: "x-y" }).errors[0].code, "selection/memory");
+  const resolved = resolveSelection({ compression: "failure-first-extractive", memory: "lexical-claim-recall" }, REGISTRY);
+  assert.equal(resolved.compression.run, DEFAULT_COMPRESSION.run);
+  assert.equal(resolved.memory.run, DEFAULT_MEMORY.run);
+  assert.throws(() => resolveSelection({ compression: "nope", memory: "lexical-claim-recall" }, REGISTRY), (e) => e.code === "selection/unknown");
+  assert.throws(() => resolveSelection({ compression: "Bad Id", memory: "lexical-claim-recall" }, REGISTRY), (e) => e.code === "selection/compression");
+  assert.deepEqual({ ...defaultSelection(REGISTRY) }, { ...DEFAULT_SELECTION });
+});
+
+test("一致性子集：内置压缩/记忆提供方在自己的样本上全过", () => {
+  const c = checkCompressionConformance(REGISTRY.select("compression", "failure-first-extractive"), compSample());
+  assert.equal(c.ok, true, JSON.stringify(c.errors));
+  const m = checkMemoryConformance(REGISTRY.select("memory", "lexical-claim-recall"), memSample());
+  assert.equal(m.ok, true, JSON.stringify(m.errors));
+});
+
+test("一致性会红：不确定 / 抛错 / 篡改引文 / 跨作用域泄漏 / 引用不存在的 claim", () => {
+  const base = REGISTRY.select("compression", "failure-first-extractive");
+  let tick = 0;
+  const flaky = { ...base, run: (s) => ({ ...base.run(s), tokensEstimate: ++tick }) };
+  assert.ok(checkCompressionConformance(flaky, compSample()).errors.some((e) => e.code === "conformance/nondeterministic"));
+
+  const thrower = { ...base, run: () => { throw new Error("boom"); } };
+  assert.ok(checkCompressionConformance(thrower, compSample()).errors.some((e) => e.code === "conformance/throw"));
+
+  const tamper = { ...base, run: (s) => { const d = structuredClone(base.run(s)); d.items[0].text = "改过的字"; return d; } };
+  assert.ok(checkCompressionConformance(tamper, compSample()).errors.some((e) => e.code === "digest/quote"));
+
+  const mem = REGISTRY.select("memory", "lexical-claim-recall");
+  const leaky = { ...mem, run: (s) => ({ ...mem.run(s), hits: [{ rank: 1, claimId: "c2", kind: "preference", score: 1, text: "x", cite: { episode: "ep-bbbbbbbb", seq: 14, quote: "download failed 时不要重试" } }] }) };
+  assert.ok(checkMemoryConformance(leaky, memSample()).errors.some((e) => e.code === "conformance/scope-leak"));
+
+  const badCite = { ...mem, run: (s) => { const r = mem.run(s); r.hits = [{ ...r.hits[0], claimId: "ghost", cite: { episode: "ep-00000000", seq: 1, quote: "x" } }]; return r; } };
+  assert.ok(checkMemoryConformance(badCite, memSample()).errors.some((e) => e.code === "conformance/cite-unknown"));
+});
+
+test("第三个算法可按同一契约注册并被用户选中（机制存在，默认不变）", () => {
+  const reg = createRegistry(BUILTIN);
+  reg.register("compression", {
+    id: "keep-first-line",
+    version: 1,
+    title: "只留最近一条 user 的压缩",
+    deterministic: true,
+    usesModel: false,
+    lossless: false,
+    run: (sample) => {
+      const full = compressSession(sample);
+      const user = full.items.find((i) => i.role === "user");
+      return { ...full, items: user ? [user] : [], dropped: { failures: full.items.filter((i) => i.role === "failure").map((i) => i.seq), users: [] }, tokensEstimate: 1 };
+    },
+  });
+  assert.deepEqual(reg.ids("compression").sort(), ["failure-first-extractive", "keep-first-line"]);
+  assert.deepEqual({ ...defaultSelection(reg) }, { ...DEFAULT_SELECTION }, "加了一个也不改默认");
+  const chosen = resolveSelection({ compression: "keep-first-line", memory: "lexical-claim-recall" }, reg);
+  assert.equal(chosen.compression.id, "keep-first-line");
+  const out = chosen.compression.run(compSample());
+  assert.equal(out.items.length, 1);
+  assert.equal(out.items[0].role, "user");
+});

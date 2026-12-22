@@ -13,9 +13,18 @@ npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim
 npm run claims:from-store -- --store <记忆库根> --out <file.jsonl>   # 真实 claim → 信封
 npm run algo:compress -- --session <sid前缀> [--budget 500]          # 内置压缩：失败优先抽取式（FFE）
 npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...] [--budget 300]  # 内置记忆：词面召回（LCR）
+npm run contract                            # 契约目录：版本、形状、枚举、已注册算法、默认选择（--json 机读）
 ```
 
-## 内置算法（v1.2）
+契约总纲在 [docs/contract.md](docs/contract.md)（v1.3）。三步走的进度：
+
+| 步 | 状态 | 落在哪 |
+|---|---|---|
+| ① 完成契约 | ✅ v1.3 | 14 形状 / 9 枚举 / 51 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs` |
+| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
+| ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
+
+## 内置算法（v1.3：按端口定义并注册）
 
 本仓自带两个可用的算法实现（`algorithms/`，零依赖、确定性、不调模型），注册表唯一一份在 `algorithms/index.mjs`：
 

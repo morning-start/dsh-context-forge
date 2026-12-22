@@ -13,7 +13,7 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 1.3; // v1.0 → v1.1(claim 可选字段) → v1.2(digest/recall) → v1.3(provider/registry/selection/conformance)
 
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;
@@ -98,6 +98,16 @@ export const ERROR_CODES = Object.freeze([
   "recall/hit",
   "recall/cite",
   "recall/budget",
+  "provider/invalid",
+  "provider/duplicate",
+  "provider/unknown-kind",
+  "selection/compression",
+  "selection/memory",
+  "selection/unknown",
+  "conformance/throw",
+  "conformance/nondeterministic",
+  "conformance/scope-leak",
+  "conformance/cite-unknown",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */
@@ -115,6 +125,7 @@ export const REQUIRED = Object.freeze({
   recall: ["query", "hits", "budgetTokens", "tokensEstimate", "dropped"],
   recallHit: ["claimId", "kind", "score", "text", "cite"],
   cite: ["episode", "seq", "quote"],
+  selection: ["compression", "memory"],
 });
 
 /**

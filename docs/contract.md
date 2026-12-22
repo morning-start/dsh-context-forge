@@ -1,0 +1,102 @@
+# 契约 v1.3（dsh-compress-memory-container）
+
+> 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
+> `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
+> 文档与代码冲突时以代码为准，并修文档。查看当前目录：`npm run contract`（`--json` 机读）。
+
+## 1. 这份契约固定了什么
+
+| 层 | 模块 | 内容 |
+|---|---|---|
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、51 个错误码（全部只从 `names.mjs` 出） |
+| 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)` |
+| 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
+| 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
+| 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |
+| 数据事实 | `session-log.mjs` · `classify.mjs` · `tokens.mjs` · `claims.mjs` · `scan-graphs.mjs` | 读会话日志（多帧 zstd）、悬空四态、token 估算、claim 复核、图扫描 |
+
+## 2. 形状（14）——必填字段见 `names.mjs` 的 `REQUIRED`
+
+| 形状 | 用途 | 备注 |
+|---|---|---|
+| `graph` / `node` / `edge` | 一局棋谱 | 边 `from` 可为 `null`（根边）；`result ∈ {success,failure,unverified,untested}` |
+| `claim` / `support` | 记忆条目 | 必填 `id,kind,scopeKey,support[]`；可选 `text,state,preconditions,validity`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId` |
+| `roots` / `settled` / `budget` | 跨插件的三个小协议 | `roots`（图根坐标）、`settled`（结算标记）、`budget`（注入预算） |
+| `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason` |
+| `recall` / `recallHit` / `cite` | 记忆召回输出 | `query, hits[], budgetTokens, tokensEstimate, dropped`；每命中 `claimId, kind, score, text, cite{episode,seq,quote}` |
+| `selection` | 用户选择 | `{compression, memory}` 两个 kebab-case id |
+
+封闭集（9 组）：`edgeResults` `nodeKinds` `danglingKinds` `claimKinds` `claimStates` `validityTypes` `preconditionChecks` `settledBy` `budgetOwners`。
+新增名字的唯一流程：改 `names.mjs` → `npm run names:write` → 门禁才会绿。
+
+## 3. 算法端口
+
+```js
+// 压缩
+{ id, version, title, description?, deterministic, usesModel, lossless?, 
+  run({events, graph, episode, budgetTokens}) → digest }
+
+// 记忆
+{ id, version, title, description?, deterministic, usesModel,
+  run({claims, query, scopeKey, budgetTokens, limit}) → recall }
+```
+
+- `id` 必须 kebab-case（`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`），在同类里唯一；
+- `version` 正整数；**改语义 = 升 version**；
+- `deterministic` 与 `usesModel` 必须显式声明（用户选算法先看这两个）；压缩可声明 `lossless`；
+- 描述符 `Object.freeze`；注册后不可改，只能重新注册新的 id/version（同 id 重复 → `provider/duplicate`）。
+
+## 4. 注册与选择（"用户可以自行选择"的契约面）
+
+```js
+import { BUILTIN, REGISTRY } from "./algorithms/index.mjs";
+import { createRegistry } from "./contract/registry.mjs";
+import { resolveSelection, defaultSelection } from "./contract/selection.mjs";
+
+const reg = createRegistry(BUILTIN);        // 把内置带进来，再注册第三方的
+reg.register("compression", myAlgo);        // 定义 + 查重
+const chosen = resolveSelection({ compression: "my-algo", memory: "lexical-claim-recall" }, reg);
+chosen.compression.run(sample);             // → digest（已被一致性检查过吗？见 §5）
+```
+
+- 选择形状不对 → `selection/compression` 或 `selection/memory`；id 不存在 → `selection/unknown`（报错里列出已知 id）；
+- 默认选择 = `defaultSelection(reg)`：每类**按 id 排序的第一个**；多了一个实现**不会**改默认。
+
+## 5. 一致性（宿主验收一个提供方时的判据）
+
+`checkCompressionConformance(provider, sample)`：
+1. 同一输入连跑两次结果必须逐字节一致 → 否则 `conformance/nondeterministic`；
+2. 输出过 `validateDigest`（形状 + `tokensEstimate ≤ budgetTokens`）；
+3. 输出过 `verifyDigest(digest, {events})`：每一项 `text` 都是该 seq 事件文本（去 ANSI + 空白折叠）的**逐字子串** → `digest/quote` / `digest/source`；
+4. 抛错 → `conformance/throw`。
+
+`checkMemoryConformance(provider, sample)`：
+1. 同上的确定性；2. 过 `validateRecall`；3. `hit.claimId` 必须在输入 claims 里；4. 给了 `scopeKey` 时命中 claim 的 scopeKey 必须严格相等 → `conformance/scope-leak`；5. `hit.cite` 必须等于该 claim 某条 support 的 `(episode, seq, quote)` → `conformance/cite-unknown`。
+
+## 6. 内置算法（默认选择）
+
+| 端口 | id | 选什么 | 声明 |
+|---|---|---|---|
+| 压缩 | `failure-first-extractive` v1 | failure 边（含 residue/candidate 悬空）→ `evidence` 找到事件 → 错误行（剔 PowerShell 样板）；最近**真人** `user/message`（`source.kind==='user'`） | deterministic=true, usesModel=false, lossless=false |
+| 记忆 | `lexical-claim-recall` v1 | ASCII 词 + 中文 2-gram，IDF × kind 权重（antipattern 1.3 / rule 1.15）；作用域严格相等；`invalidated/stale/disputed` 不召回 | deterministic=true, usesModel=false |
+
+预算口径：`contract/tokens.mjs` 的 `estimateTokens`（3 字符 / token；**估算**，字段名一律 `tokensEstimate`）。
+
+## 7. 版本政策
+
+- `CONTRACT_VERSION = 1.3`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance）；
+- **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
+- 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
+
+## 8. 不在契约里
+
+- 没把两个算法挂到 DSH 的 `agent/pre-step`（宿主外壳）；没做算法市场/远端分发（先 §4 的本地选择）；
+- 不评价算法质量（谁召回得准是评估，不是契约）；
+- 不做跨仓写：`roots.json` / 中断结算 / 共存预算仍是设计里未落地的批次（见 `docs/design/03-修复方案.md`）。
+
+## 9. 加一个算法的三步
+
+1. 写 `run(input)`，按 §2 的 `digest` / `recall` 返回（先看 `algorithms/*.mjs` 的例子）；
+2. `reg.register(kind, { id, version, title, deterministic, usesModel, run })`；
+3. 在测试里对它跑 `checkCompressionConformance` / `checkMemoryConformance`——绿了，用户就能通过 `selection` 选它。

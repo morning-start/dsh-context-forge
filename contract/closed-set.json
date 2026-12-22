@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 1.3,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -131,6 +131,10 @@
       "episode",
       "seq",
       "quote"
+    ],
+    "selection": [
+      "compression",
+      "memory"
     ]
   },
   "errorCodes": [
@@ -174,6 +178,16 @@
     "recall/hits",
     "recall/hit",
     "recall/cite",
-    "recall/budget"
+    "recall/budget",
+    "provider/invalid",
+    "provider/duplicate",
+    "provider/unknown-kind",
+    "selection/compression",
+    "selection/memory",
+    "selection/unknown",
+    "conformance/throw",
+    "conformance/nondeterministic",
+    "conformance/scope-leak",
+    "conformance/cite-unknown"
   ]
 }

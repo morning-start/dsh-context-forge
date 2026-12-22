@@ -20,6 +20,7 @@ import {
   REQUIRED,
 } from "./names.mjs";
 import { eventText, normalizeText } from "./session-log.mjs";
+import { ID_PATTERN } from "./provider.mjs";
 
 /** @typedef {{path:string, code:string, message:string}} ValidationError */
 /** @typedef {{ok:boolean, errors:ValidationError[]}} ValidationResult */
@@ -47,6 +48,8 @@ export function validate(kind, value) {
       return validateDigest(value);
     case "recall":
       return validateRecall(value);
+    case "selection":
+      return validateSelection(value);
     default:
       return result([{ path: "", code: "contract/unknown-shape", message: `unknown shape: ${String(kind)}` }]);
   }
@@ -411,6 +414,24 @@ export function verifyDigest(digest, { events = [] } = {}) {
       errors.push({ path: `${at}.text`, code: "digest/quote", message: `item.text 不是 seq ${item.seq} 原文的逐字子串：${JSON.stringify(String(item.text).slice(0, 50))}` });
     }
   });
+  return result(errors);
+}
+
+/**
+ * 算法选择（用户选哪个压缩、哪个记忆）：两个字段都是 kebab-case 的算法 id。
+ * 这里只验形状；"id 是否真的注册过"由 resolveSelection(selection, registry) 判（selection/unknown）。
+ * @param {unknown} selection @returns {ValidationResult}
+ */
+export function validateSelection(selection) {
+  /** @type {ValidationError[]} */
+  const errors = [];
+  if (!isObject(selection)) return result([{ path: "", code: "selection/compression", message: "selection must be an object" }]);
+  for (const kind of ["compression", "memory"]) {
+    const id = selection[kind];
+    if (typeof id !== "string" || !ID_PATTERN.test(id)) {
+      errors.push({ path: kind, code: `selection/${kind}`, message: `selection.${kind} must be a kebab-case algorithm id, got ${JSON.stringify(id)}` });
+    }
+  }
   return result(errors);
 }
 

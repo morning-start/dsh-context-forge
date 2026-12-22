@@ -1,0 +1,87 @@
+/**
+ * contract/provider.mjs —— 算法提供方的契约（port）。
+ *
+ * 两种端口各有一个定义函数；描述符（descriptor）就是"一个算法"的全部对外声明，
+ * 宿主只通过 run(input) 调它，不关心内部实现。
+ *
+ *   compression: { id, version, title, description?, deterministic, usesModel, lossless?, run({events, graph, episode, budgetTokens, ...}) → digest }
+ *   memory:      { id, version, title, description?, deterministic, usesModel, run({claims, query, scopeKey, budgetTokens, limit}) → recall }
+ *
+ * 规则：
+ *   · id = kebab-case（`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`），全局唯一（由 registry 保证）；
+ *   · version 是正整数；改语义 = 升 version（不升 = 契约违规，由使用方自己承担）；
+ *   · `deterministic` 与 `usesModel` 必须显式声明（用户选择算法时最该先看的两件事）；
+ *   · 描述符被 Object.freeze —— 注册后再改字段是不可能的。
+ *
+ * 校验失败一律抛 ContractError（code: provider/invalid，path 指到字段）。
+ */
+export const PROVIDER_KINDS = Object.freeze(["compression", "memory"]);
+export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+export class ContractError extends Error {
+  /**
+   * @param {string} code
+   * @param {string} message
+   * @param {string} [path]
+   */
+  constructor(code, message, path = "") {
+    super(message);
+    this.name = "ContractError";
+    this.code = code;
+    this.path = path;
+  }
+}
+
+/**
+ * @typedef {{path:string, code:string, message:string}} ProviderError
+ */
+
+/**
+ * 校验一个描述符（不抛）。宿主与注册表都用它。
+ * @param {"compression"|"memory"} kind
+ * @param {unknown} def
+ * @returns {{ok:boolean, errors:ProviderError[]}}
+ */
+export function validateAlgorithmDescriptor(kind, def) {
+  /** @type {ProviderError[]} */
+  const errors = [];
+  const bad = (path, message) => errors.push({ path, code: "provider/invalid", message });
+  if (!PROVIDER_KINDS.includes(kind)) {
+    return { ok: false, errors: [{ path: "", code: "provider/unknown-kind", message: `unknown kind: ${String(kind)}` }] };
+  }
+  if (typeof def !== "object" || def === null || Array.isArray(def)) {
+    return { ok: false, errors: [{ path: "", code: "provider/invalid", message: "algorithm descriptor must be an object" }] };
+  }
+  const d = /** @type {any} */ (def);
+  if (typeof d.id !== "string" || !ID_PATTERN.test(d.id)) bad("id", `id must be kebab-case (${ID_PATTERN}), got ${JSON.stringify(d.id)}`);
+  if (!Number.isInteger(d.version) || d.version < 1) bad("version", "version must be a positive integer");
+  if (typeof d.title !== "string" || d.title.trim() === "") bad("title", "title must be a non-empty string");
+  if (d.description !== undefined && typeof d.description !== "string") bad("description", "description must be a string when present");
+  if (typeof d.run !== "function") bad("run", "run must be a function");
+  if (typeof d.deterministic !== "boolean") bad("deterministic", "deterministic must be declared (boolean)");
+  if (typeof d.usesModel !== "boolean") bad("usesModel", "usesModel must be declared (boolean)");
+  if (kind === "compression" && d.lossless !== undefined && typeof d.lossless !== "boolean") {
+    bad("lossless", "lossless must be a boolean when present");
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+/** @param {"compression"|"memory"} kind @param {unknown} def */
+function define(kind, def) {
+  const check = validateAlgorithmDescriptor(kind, def);
+  if (!check.ok) {
+    const first = check.errors[0];
+    throw new ContractError(first.code, `${kind} descriptor invalid: ${first.path || "<root>"} — ${first.message}`, first.path);
+  }
+  return Object.freeze({ .../** @type {any} */ (def) });
+}
+
+/** @param {any} def */
+export function defineCompressionAlgorithm(def) {
+  return define("compression", def);
+}
+
+/** @param {any} def */
+export function defineMemoryAlgorithm(def) {
+  return define("memory", def);
+}
