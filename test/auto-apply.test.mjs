@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { renderDigestText, renderDigestMessage, digestHash, hasDigestMessage, DIGEST_SOURCE_KIND } from "../contract/digest-message.mjs";
-import { selectReplaceRange, middleTokens, digestBudgetTokens, netSaving, applyReplacement, isToolMessage, messageText } from "../contract/auto-range.mjs";
+import { selectReplaceRange, middleTokens, digestBudgetTokens, netSaving, applyReplacement, isToolMessage, messageText, isUserTurnStart } from "../contract/auto-range.mjs";
 import { initialState, autoStatePath as statePath, autoStateDir, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, pruneAutoStates } from "../plugin/auto-state.mjs";
 
 const digest = {
@@ -205,4 +205,22 @@ test("auto-state：pruneAutoStates 按 mtime 清 14 天前的；新鲜的不动"
   assert.equal(fs.existsSync(old), false);
   assert.equal(fs.existsSync(fresh), true);
   assert.equal(pruneAutoStates(path.join(home, "no-such-home")), 0);
+});
+test("selectReplaceRange：turn 起点只认真 user —— 宿主注入的 user/message（source.kind≠user）不占 keepRecentTurns", () => {
+  const inj = (kind, id) => ({ role: "user", id, content: [{ type: "text", text: `[${kind}] 注入上下文` }], source: { kind } });
+  const i1 = inj("runtime-context", "i1");
+  const i2 = inj("skill-catalog", "i2");
+  const i3 = inj("time-context", "i3");
+  const i4 = inj("model-selection", "i4");
+  // 实机形状：真 user 轮 3 个（u1/u2/u3），中间夹着 4 条注入的 user 消息
+  const messages = [sys, u1, i1, i2, i3, a1, u2, i4, a2, u3, a3];
+  assert.equal(isUserTurnStart(u1), true, "没有 source 的旧消息/测试消息按 user 算");
+  assert.equal(isUserTurnStart(i1), false);
+  assert.equal(isUserTurnStart(a1), false);
+  const r = selectReplaceRange(messages, { keepRecentTurns: 2 });
+  assert.equal(r.ok, true);
+  assert.equal(r.tail[0], u2, "最近 2 个真 user 轮 = u2/u3；注入不把 T 顶掉");
+  assert.deepEqual(r.tail.slice(1), [i4, a2, u3, a3]);
+  assert.deepEqual(r.middle, [u1, i1, i2, i3, a1], "注入上下文留在可压中段里，不会被当成轮次保护");
+  assert.equal(r.head[0], sys);
 });

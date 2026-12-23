@@ -1,26 +1,38 @@
 /**
  * plugin/auto-hook.mjs —— D-101/D-102 的**真实宿主适配器**：挂在 `agent/pre-step` 上的一步自动压缩。
  *
- * 已核对的宿主契约（运行时 cordis_inspect）：
- *   · 事件 `agent/pre-step` 是 waterfall：
- *       (payload: { agent, messages, turn, step, signal, modelSelection }, next: () => Promise<PreStepDecision>) => Promise<PreStepDecision>
+ * 已核对的宿主契约（DSH 0.3.0-rc.4，`dsh-agent-loop/src/agent.ts` preStep()/step()/buildRequest() +
+ * `dsh-session-store/src/surface.ts` 的折叠 + `dsh-compaction-basic/src/region.ts` 的用法）：
+ *   · `agent/pre-step` 是 waterfall：
+ *       (payload: { agent, messages, turn, step, signal, modelSelection }, next) => Promise<PreStepDecision>
  *       PreStepDecision = { kind:'reject' } | { kind:'enter', messages: UserMessage[], startsRequestSeries?: true }
- *   · `payload.agent.session`（运行时对象）→ `session.id`、`session.snapshotEvents()`（SessionEvent[]，与 session-log 的 eventText 兼容：
- *       user/message 的 data 就是 message（有 content）；tool/result 的 data.message 是 ToolResultMessage）。
- *   · `ctx.tokenMeter.contextPressure(session)` → { pressureTokens?, contextWindow? }（"latest logged provider prompt size and route capacity"；
- *       没记录过就是 undefined → 我们返回 null，按 usage-unknown 不压）。
+ *     ⚠ `decision.messages` **只是本步新认领的消息**（next() 的默认实现：claimed + runtime-context），不是完整历史。
+ *       宿主在 step() 里把它们逐条 append 成 `user/message`（surfaceOp:'append'）—— 返回改过的 decision.messages
+ *       只会"多追加几条 user 消息"，压缩不了任何旧历史（2026-12-23 沙盒实测 + 读源码后改正）。
+ *   · 真正替换历史：`session.append('user/message', digestMessage, { surfaceOp: { op:'replace', startSeq, endSeq },
+ *     sourceEventSeqs: [...shadowedSeqs] })`。surface 折叠把它**原位**放进被遮区间（H + digest + T），旧节点从
+ *     模型可见历史消失；日志只增不减。约束：区间连续、都在当前 surface 上、不覆盖 node 0 的 system、
+ *     sourceEventSeqs 必须覆盖每个被遮节点、不拆 tool-call/tool-result 配对。
+ *   · `payload.agent.session` → `session.id`、`session.surface.nodes`、`session.eventAt(seq)`、
+ *     `session.deriveEventMessage(event)`、`session.snapshotEvents()`、`session.deriveMessages()`。
+ *   · `ctx.tokenMeter.contextPressure(session)` → `{ pressureTokens?, contextWindow? }`：
+ *       pressureTokens = 上一个请求的 input+cacheRead+cacheWrite（"latest logged provider prompt size"）；
+ *       contextWindow 来自最新的 `request/context`。没记录过就是 undefined → 我们不估、不压。
+ *     注意它是"上一个请求"的数：刚压完、请求还没发出去之前，pressureTokens 还是旧的（会偏大）。
  *
  * 每一步（与 docs/design/05 §5 对齐）：
  *   next() → 只处理 kind==='enter' → 读 usage（真实值，缺→不压）→ tickStep/observeUsage → 读选择与自动策略 →
- *   shouldAutoCompress → 跑所选压缩算法 → validateDigest/verifyDigest → selectReplaceRange → 净省判定 →
- *   renderDigestMessage → messages = H + digest + T → 记账（sidecar）→ 返回新 decision。
+ *   shouldAutoCompress → 跑所选压缩算法 → validateDigest/verifyDigest → planSurfaceReplacement（surface 上选区间、
+ *   工具配对平衡）→ 净省判定 → renderDigestMessage → session.append(replace) 原位替换 → 记账（sidecar）→
+ *   原样返回 decision（本步新消息照常被宿主追加）。
  * 任何异常 → 原样返回 next() 的 decision（自动压缩永远不许弄坏会话）。
  */
 import fs from "node:fs";
 import path from "node:path";
 
 import { DEFAULT_AUTO_POLICY, validateAutoPolicy, shouldAutoCompress, recordAutoRun } from "../contract/auto.mjs";
-import { selectReplaceRange, middleTokens, digestBudgetTokens, netSaving, applyReplacement } from "../contract/auto-range.mjs";
+import { middleTokens, digestBudgetTokens, netSaving } from "../contract/auto-range.mjs";
+import { planSurfaceReplacement } from "./surface-range.mjs";
 import { renderDigestMessage, renderDigestText, hasDigestMessage } from "../contract/digest-message.mjs";
 import { validateDigest, verifyDigest } from "../contract/validate.mjs";
 import { effectiveSelection } from "../contract/catalog.mjs";
@@ -139,36 +151,50 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         return decision;
       }
 
-      // 6) 跑算法 + 两道校验
+      // 6) 在 session surface 上选可替换区间（实机：decision.messages 只是本步新消息，不能用来选）
+      const plan = planSurfaceReplacement(session, { keepRecentTurns: policy.keepRecentTurns });
+      if (!plan.ok) {
+        persist(home, sessionId, state);
+        return decision;
+      }
+
+      // 7) 跑算法 + 两道校验。只喂**将被替换的中段事件**（scope = plan.shadowedSeqs）：
+      //    digest 要代表要被压掉的内容。2026-12-23 实机首次触发时传的是全量 events → FFE 的"最近两条真人 user"
+      //    恰好是还留在 tail 里的 seq36/45 → digest 变成复读机；改成中段 scope 后才真在压中段。
+      const scope = new Set(plan.shadowedSeqs);
+      const scopedEvents = events.filter((e) => Number.isInteger(e?.seq) && scope.has(e.seq));
+      if (scopedEvents.length === 0) {
+        persist(home, sessionId, state);
+        return decision;
+      }
       const graph = readGraph(home, sessionId);
       const episode = `ep-${String(sessionId).replace(/^session-/, "").slice(0, 8)}`;
       const digest = algorithm.run({
-        events,
+        events: scopedEvents,
         graph,
         episode,
         budgetTokens: digestBudgetTokens(usage.windowTokens),
         now: now(),
       });
-      if (!digest || !validateDigest(digest).ok || !verifyDigest(digest, { events }).ok) {
+      if (!digest || !validateDigest(digest).ok || !verifyDigest(digest, { events: scopedEvents }).ok) {
         state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-invalid" } });
         persist(home, sessionId, state);
         return decision;
       }
-
-      // 7) 区间 + 幂等
-      const range = selectReplaceRange(decision.messages, { keepRecentTurns: policy.keepRecentTurns });
-      if (!range.ok) {
+      if (!Array.isArray(digest.items) || digest.items.length === 0) {
+        // 中段里没有任何值得留下的东西（没有真人 user、没有 failure）→ 不换：只剩一个空头 digest 的"压缩"只会丢信息
+        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-empty" } });
         persist(home, sessionId, state);
         return decision;
       }
       const digestMessage = renderDigestMessage(digest);
-      if (hasDigestMessage(decision.messages, digestMessage.source.digestHash)) {
+      if (hasDigestMessage(plan.messages, digestMessage.source.digestHash)) {
         persist(home, sessionId, state);
         return decision;
       }
 
-      // 8) 净省判定（不净省 → 原样返回）
-      const removedTokens = middleTokens(range.middle);
+      // 8) 净省判定（不净省 → 不改 surface）
+      const removedTokens = middleTokens(plan.middle);
       const digestTokens = estimateTokens(renderDigestText(digest));
       const saved = netSaving({ removedTokens, digestTokens, windowTokens: usage.windowTokens });
       if (!saved.ok) {
@@ -177,9 +203,25 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         return decision;
       }
 
-      // 9) 记账 + 返回替换后的 decision
-      // 记 "可压区" = 本次 promptTokens（宿主真实值）：单次最多丢上下文的 maxDropRatio、至少保留 minRetainRatio。
-      // （若拿上一步的 removedTokens 当分母，替换整段中段时比例恒 ≈100%，会必然撞 maxDropRatio。）
+      // 9) 原位替换：append 一条带 surfaceOp replace 的 user/message —— 宿主唯一认的替换方式
+      //    （surface 折叠 nodes.splice(startIdx, endIdx-startIdx+1, newSeq) → H + digest + T；旧节点只从模型可见面消失，日志保留）
+      if (typeof session.append !== "function") {
+        persist(home, sessionId, state);
+        return decision;
+      }
+      try {
+        session.append("user/message", digestMessage, {
+          surfaceOp: { op: "replace", startSeq: plan.startSeq, endSeq: plan.endSeq },
+          sourceEventSeqs: [...plan.shadowedSeqs],
+        });
+      } catch {
+        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "apply-failed" } });
+        persist(home, sessionId, state);
+        return decision;
+      }
+
+      // 10) 记账：dropped 是按 estimate 口径的净省；benefit 还要求压后 ≤ targetRetention。
+      //     decision 原样返回 —— 本步新认领的 user 消息由宿主照常 append。
       const outcome = recordAutoRun(policy, {
         droppedTokens: saved.droppedTokens,
         compressibleTokens: usage.promptTokens,
@@ -192,10 +234,10 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         promptTokens: usage.promptTokens,
         now: now(),
         digestHash: digestMessage.source.digestHash,
-        outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons },
+        outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons, replacedSeqs: plan.shadowedSeqs },
       });
       persist(home, sessionId, state);
-      return { ...decision, messages: applyReplacement(range, digestMessage) };
+      return decision;
     } catch {
       return decision;
     }

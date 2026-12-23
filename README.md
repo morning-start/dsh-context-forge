@@ -6,7 +6,7 @@
 ## 三条命令
 
 ```bash
-npm test        # 31 条：契约校验、夹具、门禁 CLI、对账探针
+npm test        # 121 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间
 npm run gate    # 接线闸门：扫真实棋谱，四段全绿才 exit 0
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -34,9 +34,11 @@ Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory}}`）；「恢复默认」删掉它。
   `GET state` / `save` / `reset` 全走同一个 POST 接口（只收 POST + application/json）。
-- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/compress-memory-container/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；策略默认关闭时只透传、不写状态）；**还没在真实 DSH 实例上跑过**。
+- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/compress-memory-container/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；策略默认关闭时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
+  实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：默认关；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(40000, 窗口×5%)` → 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
-- **尚未验证**：页面没在真实 DSH GUI 里装上点过（未安装到 profile、未重启宿主）；已做的是 vm 冒烟（factory/apply/注册/加载态渲染）+ 路由与接口的单测。
+- **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
+- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 121 条、`npm run gate` PASS。
 
 装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
 

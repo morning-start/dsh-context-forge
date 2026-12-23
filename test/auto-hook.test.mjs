@@ -8,7 +8,8 @@ import { createAutoPreStep, readAutoPolicy, readSelection } from "../plugin/auto
 import { loadAutoState, autoStatePath } from "../plugin/auto-state.mjs";
 import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { DEFAULT_AUTO_POLICY } from "../contract/auto.mjs";
-import { renderDigestMessage, renderDigestText } from "../contract/digest-message.mjs";
+import { compressSession } from "../algorithms/compression-failure-first.mjs";
+import { renderDigestMessage, renderDigestText, digestHash } from "../contract/digest-message.mjs";
 
 const POLICY_ON = { ...DEFAULT_AUTO_POLICY, enabled: true };
 const SID = "session-abcdefgh-1111-2222-3333-444455556666";
@@ -22,30 +23,101 @@ function homeWith(autoPolicy) {
   return home;
 }
 
-const LONG = "第一轮目标：不要动 app/ 下的任务，也不要改 examples/。".repeat(120); // ~ 2400+ 字 → 中段估算 > 1000 tokens
-const sys = { role: "system", content: [{ type: "text", text: "sys prompt" }] };
-const u1 = { role: "user", id: "m-u1", content: [{ type: "text", text: LONG }] };
-const a1 = { role: "assistant", id: "m-a1", content: [{ type: "text", text: "收到，先看配置。".repeat(200) }] };
-const u2 = { role: "user", id: "m-u2", content: [{ type: "text", text: "第二轮：再加一个接口。" }] };
-const a2 = { role: "assistant", id: "m-a2", content: [{ type: "text", text: "好的。" }] };
-const u3 = { role: "user", id: "m-u3", content: [{ type: "text", text: "第三轮：补测试。" }] };
-const a3 = { role: "assistant", id: "m-a3", content: [{ type: "text", text: "在做。" }] };
+const LONG = "第一轮目标：不要动 app/ 下的任务，也不要改 examples/。".repeat(120); // ~ 2900+ 字 → 中段估算 > 1000 tokens
+const sys = { role: "system", id: "m-sys", content: [{ type: "text", text: "sys prompt" }], source: { kind: "system-prompt" } };
+const u1 = { role: "user", id: "m-u1", content: [{ type: "text", text: LONG }], source: { kind: "user" } };
+const a1 = { role: "assistant", id: "m-a1", content: [{ type: "text", text: "收到，先看配置。".repeat(200) }], source: { kind: "model" } };
+const u2 = { role: "user", id: "m-u2", content: [{ type: "text", text: "第二轮：再加一个接口。" }], source: { kind: "user" } };
+const a2 = { role: "assistant", id: "m-a2", content: [{ type: "text", text: "好的。" }], source: { kind: "model" } };
+const u3 = { role: "user", id: "m-u3", content: [{ type: "text", text: "第三轮：补测试。" }], source: { kind: "user" } };
+const a3 = { role: "assistant", id: "m-a3", content: [{ type: "text", text: "在做。" }], source: { kind: "model" } };
 const baseMessages = () => [sys, u1, a1, u2, a2, u3, a3];
-const events = () => [
-  { type: "user/message", seq: 1, time: 1, data: { content: [{ type: "text", text: LONG }], source: { kind: "user" } } },
-  { type: "user/message", seq: 2, time: 2, data: { content: [{ type: "text", text: "第二轮：再加一个接口。" }], source: { kind: "user" } } },
-  { type: "user/message", seq: 3, time: 3, data: { content: [{ type: "text", text: "第三轮：补测试。" }], source: { kind: "user" } } },
-];
 
-function makeHandler({ home, usage, evs = events(), registry = REGISTRY }) {
-  const session = { id: SID, snapshotEvents: () => evs };
-  const ctx = { get: (k) => (k === "tokenMeter" ? { contextPressure: () => usage } : undefined) };
-  const handler = createAutoPreStep({ home, registry, ctx, now: () => 1_800_000_000_000 });
-  const run = async (messages, nextDecision) => {
-    const payload = { agent: { id: SID, session }, messages, turn: 1, step: 1, signal: null };
-    return handler(payload, async () => nextDecision ?? { kind: "enter", messages });
+/** 把一条消息包装成宿主真实的 surface 事件（seq 由 append 赋）。 */
+function wrapEvent(seq, message) {
+  if (message.role === "system") return { type: "system/message", seq, time: seq, data: { message } };
+  if (message.role === "developer") return { type: "developer/message", seq, time: seq, data: { message } };
+  if (message.role === "assistant") return { type: "assistant/message", seq, time: seq, data: { message } };
+  if (message.role === "tool") return { type: "tool/result", seq, time: seq, data: { message } };
+  return { type: "user/message", seq, time: seq, data: message };
+}
+
+/**
+ * 最小宿主替身：只模拟 auto-hook 用到的 Session surface 面：
+ *   surface.nodes / eventAt(seq) / deriveEventMessage(ev) / snapshotEvents() /
+ *   append(type, data, opts) / deriveMessages()。
+ * append(replace) 的语义与 `dsh-session-store/src/surface.ts` 一致：
+ *   校验 sourceEventSeqs 覆盖每个被遮节点 → nodes.splice(startIdx, len, newSeq)（原位替换）。
+ */
+function makeSession(messages) {
+  const events = [];
+  const nodes = [];
+  const appends = [];
+  const derive = (ev) => {
+    if (ev.type === "user/message") return ev.data;
+    if (ev.type === "tool/result") return ev.data.message;
+    const m = ev.data.message;
+    return Array.isArray(m.content) && m.content.length === 0 ? null : m;
   };
-  return { handler, run, session };
+  const append = (type, data, opts) => {
+    const seq = events.length;
+    const ev = { type, seq, time: seq, data, ...(opts && opts.surfaceOp !== undefined ? { surfaceOp: opts.surfaceOp } : {}), ...(opts && opts.sourceEventSeqs !== undefined ? { sourceEventSeqs: opts.sourceEventSeqs } : {}) };
+    if (opts?.surfaceOp === "append") {
+      events.push(ev);
+      nodes.push(seq);
+    } else if (opts?.surfaceOp?.op === "replace") {
+      const s = nodes.indexOf(opts.surfaceOp.startSeq);
+      const e = nodes.indexOf(opts.surfaceOp.endSeq);
+      if (s < 0 || e < s) throw new Error("surface replace: range not found");
+      const shadowed = nodes.slice(s, e + 1);
+      for (const x of shadowed) if (!opts.sourceEventSeqs?.includes(x)) throw new Error("surface replace: missing shadowed " + x);
+      events.push(ev);
+      nodes.splice(s, e - s + 1, seq);
+    } else {
+      throw new Error("bad surfaceOp");
+    }
+    // appends 只记 hook 的替换写（push 造成的普通 append 不算）
+    if (opts?.surfaceOp !== "append") appends.push({ type, data, opts, seq });
+    return ev;
+  };
+  const session = {
+    id: SID,
+    surface: { get nodes() { return nodes.slice(); } },
+    eventAt: (seq) => events[seq],
+    deriveEventMessage: derive,
+    snapshotEvents: () => events.slice(),
+    deriveMessages: () => nodes.map((seq) => derive(events[seq])).filter(Boolean),
+    append,
+    /** 测试用：像宿主那样再追加一条消息（append 语义）。 */
+    push(message) {
+      if (message.role === "assistant") return append("assistant/message", { message }, { surfaceOp: "append" });
+      if (message.role === "system") return append("system/message", { message }, { surfaceOp: "append" });
+      if (message.role === "tool") return append("tool/result", { message }, { surfaceOp: "append" });
+      return append("user/message", message, { surfaceOp: "append" });
+    },
+  };
+  for (const m of messages) {
+    const seq = events.length;
+    events.push(wrapEvent(seq, m));
+    nodes.push(seq);
+  }
+  return { session, events, appends };
+}
+
+function makeHandler({ home, usage, messages = baseMessages(), registry = REGISTRY, session } = {}) {
+  const fake = session ? null : makeSession(messages);
+  const s = session ?? fake.session;
+  let current = usage;
+  const ctx = { get: (k) => (k === "tokenMeter" ? { contextPressure: () => current } : undefined) };
+  const handler = createAutoPreStep({ home, registry, ctx, now: () => 1_800_000_000_000 });
+  const run = async (nextDecision) => {
+    const claimed = { role: "user", id: "m-new", content: [{ type: "text", text: "下一步" }], source: { kind: "user" } };
+    const payload = { agent: { id: SID, session: s }, messages: [claimed], turn: 1, step: 1, signal: null };
+    const decision = nextDecision ?? { kind: "enter", messages: [claimed] };
+    const out = await handler(payload, async () => decision);
+    return { out, decision, claimed };
+  };
+  return { handler, run, session: s, appends: fake?.appends ?? [], setUsage: (u) => { current = u; } };
 }
 
 test("readAutoPolicy / readSelection：没有配置 → 默认关闭、默认选择", () => {
@@ -57,47 +129,72 @@ test("readAutoPolicy / readSelection：没有配置 → 默认关闭、默认选
   assert.deepEqual(readSelection(home, REGISTRY), { ...DEFAULT_SELECTION });
 });
 
-test("策略关（默认）→ 原样返回同一个 messages 数组，不写任何状态文件", async () => {
+test("策略关（默认）→ 返回同一个 decision、不 append、不写状态文件", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-off-"));
-  const { run } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
-  const messages = baseMessages();
-  const out = await run(messages, { kind: "enter", messages });
-  assert.equal(out.messages, messages, "关着时连数组都不换");
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
+  const before = session.deriveMessages();
+  const { out, decision } = await run();
+  assert.equal(out, decision, "关着时原样返回同一个 decision");
+  assert.equal(appends.length, 0);
+  assert.deepEqual(session.deriveMessages(), before);
   assert.equal(fs.existsSync(autoStatePath(home, SID)), false, "关着不记账");
 });
 
-test("usage 读不到（contextPressure 返回 {}）→ 不压、不猜、不写状态", async () => {
+test("usage 读不到（contextPressure 返回 {}）→ 不压、不猜、不 append、不写状态", async () => {
   const home = homeWith(POLICY_ON);
-  const { run } = makeHandler({ home, usage: {} });
-  const messages = baseMessages();
-  const out = await run(messages);
-  assert.equal(out.messages, messages);
+  const { run, session, appends } = makeHandler({ home, usage: {} });
+  const before = session.deriveMessages();
+  const { out, decision } = await run();
+  assert.equal(out, decision);
+  assert.equal(appends.length, 0);
+  assert.deepEqual(session.deriveMessages(), before);
   assert.equal(fs.existsSync(autoStatePath(home, SID)), false);
 });
 
-test("happy path：usage 0.40 ≥ 35% → 历史中段换成一条 digest；H/T 引用不变；sidecar 记账", async () => {
+test("happy path：usage 0.35 → 往 session 追加一条 surfaceOp replace 的 digest，旧的 H/M/T 原位变成 H+digest+T；sidecar 记账", async () => {
   const home = homeWith(POLICY_ON);
-  const { run } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 } }); // 0.35 → 丢完 ~0.27 ≤ 0.30
-  const messages = baseMessages();
-  const out = await run(messages);
-  assert.equal(out.kind, "enter");
-  assert.equal(out.messages.length, 6, "1 头部 + 1 digest + 4 尾部");
-  assert.equal(out.messages[0], sys);
-  const digestMsg = out.messages[1];
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 } }); // 0.35 → 丢完 ~0.26 ≤ 0.30
+  const { out, decision, claimed } = await run();
+
+  // 1) decision 原样返回：本步新认领的消息仍由宿主 append（绝不改 decision.messages）
+  assert.equal(out, decision, "decision 对象原样返回");
+  assert.equal(out.messages.length, 1);
+  assert.equal(out.messages[0], claimed);
+
+  // 2) 唯一的写入：session.append('user/message', digest, {surfaceOp:{op:'replace',startSeq,endSeq}, sourceEventSeqs})
+  assert.equal(appends.length, 1);
+  const { type, data: digestMsg, opts } = appends[0];
+  assert.equal(type, "user/message");
   assert.equal(digestMsg.role, "user");
   assert.equal(digestMsg.source.form, "digest");
   assert.equal(digestMsg.source.algorithm, "failure-first-extractive");
   assert.match(digestMsg.source.digestHash, /^[0-9a-f]{16}$/);
-  assert.equal(out.messages[2], u2, "尾部用原对象");
-  assert.equal(out.messages[3], a2);
-  assert.equal(out.messages[4], u3);
-  assert.equal(out.messages[5], a3);
-  assert.equal(out.messages.includes(u1), false);
-  assert.equal(out.messages.includes(a1), false);
-  assert.match(digestMsg.content[0].text, /<auto-digest alg="failure-first-extractive"/);
-  assert.match(digestMsg.content[0].text, /\[seq 2 · user\] 第二轮：再加一个接口。/);
-  assert.equal(JSON.stringify(out.messages).includes("第一轮目标"), false, "被压掉的中段不进结果");
+  assert.ok(typeof digestMsg.id === "string" && digestMsg.id.length > 0, "宿主校验 user/message 必须有非空 id");
+  assert.deepEqual(opts.surfaceOp, { op: "replace", startSeq: 1, endSeq: 2 }, "中段 = u1(seq1)..a1(seq2)");
+  assert.deepEqual(opts.sourceEventSeqs, [1, 2], "sourceEventSeqs 覆盖每个被遮节点");
+  assert.match(digestMsg.content[0].text, /<auto-digest alg="failure-first-extractive"[^>]*kept="1"/);
+  assert.match(digestMsg.content[0].text, /\[seq 1 · user\] 第一轮目标：/);
+  assert.equal(digestMsg.content[0].text.includes("第二轮"), false, "digest 只从中段事件里选（tail 里的 u2/u3 不再是候选）");
+  const quote = [...digestMsg.content[0].text.match(/\[seq 1 · user\] ([\s\S]*?)\n<\/auto-digest>/)[1]].slice(0, 200).join("");
+  assert.equal(digestMsg.content[0].text.includes(quote), true);
+  assert.ok(quote.length < LONG.length, "只取原文前缀 200 字，不是整段复读");
 
+  // 3) surface 折叠后：H(原对象) + digest + T(原对象)，旧中段消失
+  const surface = session.deriveMessages();
+  assert.equal(surface.length, 6, "1 头部 + 1 digest + 4 尾部");
+  assert.equal(surface[0], sys);
+  assert.equal(surface[1], digestMsg);
+  assert.equal(surface[2], u2, "尾部用原对象");
+  assert.equal(surface[3], a2);
+  assert.equal(surface[4], u3);
+  assert.equal(surface[5], a3);
+  assert.equal(surface.includes(u1), false);
+  assert.equal(surface.includes(a1), false);
+  const surfaceText = JSON.stringify(surface);
+  assert.equal(surfaceText.includes(LONG), false, "被压掉的整段中段不再进模型可见历史（digest 只留前缀 200 字）");
+  assert.deepEqual(session.surface.nodes, [0, 7, 3, 4, 5, 6], "新节点在原位（seq7），不是末尾追加");
+
+  // 4) sidecar 记账
   const st = loadAutoState(home, SID);
   assert.equal(st.autoRuns, 1);
   assert.equal(st.stepsSinceLast, 0);
@@ -107,70 +204,131 @@ test("happy path：usage 0.40 ≥ 35% → 历史中段换成一条 digest；H/T 
   assert.equal(st.lastDigestHash, digestMsg.source.digestHash);
   assert.equal(st.lastOutcome.benefit, true);
   assert.ok(st.lastOutcome.droppedTokens > 1000);
+  assert.deepEqual(st.lastOutcome.replacedSeqs, [1, 2]);
 });
 
-test("增长闸：第一次之后同水位只涨 100 tokens → 不压、stepsSinceLast 增加；涨够（≥ 1000）且步数够 → 再压", async () => {
+test("增长闸：第一次之后同水位只涨 100 tokens → 不压；步数够但增长不够也不压；涨够（≥1000）且步数够 → 再压", async () => {
   const home = homeWith(POLICY_ON);
-  const { run } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
-  await run(baseMessages()); // 第 1 次：autoRuns=1 baseline=8000
+  const { run, session, appends, setUsage } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
+  await run(); // 第 1 次：autoRuns=1 baseline=8000；surface 变成 [sys, digest, u2, a2, u3, a3]
+  assert.equal(appends.length, 1);
 
-  // 第 2 次：prompt 8100 → grown 100 < floor=min(40000, 5%×20000=1000)
-  const { run: run2 } = makeHandler({ home, usage: { pressureTokens: 8100, contextWindow: 20000 } });
-  const out2 = await run2(baseMessages());
-  assert.equal(out2.messages[0], sys);
-  assert.equal(out2.messages[1], u1, "没压：messages 原样");
-  assert.equal(out2.messages.some((m) => m.source?.form === "digest"), false);
+  // 第 2 次：prompt 8100 → grown 100 < floor=min(40000, 5%×20000=1000)，且步数 1 < 5 → min-steps-cooldown
+  setUsage({ pressureTokens: 8100, contextWindow: 20000 });
+  let r = await run();
+  assert.equal(r.out, r.decision, "没压：decision 原样");
+  assert.equal(appends.length, 1, "没有新的 append");
   let st = loadAutoState(home, SID);
   assert.equal(st.autoRuns, 1);
   assert.equal(st.stepsSinceLast, 1);
   assert.equal(st.tokensGrownSinceLast, 100);
 
-  // 再空走 4 步（步数到 5）仍不压
-  for (let i = 0; i < 4; i += 1) await run2(baseMessages());
+  // 再空走 4 步（步数到 5）仍不压（增长只有 100 < floor 1000）
+  for (let i = 0; i < 4; i += 1) await run();
   st = loadAutoState(home, SID);
   assert.equal(st.stepsSinceLast, 5);
   assert.equal(st.autoRuns, 1);
+  assert.equal(appends.length, 1);
 
-  // 涨到 10000（grown 2000 ≥ 1000）且步数够 → 压（此时 0.50 ≥ 硬顶 0.50 → 硬顶放行）
-  const { run: run3 } = makeHandler({ home, usage: { pressureTokens: 10000, contextWindow: 20000 } });
-  const out3 = await run3(baseMessages());
-  assert.equal(out3.messages[1].source.form, "digest");
+  // 宿主又追加了 3 轮（新内容让中段再次有东西可压）
+  const LONG2 = "第二轮追加的背景资料：接口要幂等，不要改 examples/。".repeat(300);
+  const LONG3 = "第二轮补充的说明：先写失败用例再修。".repeat(300);
+  const u4 = { role: "user", id: "m-u4", content: [{ type: "text", text: LONG2 }], source: { kind: "user" } };
+  const a4 = { role: "assistant", id: "m-a4", content: [{ type: "text", text: LONG3 }], source: { kind: "model" } };
+  const u5 = { role: "user", id: "m-u5", content: [{ type: "text", text: "第四轮：继续。" }], source: { kind: "user" } };
+  const a5 = { role: "assistant", id: "m-a5", content: [{ type: "text", text: "好。" }], source: { kind: "model" } };
+  const u6 = { role: "user", id: "m-u6", content: [{ type: "text", text: "第五轮：收尾。" }], source: { kind: "user" } };
+  const a6 = { role: "assistant", id: "m-a6", content: [{ type: "text", text: "收到。" }], source: { kind: "model" } };
+  for (const m of [u4, a4, u5, a5, u6, a6]) session.push(m);
+
+  // 涨到 10000（grown 2000 ≥ 1000）且步数够 → 压
+  setUsage({ pressureTokens: 10000, contextWindow: 20000 });
+  await run();
   st = loadAutoState(home, SID);
-  assert.equal(st.autoRuns, 2);
+  assert.equal(st.autoRuns, 2, "第二次自动压缩发生");
   assert.equal(st.baselinePromptTokens, 10000);
+  assert.equal(appends.length, 2);
+  const second = appends[1];
+  assert.equal(second.data.source.form, "digest");
+  assert.equal(second.opts.surfaceOp.op, "replace");
+  assert.ok(second.opts.surfaceOp.startSeq < second.opts.surfaceOp.endSeq);
+  const surface2 = session.deriveMessages();
+  assert.equal(surface2[0], sys);
+  assert.equal(surface2[1], second.data, "新 digest 在原位替换旧中段");
+  assert.equal(surface2[surface2.length - 1], a6);
 });
 
-test("幂等：messages 里已有同 hash 的 digest → 不再替换（不重复注入）", async () => {
+test("幂等：surface 里已有同 hash 的 digest → 不再替换（不重复 append、不重复计一次压缩）", async () => {
   const home = homeWith(POLICY_ON);
-  const first = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
-  const out = await first.run(baseMessages());
-  const withDigest = out.messages;
-  // 下一次 pre-step 的消息由宿主派生，假定已经带着上次的 digest
-  const second = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
-  const out2 = await second.run(withDigest);
-  assert.equal(out2.messages, withDigest, "原样返回同数组");
+  // 构造一个“表面里已经躺着一条 digest”的会话：它的文本 == 本次对中段事件算出来的 digest 文本
+  //   surface = [sys, D, u2, a2, u3, a3, u4, a4]，真 user 轮 u2/u3/u4 → keep 2 → 中段 = [D, u2, a2]
+  const dEventSeq = 1;
+  const u2e = { type: "user/message", seq: 2, data: u2 };
+  const a2e = { type: "assistant/message", seq: 3, data: { message: a2 } };
+  const wouldBe = compressSession({ events: [u2e, a2e], graph: null, episode: "ep-abcdefgh", budgetTokens: 1000, now: 1_800_000_000_000 });
+  const D = renderDigestMessage(wouldBe);
+  assert.equal(digestHash(renderDigestText(wouldBe)), D.source.digestHash, "构造的 D 就是 hook 对同一中段事件会算出的那条 digest");
+
+  const messages = [sys, D, u2, a2, u3, a3, { role: "user", id: "m-u4", content: [{ type: "text", text: "第四轮" }], source: { kind: "user" } }, { role: "assistant", id: "m-a4", content: [{ type: "text", text: "ok" }], source: { kind: "model" } }];
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, messages });
+  // 把 seq1 的“digest 事件”换成本测试构造的那条（fakeSession 用 messages 里的同一对象作为 data）
+  assert.equal(session.eventAt(dEventSeq).data.id, D.id);
+  const before = session.deriveMessages();
+  const r = await run();
+  assert.equal(r.out, r.decision);
+  assert.equal(appends.length, 0, "同 hash 已在 surface → 不再 append");
+  assert.deepEqual(session.deriveMessages(), before, "surface 没变");
   const st = loadAutoState(home, SID);
-  assert.equal(st.autoRuns, 1, "没有重复计一次压缩");
+  assert.equal(st.autoRuns, 0, "没有计一次压缩");
+  assert.equal(st.stepsSinceLast, 1);
 });
 
-test("决策是 reject 时原样返回；netSaving 不够时原样返回但记一次无收益", async () => {
+test("digest 为空（中段里没有真人 user、没有 failure）→ 不替换，记一次 no-benefit", async () => {
   const home = homeWith(POLICY_ON);
-  const { run } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
-  const rejected = await run(baseMessages(), { kind: "reject" });
-  assert.deepEqual(rejected, { kind: "reject" });
+  const inj = { role: "user", id: "inj-1", content: [{ type: "text", text: "[runtime-context] 注入" }], source: { kind: "runtime-context" } };
+  const messages = [sys, inj, a1, u2, a2, u3, a3];
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, messages });
+  const before = session.deriveMessages();
+  const r = await run();
+  assert.equal(r.out, r.decision);
+  assert.equal(appends.length, 0, "空 digest 不压：不能用一个空头把中段整段丢掉");
+  assert.deepEqual(session.deriveMessages(), before);
+  const st = loadAutoState(home, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastOutcome.reason, "digest-empty");
+  assert.equal(st.consecutiveNoBenefit, 1);
+});
+
+test("决策是 reject 时原样返回；netSaving 不够时不改 surface 但记一次无收益", async () => {
+  const home = homeWith(POLICY_ON);
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
+  const before = session.deriveMessages();
+  const r = await run({ kind: "reject" });
+  assert.equal(r.out, r.decision);
+  assert.equal(appends.length, 0);
   assert.equal(fs.existsSync(autoStatePath(home, SID)), false);
 
   // 小窗口 + 中段很小 → 净省不够（removed − digest < 1000）
   const small = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-small-"));
   fs.writeFileSync(path.join(small, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: POLICY_ON }));
-  const tiny = makeHandler({ home: small, usage: { pressureTokens: 800, contextWindow: 2000 } });
-  const msgs = [sys, { role: "user", content: "短" }, { role: "assistant", content: "短" }, u2, a2, u3, a3];
-  const out = await tiny.run(msgs);
-  assert.equal(out.messages, msgs, "不净省 → messages 原样");
+  const tinyMsg = [
+    sys,
+    { role: "user", id: "t-u1", content: [{ type: "text", text: "短" }], source: { kind: "user" } },
+    { role: "assistant", id: "t-a1", content: [{ type: "text", text: "短" }], source: { kind: "model" } },
+    u2, a2, u3, a3,
+  ];
+  const tiny = makeHandler({ home: small, usage: { pressureTokens: 800, contextWindow: 2000 }, messages: tinyMsg });
+  const beforeTiny = tiny.session.deriveMessages();
+  const out = await tiny.run();
+  assert.equal(out.out, out.decision, "不净省 → decision 原样");
+  assert.equal(tiny.appends.length, 0, "不净省 → 不改 surface");
+  assert.deepEqual(tiny.session.deriveMessages(), beforeTiny);
   const st = loadAutoState(small, SID);
   assert.equal(st.autoRuns, 1);
   assert.equal(st.lastOutcome.benefit, false);
+  assert.equal(st.lastOutcome.reason, "not-enough-net-saving");
   assert.equal(st.consecutiveNoBenefit, 1);
+  assert.equal(session.deriveMessages().length, before.length);
 });
 
 test("model 算法不进自动通道：usesModel=true 的压缩算法在默认策略下不跑", async () => {
@@ -190,11 +348,13 @@ test("model 算法不进自动通道：usesModel=true 的压缩算法在默认�
   // 直接用注册表 + 覆盖选择文件里的 id
   const reg = { select: (kind, id) => (kind === "compression" ? fake : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
   fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { compression: "fake-model", memory: "lexical-claim-recall" }, autoPolicy: POLICY_ON }));
-  const { run } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 }, registry: reg });
-  const messages = baseMessages();
-  const out = await run(messages);
-  assert.equal(out.messages, messages);
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 }, registry: reg });
+  const before = session.deriveMessages();
+  const r = await run();
+  assert.equal(r.out, r.decision);
   assert.equal(called, 0);
+  assert.equal(appends.length, 0);
+  assert.deepEqual(session.deriveMessages(), before);
   const st = loadAutoState(home, SID);
   assert.equal(st.autoRuns, 0);
   assert.equal(st.stepsSinceLast, 1);
