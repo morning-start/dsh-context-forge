@@ -22,6 +22,7 @@ import {
   REQUIRED,
 } from "./names.mjs";
 import { eventTextsBySeq, normalizeText } from "./session-log.mjs";
+import { parseScopeKey } from "./scope.mjs";
 import { ID_PATTERN } from "./provider.mjs";
 
 /** @typedef {{path:string, code:string, message:string}} ValidationError */
@@ -148,6 +149,9 @@ export function validateClaim(claim) {
   }
   if (typeof claim.scopeKey !== "string" || claim.scopeKey === "") {
     errors.push({ path: "scopeKey", code: "claim/scopeKey", message: "claim.scopeKey must be a non-empty string" });
+  } else if (!parseScopeKey(claim.scopeKey).ok) {
+    // v1.8 scope 契约：长期 claim 的 scopeKey 只能是 w:<工作区路径> 或 u:<用户>
+    errors.push({ path: "scopeKey", code: "scope/format", message: `claim.scopeKey must be w:<workspace> or u:<user>, got ${JSON.stringify(claim.scopeKey)}` });
   }
   if (!Array.isArray(claim.support) || claim.support.length === 0) {
     errors.push({ path: "support", code: "claim/support", message: "claim.support must be a non-empty array" });

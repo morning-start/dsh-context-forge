@@ -18,7 +18,7 @@
 ## Plan
 
 - [x] 1. Batch 0 · 设计定稿：`docs/design/10-记忆自动写入与作用域.md` + 本台账（触发器/scope/写路径/分批） | gate: 文档提交（entry 1）
-- [ ] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 1
+- [x] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 1（entry 2）
 - [ ] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 2
 - [ ] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 2
 - [ ] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 3,4
@@ -34,4 +34,12 @@
 - Decided: 写 `docs/design/10-记忆自动写入与作用域.md`：触发器组（`memoryAuto`：`afterTurns 10 / afterSteps 100 / afterCompressions 5 / afterMinutes 0 / onSessionEnd / onAgentCall`，距上次成功写入的累计、OR、`agent/turn-stopping` 执行、成功清零失败不清零）；scope 两层 `w:`（默认写层）/ `u:`（全局，证据制晋升），`s:` 不落库；**同一 store `<DSH_HOME>/memory-context`，不在工作区建 `.memory/`**；`contract/scope.mjs`（规范化/可见性）+ `scopeKinds` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8`；`checkExtractionConformance` 加 `allowedScopes`（longmemory extraction-gate 要含 `u:` 修误拒）；`checkMemoryConformance` + LCR/RPR 改可见性；默认选内置 UCE；`extract:once --write`；longmemory 加 `./store` 导出并统一两份 `isScopeVisible`；设置页收成「压缩」+「记忆（写入/读取）」。
 - Did: 新 `docs/design/10-记忆自动写入与作用域.md`（119 行：已定决定 S-01..S-06、触发策略、scope 模型、契约改动、一个写路径、UI/API、longmemory 侧、Batch 0–7 分批、不做）；新台账 `docs/caption/memory-auto-scope.md`（C1–C7 + Plan 1–8）。
 - Evidence: `git log --oneline -1` → `37deb96 记忆自动写入与作用域（v1.8）Batch 0：…`；`git status --short` 干净；设计文档落盘（wc -l 119）。
+- Outcome: done
+
+## 2. Batch 1 · scope 契约：contract/scope.mjs + SCOPE_KINDS + scope/format + v1.8
+
+- Saw: 容器没有 scope 模块；`claim.scopeKey` 只校验「非空字符串」（`contract/validate.mjs:149`）；枚举 11 组 / 码 74 / `CONTRACT_VERSION 1.7`；longmemory 已有 w:/u: 两层与两份 `isScopeVisible`（inject-gate 允许 u: 对 w: + w: 祖先；walk 更严格只同 scope），容器读侧算法与 conformance 仍严格相等。
+- Decided: 新 `contract/scope.mjs` 作为唯一实现：`normalizeScopePath` / `normalizeScopeKey`（w: 盘符小写、\→/、去尾斜杠、保路径大小写；u: 全小写）/ `parseScopeKey`（只认 `w:`/`u:`，拒绝空体与 `w:unknown` 哨兵）/ `isScopeVisible`（同 scope ✓、u: 对任意 w: ✓、w: 祖先对子路径 ✓、**反向/跨域/未知 ✗**）/ `sameScope` / `workspaceScopeKey` / `userScopeKey` / `isUnknownScope`；`names.mjs` 加 `SCOPE_KINDS = ["workspace","user"]`（闭集 11→12 组枚举）与 `scope/format` 码（74→75）、`CONTRACT_VERSION 1.7→1.8`；`validateClaim` 的 scopeKey 过 `parseScopeKey`，坏格式 → `scope/format`；`npm run names:write` 重生成 `contract/closed-set.json`。
+- Did: 新 `contract/scope.mjs`；改 `contract/names.mjs`（版本/枚举/码/closedSet）；改 `contract/validate.mjs`（import + `scope/format` 校验）；重生成 `contract/closed-set.json`；新 `test/scope.test.mjs` 4 条（规范化/解析/可见性表/validate + 闭集计数）。
+- Evidence: `npm test` → **tests 166 · pass 166 · fail 0**（162→166）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**（C 段 closed-set ≡ names 无漂移）；`node -e CONTRACT_VERSION → 1.8`、`ERROR_CODES 75`、`closedSet().enums` 12 组（`scopeKinds: ["workspace","user"]`）；`parseScopeKey('folder:x'|'w:'|'w:unknown'|'u:').ok === false`；`validateClaim({scopeKey:'folder:x'})` → `scope/format`。
 - Outcome: done

@@ -1,5 +1,5 @@
 {
-  "version": 1.7,
+  "version": 1.8,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -54,6 +54,10 @@
     "budgetOwners": [
       "compact",
       "memory"
+    ],
+    "scopeKinds": [
+      "workspace",
+      "user"
     ],
     "digestRoles": [
       "goal",
@@ -160,6 +164,7 @@
     "claim/id",
     "claim/kind",
     "claim/scopeKey",
+    "scope/format",
     "claim/support",
     "roots/graphRoot",
     "roots/dshHome",
