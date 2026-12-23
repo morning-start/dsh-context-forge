@@ -18,8 +18,8 @@
 - [x] 2. `plugin/memory-store.mjs` 默认内置 store（保留 `LONGMEMORY_STORE_MODULE` 覆盖）+ 更新 memory-auto-hook 测试
 - [x] 3. `plugin/recall-inject.mjs`（pre-step 召回注入）+ `test/recall-inject.test.mjs`
 - [x] 4. `index.js` 挂 pre-step；`plugin/api.mjs` state 增 `recall`/`lastRecall`；`client.js` 两行状态 + lead；`contract/wiring.json` memory callers 1；`npm test` 198 / `npm run gate` PASS
-- [ ] 5. 版本 0.1.1 发布（npm WebAuthn OTP）→ 真实 desktop profile `install_bundle` 升级 → 真机会话验证写库与召回
-- [ ] 6. 文档（README/design 12）+ 台账 entries + `## Close`；提交
+- [x] 5. 版本 0.1.1 发布（npm WebAuthn OTP）→ 真实 desktop profile `install_bundle` 升级 → 真机会话验证写库与召回
+- [x] 6. 文档（README/design 12）+ 台账 entries + `## Close`；提交
 
 ## Entries
 
@@ -65,3 +65,48 @@
 - Did: 改 `client.js`、`README.md`、`docs/design/12-自包含与召回注入.md`（§6 D-123）；版本 0.1.2（发布/升级验证见下）。
 - Evidence: `npm test` → tests 198 pass / fail 0。
 - Outcome: 代码回退完成；发布/升级后 DOM 复核待补。
+
+## 7. 0.1.2 发布、desktop 升级、UI DOM 复核（D-123 真机）
+
+- Did: `npm publish` 0.1.2（同样 EOTP → authUrl 默认浏览器 → 5 次轮询拿 16 位 OTP → `--otp` 发布 exit 0）→ registry 版本端点 0.1.2 在约 204s 后 200，shasum `416f0144df0ef8d4b114813c97b2e2e2d5a8de9f`；desktop profile `remove_bundle @morning-start/dsh-context-forge`（0.1.1）→ `install_bundle …@0.1.2`（registry.npmjs.org）→ `application:"applied"`, version 0.1.2；ego 页面 reload → 账号菜单 → 设置 → 压缩与记忆。
+- Evidence（DOM）：`forgeLead:true`、`leadOld:true`、`leadNew:false`、`autoWrite:false`、`autoRecall:false`、`lastRecall:false`、`lastExtract:false`、`forgeSection:true`、`sections:3`、radios = FFE checked / UCF false / LCR checked / RPR false / extraction "" false / UCE checked、`[data-forge-last],[data-forge-memory-auto],[data-forge-recall]` 元素数 **0** —— 设置页只剩设置，状态行已消失。
+- Outcome: done
+
+## 8. **召回注入真机闭环（B）**
+
+- Did: 在 ego 浏览器新建会话（GUI「新建会话」→ 真实 host 分配 `session-30360c6a-4a59-47ac-9953-82dfe5b6322e`，cwd = 本仓），发「提交前必须做什么？请只回答一句话。」→ 等模型回复；读 `~/.dsh/context-forge/recall-last.json`；解压读新会话日志 `~/.dsh/sessions/--E-Workplace-extension-dsh-dsh-compress-memory-container--/session-30360c6a-…/session.v4.jsonl.zstd`。
+- Evidence:
+  - `recall-last.json` = `{ok:true, skipped:null, error:null, algorithm:"lexical-claim-recall", query:"提交前必须做什么？请只回答一句话。", scopeKey:"w:e:/Workplace/extension/dsh/dsh-compress-memory-container", sessionId:"session-30360c6a-…", totalClaims:1, candidates:1, hits:1, claimIds:["x-cb895b2b97aef070"], tokensEstimate:14, budgetTokens:300, elapsedMs:1, at:1798032881113}`。
+  - 新会话日志（22 行，decompress 后 335941 字符）含 `user/message` **seq 10**，`data.source = {kind:"dsh-context-forge", form:"recall", algorithm:"lexical-claim-recall", algorithmVersion:1, scopeKey:"w:e:/Workplace/extension/dsh/dsh-compress-memory-container", claimIds:["x-cb895b2b97aef070"], tokensEstimate:14}`，`surfaceOp:"append"`；正文 = `[context-forge · 长期记忆召回 · lexical-claim-recall v1 · scope=w:e:/…]\n下面是从以前会话里记下的长期记忆（每条带出处，仅作参考；与当前用户消息冲突时以当前消息为准）：\n- [rule] 提交前必须跑测试。 — (ep-fc5d77df seq 9)`。
+  - 模型回复：「**提交前必须运行测试。**」（界面显示「已完成，用时 4秒」）—— 新会话里没有旧上下文，只能来自召回注入。
+- Outcome: **A（真实 profile 加载/设置页/自动提取/自动写库）+ B（召回注入）真机成立**。遗留：① 测试产物：真实库里 1 条我测试写进去的 claim `x-cb895b2b97aef070`（「提交前必须跑测试。」）与两个测试会话（`fc5d77df…` 写库测试、`30360c6a…` 召回测试）仍在；② `~/.dsh/context-forge.json` 的 `autoPolicy.enabled=false`（保险阀，未测与 compact 同开的共存）；③ 真机未单独验 afterSteps/afterCompressions/agent-disposed/tool；④ 无记忆管理 UI。
+
+## Close
+
+**Gate**（2026-12-23，v1.9.1）：
+
+```
+容器   npm test                         → tests 198 · pass 198 · fail 0
+容器   npm run gate                     → PASS · unsettled=9 (max 9) · todo=3（E 段 memory providers=2 callers=1）
+npm    @morning-start/dsh-context-forge  → 0.1.1（shasum 65f709a6…）、0.1.2（shasum 416f0144…）registry 200
+desktop profile                         → 0.1.2 installed（application applied）
+真机 A（写）                            → 第 10 轮后 extract-last ok:true, claims 1, accepted 1, written 1, reason ["turns"], auto true, 32ms
+                                          → memory-context/claims/x-cb895b2b97aef070.json（rule，逐字「提交前必须跑测试。」，ep-fc5d77df seq 9，scope w:e:/Workplace/…）
+                                          → memory-auto/session-fc5d77df…：lastSeq 114，sinceLast 全 0
+真机 B（读）                            → 新会话提问 → recall-last hits 1（claimIds [x-cb895b2b97aef070]，tokens 14/300，1ms）
+                                          → 新会话 seq 10 user/message：source {kind:"dsh-context-forge", form:"recall", algorithm:"lexical-claim-recall", claimIds:[…]}
+                                          → 新会话模型答「提交前必须运行测试。」
+真机 UI（0.1.2 reload 后）               → 设置页 3 子块、radio 正确；状态行 0（lead 恢复旧文案；无 [data-forge-last] 等）
+```
+
+**Criteria**：C1 ✅（内置 store + longmemory 交叉验证）；C2 ✅（单测 + 真机召回）；C3 ✅（recall-last / state.recall / lastRecall；设置页按 D-123 不展示）；C4 ✅（198 pass / gate PASS）；C5 ✅（0.1.0 真机触发 + 失败证据）；C6 ✅（0.1.1 写成功 + 0.1.2 升级后新会话召回命中；模型答出）；D-123 ✅（整块状态行移除、DOM 复核）。
+
+**Commits**：`1a0b94b`（v1.9 自包含 + 召回注入）、`aa68417`（D-123 设置页不展示状态 + 归属说明 + 0.1.2）、本收口 commit。发布：npm `0.1.1`、`0.1.2`。
+
+**未做 / 遗留**：
+1. 真实库里留了 1 条测试 claim（`x-cb895b2b97aef070`）与两个测试会话（`fc5d77df…`、`30360c6a…`）；要清理需要另行处理（不擅自删用户 home 状态）。
+2. `~/.dsh/context-forge.json`：`autoPolicy.enabled=false`（保险阀；与已装 `dsh-gokifu-compact@1.21.1` 同时开自动压缩的共存 **未测**）；`memoryAuto` = 10/100/5、`recall` 默认（未写进 config，走默认值）、selection FFE/LCR/UCE。
+3. 真机未单独验：`afterSteps` / `afterCompressions` 触发、`agent/disposed`、`memory_extract_now` 工具、GUI 里点「不提取」保存；单测有。
+4. 无记忆管理 UI（列表/删除/阈值控件）；`memoryAuto`/`recall` 策略只能改 `~/.dsh/context-forge.json`。
+5. `dsh-gokifu-longmemory` 仍未安装/未升级 engines；本包已不依赖它；其自身并发 flaky / contract-snapshot 仍未修。
+6. 本轮 `npm publish` 需要用户两次安全密钥确认（0.1.1、0.1.2）；Trusted Publisher / CI 发版仍未配。

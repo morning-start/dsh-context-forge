@@ -35,7 +35,7 @@ npm run contract                            # 契约目录：版本、形状、�
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
 Host 半边（`index.js`）注册 `POST /context-forge/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
 
-- **页面**：两组 —— 「压缩算法」+ 「记忆」组（组内两个子块：**记忆算法 · 读取（召回）** / **记忆提取 · 写入（提取）**；同一份记忆的两个算法位）。每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees`）与自动触发阀位；「记忆提取」默认选内置 `user-constraint-extractive`（v1.8），另有「不提取（关闭记忆写入）」radio（保存 `extraction:null`）。页面顶部显示「自动写入记忆：开 · 距上次记忆写入 10 轮 / 100 步 / 5 次压缩（任一达到即触发）」与最近一次提取结果（`lastExtraction`）。
+- **页面**：两组 —— 「压缩算法」+ 「记忆」组（组内两个子块：**记忆算法 · 读取（召回）** / **记忆提取 · 写入（提取）**；同一份记忆的两个算法位）。每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees`）与自动触发阀位；「记忆提取」默认选内置 `user-constraint-extractive`（v1.8），另有「不提取（关闭记忆写入）」radio（保存 `extraction:null`）。**设置页只放设置**（v1.9.1 / D-123 起顶部不再展示任何状态行：状态只在 `state` API 的 `memoryAuto` / `lastExtraction` / `recall` / `lastRecall` 与磁盘状态文件里）。
 - **推荐**：只有描述符里写了 `pairedWith` 的成套算法才显示「★ 推荐搭配：…」——今天只有 FFE ↔ LCR 这一对；
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/context-forge.json`（`{version:1, selection:{compression, memory, extraction?}}`；旧名 `compress-memory-container.json` 一次性兼容读，保存后迁移并删旧文件）；「恢复默认」删掉它。
@@ -44,9 +44,10 @@ Host 半边（`index.js`）注册 `POST /context-forge/api`，Client 半边（`c
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
-- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 189 条、`npm run gate` PASS。
+- **真实 desktop profile（2026-12-23，v1.9.1 / `@morning-start/dsh-context-forge@0.1.2`，DSH 0.3.0-rc.4）**：从 npm registry 装进 desktop profile（`application:"applied"`；备份 `~/.dsh/backups/ab-smoke-20261223-205040/`）；设置页真实 GUI 校验（3 个子块、radio 选中正确、无状态行、无 `[data-forge-last]` 等元素）；`memoryAuto.afterTurns` 默认 10 → 真实会话第 10 轮触发自动提取，0.1.1（内置 claim store）后 `written:1`：`~/.dsh/memory-context/claims/x-cb895b2b97aef070.json`（rule，`提交前必须跑测试。`，episode `ep-fc5d77df` seq 9，scope `w:e:/Workplace/extension/dsh/dsh-compress-memory-container`）；随后**新会话**问「提交前必须做什么？请只回答一句话。」→ `recall-last.json` `ok:true, algorithm:"lexical-claim-recall", hits:1, claimIds:["x-cb895b2b97aef070"], tokensEstimate:14, budgetTokens:300`；新会话 `user/message` 事件（seq 10）是 `source:{kind:"dsh-context-forge", form:"recall"}` 的召回消息，模型答「提交前必须运行测试。」详见 `docs/caption/self-contained-recall.md`。
+- **尚未验证 / 已知边界**：本机 desktop profile 的 `autoPolicy` 被设成 `enabled:false`（保险阀：压缩仍交给已装的 `dsh-gokifu-compact@1.21.1`，避免两个 `agent/pre-step` 同时 replace 的未测共存）⇒ **两个自动压缩同时开 / 连续多轮自动压缩 未实测**；`afterSteps` / `afterCompressions` 的真实触发、`agent/disposed`、`memory_extract_now` 工具的真机触发未单独验（单测有）；没有记忆管理 UI（列表/删除/阈值控件），`memoryAuto` / `recall` 策略目前改 `~/.dsh/context-forge.json`。`npm test` 198 条、`npm run gate` PASS。
 
-从 npm 安装（已发布 `0.1.0`，需要重启 DSH 才生效）：
+从 npm 安装（已发布 `0.1.2`，`latest`；`plugin_manager install_bundle` 可热应用，升级需先 `remove_bundle` 再装）：
 
 ```bash
 dsh plugin --profile desktop add @morning-start/dsh-context-forge
