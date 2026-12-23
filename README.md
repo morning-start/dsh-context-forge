@@ -46,7 +46,13 @@ Host 半边（`index.js`）注册 `POST /context-forge/api`，Client 半边（`c
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
 - **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 189 条、`npm run gate` PASS。
 
-装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
+从 npm 安装（已发布 `0.1.0`，需要重启 DSH 才生效）：
+
+```bash
+dsh plugin --profile desktop add @morning-start/dsh-context-forge
+```
+
+本地开发也可以直接装本仓目录：
 
 ```bash
 dsh plugin --profile desktop add <本仓绝对路径>
