@@ -17,13 +17,21 @@
 
 ## Plan
 
-- [ ] 1. Batch 0 · 设计定稿：`docs/design/10-记忆自动写入与作用域.md` + 本台账（触发器/scope/写路径/分批） | gate: 文档提交
-- [ ] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 0
-- [ ] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 1
-- [ ] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 1
-- [ ] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 2,3
-- [ ] 6. Batch 5 · 默认选 extraction（UCE）；设置页「记忆」两子块；`extract:once --write` + header.cwd 推 scope + 测试 | gate: 默认选 UCE；无配置也自动提取；`--write` 写库 | deps: 4
-- [ ] 7. Batch 6 · longmemory：`./store` 导出；extraction-gate `allowedScopes`（含 u:）；`isScopeVisible` 统一；测试 + 提交 | gate: longmemory 相关测试绿 + 串行全量仅既有 `contract-snapshot` | deps: 1,2
+- [x] 1. Batch 0 · 设计定稿：`docs/design/10-记忆自动写入与作用域.md` + 本台账（触发器/scope/写路径/分批） | gate: 文档提交（entry 1）
+- [ ] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 1
+- [ ] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 2
+- [ ] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 2
+- [ ] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 3,4
+- [ ] 6. Batch 5 · 默认选 extraction（UCE）；设置页「记忆」两子块；`extract:once --write` + header.cwd 推 scope + 测试 | gate: 默认选 UCE；无配置也自动提取；`--write` 写库 | deps: 5
+- [ ] 7. Batch 6 · longmemory：`./store` 导出；extraction-gate `allowedScopes`（含 u:）；`isScopeVisible` 统一；测试 + 提交 | gate: longmemory 相关测试绿 + 串行全量仅既有 `contract-snapshot` | deps: 2,3
 - [ ] 8. Batch 7 · 文档同步 + 沙盒实机（自动写入/幂等/手动 --write）+ 台账 entries + `## Close` | gate: 沙盒读数 + 两仓测试 + `npm run gate` PASS | deps: 5,6,7
 
 ## Entries
+
+## 1. Batch 0 · 设计定稿（design 10 + 新台账）
+
+- Saw: 用户 2026-12-23 定了：写侧必须自动触发（手动只留命令）；触发器按「距上次记忆写入」的轮/步/压缩计，**10 轮 / 100 步 / 5 次压缩**；`s:` 不进长期库；A（自动触发）+ B（scope 契约）一起设计、一个一个做。查码：longmemory 已有 `w:`/`u:` 两层（`claim.mjs` 的 `crossScopePromotion`：≥2 个不同工作区印证 → `u:<user>`；`inject-gate.isScopeVisible` 允许 u: 对任意 w: + w: 路径祖先；`walk.isScopeVisible` 是更严格的第二份）；容器读侧算法与 conformance 仍是 scopeKey 严格相等；真实 claim 全为 `w:`；longmemory store（`createStore`）实测能接受 UCE claim（4 条 putMany → written 4、verify ok）；longmemory 的 autoArchive 挂在 `agent/turn-stopping`（默认 30 分钟）且它不在 desktop profile 里；容器 `defaultSelection` 仍只 compression/memory。
+- Decided: 写 `docs/design/10-记忆自动写入与作用域.md`：触发器组（`memoryAuto`：`afterTurns 10 / afterSteps 100 / afterCompressions 5 / afterMinutes 0 / onSessionEnd / onAgentCall`，距上次成功写入的累计、OR、`agent/turn-stopping` 执行、成功清零失败不清零）；scope 两层 `w:`（默认写层）/ `u:`（全局，证据制晋升），`s:` 不落库；**同一 store `<DSH_HOME>/memory-context`，不在工作区建 `.memory/`**；`contract/scope.mjs`（规范化/可见性）+ `scopeKinds` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8`；`checkExtractionConformance` 加 `allowedScopes`（longmemory extraction-gate 要含 `u:` 修误拒）；`checkMemoryConformance` + LCR/RPR 改可见性；默认选内置 UCE；`extract:once --write`；longmemory 加 `./store` 导出并统一两份 `isScopeVisible`；设置页收成「压缩」+「记忆（写入/读取）」。
+- Did: 新 `docs/design/10-记忆自动写入与作用域.md`（119 行：已定决定 S-01..S-06、触发策略、scope 模型、契约改动、一个写路径、UI/API、longmemory 侧、Batch 0–7 分批、不做）；新台账 `docs/caption/memory-auto-scope.md`（C1–C7 + Plan 1–8）。
+- Evidence: `git log --oneline -1` → `37deb96 记忆自动写入与作用域（v1.8）Batch 0：…`；`git status --short` 干净；设计文档落盘（wc -l 119）。
+- Outcome: done
