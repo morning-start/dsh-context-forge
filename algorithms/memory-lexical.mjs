@@ -16,6 +16,7 @@
  */
 import { CLAIM_KINDS } from "../contract/names.mjs";
 import { estimateTokens } from "../contract/tokens.mjs";
+import { isScopeVisible } from "../contract/scope.mjs";
 
 export const name = "lexical-claim-recall";
 export const version = 1;
@@ -57,7 +58,7 @@ export function recall({ claims = [], query = "", scopeKey = null, budgetTokens 
 
   // 先按作用域 + 活性过滤（宁可少给，不许跨域）。
   const pool = list.filter((c) => {
-    if (scopeKey && c.scopeKey !== scopeKey) return false;
+    if (scopeKey && !isScopeVisible(c.scopeKey, scopeKey)) return false; // v1.8 可见性（u: 全局 / w: 祖先）
     if (typeof c.state === "string" && !RECALLABLE_STATES.has(c.state)) return false;
     return true;
   });

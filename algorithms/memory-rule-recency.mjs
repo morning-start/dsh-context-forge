@@ -17,6 +17,7 @@
  */
 import { CLAIM_KINDS } from "../contract/names.mjs";
 import { estimateTokens } from "../contract/tokens.mjs";
+import { isScopeVisible } from "../contract/scope.mjs";
 import { tokenize } from "./memory-lexical.mjs";
 
 export const name = "rule-recency-recall";
@@ -40,7 +41,7 @@ export function recallRuleRecency({ claims = [], query = "", scopeKey = null, bu
   const list = Array.isArray(claims) ? claims.filter((c) => c && typeof c === "object") : [];
   const queryTokens = [...new Set(tokenize(query))];
   const pool = list.filter((c) => {
-    if (scopeKey && c.scopeKey !== scopeKey) return false;
+    if (scopeKey && !isScopeVisible(c.scopeKey, scopeKey)) return false; // v1.8 可见性（u: 全局 / w: 祖先）
     if (typeof c.state === "string" && !RECALLABLE_STATES.has(c.state)) return false;
     if (!ALLOWED_KINDS.has(c.kind)) return false;
     return true;

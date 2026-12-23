@@ -19,7 +19,7 @@
 
 - [x] 1. Batch 0 · 设计定稿：`docs/design/10-记忆自动写入与作用域.md` + 本台账（触发器/scope/写路径/分批） | gate: 文档提交（entry 1）
 - [x] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 1（entry 2）
-- [ ] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 2
+- [x] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 2（entry 3）
 - [ ] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 2
 - [ ] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 3,4
 - [ ] 6. Batch 5 · 默认选 extraction（UCE）；设置页「记忆」两子块；`extract:once --write` + header.cwd 推 scope + 测试 | gate: 默认选 UCE；无配置也自动提取；`--write` 写库 | deps: 5
@@ -42,4 +42,12 @@
 - Decided: 新 `contract/scope.mjs` 作为唯一实现：`normalizeScopePath` / `normalizeScopeKey`（w: 盘符小写、\→/、去尾斜杠、保路径大小写；u: 全小写）/ `parseScopeKey`（只认 `w:`/`u:`，拒绝空体与 `w:unknown` 哨兵）/ `isScopeVisible`（同 scope ✓、u: 对任意 w: ✓、w: 祖先对子路径 ✓、**反向/跨域/未知 ✗**）/ `sameScope` / `workspaceScopeKey` / `userScopeKey` / `isUnknownScope`；`names.mjs` 加 `SCOPE_KINDS = ["workspace","user"]`（闭集 11→12 组枚举）与 `scope/format` 码（74→75）、`CONTRACT_VERSION 1.7→1.8`；`validateClaim` 的 scopeKey 过 `parseScopeKey`，坏格式 → `scope/format`；`npm run names:write` 重生成 `contract/closed-set.json`。
 - Did: 新 `contract/scope.mjs`；改 `contract/names.mjs`（版本/枚举/码/closedSet）；改 `contract/validate.mjs`（import + `scope/format` 校验）；重生成 `contract/closed-set.json`；新 `test/scope.test.mjs` 4 条（规范化/解析/可见性表/validate + 闭集计数）。
 - Evidence: `npm test` → **tests 166 · pass 166 · fail 0**（162→166）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**（C 段 closed-set ≡ names 无漂移）；`node -e CONTRACT_VERSION → 1.8`、`ERROR_CODES 75`、`closedSet().enums` 12 组（`scopeKinds: ["workspace","user"]`）；`parseScopeKey('folder:x'|'w:'|'w:unknown'|'u:').ok === false`；`validateClaim({scopeKey:'folder:x'})` → `scope/format`。
+- Outcome: done
+
+## 3. Batch 2 · conformance 与 LCR/RPR 改按 scope 可见性（allowedScopes）
+
+- Saw: `checkExtractionConformance` 仍 `claim.scopeKey !== sample.scopeKey → extract/scope-leak`（`conformance.mjs:204`）；`checkMemoryConformance` 仍严格相等（`:120`）；`algorithms/memory-lexical.mjs:60` 与 `memory-rule-recency.mjs:43` 仍 `c.scopeKey !== scopeKey` 直接丢；longmemory 的 `u:` 晋升 claim（跨 ≥2 工作区）在 Batch 4b 的严格相等闸下会被误拒 —— 这是要修的。
+- Decided: `checkExtractionConformance` 的 sample 支持可选 `allowedScopes`：允许集 = `sample.scopeKey` ∪ `sample.allowedScopes`（规范化后），claim.scopeKey 不在其中 → `extract/scope-leak`；两者都没给 = 不判 scope（旧行为）。`checkMemoryConformance` 与两个 memory 算法改用 `isScopeVisible(claim.scopeKey, viewerScope)`（同 scope / u: 对任意 w: / w: 祖先对子路径 可见；跨工作区/反向/未知 → 不可见）。批 B 只改容器侧；longmemory 的 `extraction-gate` 传 `allowedScopes:[episode.scopeKey, "u:<user>"]` 放 Batch 6。
+- Did: 改 `contract/conformance.mjs`（import scope.mjs；allowedScopes；memory 可见性）；改 `algorithms/memory-lexical.mjs` / `memory-rule-recency.mjs`（`!isScopeVisible(c.scopeKey, scopeKey)`）；新 `test/scope-conformance.test.mjs` 3 条（extraction allowedScopes 表、memory 可见性、LCR/RPR 可见性）。
+- Evidence: `npm test` → **tests 169 · pass 169 · fail 0**（166→169）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；断言点：`checkExtractionConformance(claim u:owner, sample{scopeKey:w:e:/a})` → `extract/scope-leak`；加 `allowedScopes:["w:e:/a","u:owner"]` → ok；`U:Owner` 规范化后 = `u:owner` 过；`w:e:/b` 在有 allowedScopes 时仍 leak；memory conformance 在 `w:e:/a/sub` 命中 `u:owner`/`w:e:/a`/`w:e:/a/sub` ok，命中 `w:e:/b` 或反向（`w:e:/a` 看 `w:e:/a/sub`）→ `conformance/scope-leak`；LCR/RPR 的 `idsAt` 表按可见性通过。
 - Outcome: done

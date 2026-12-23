@@ -25,6 +25,7 @@
  */
 import { validateDigest, verifyDigest, validateRecall, validateClaim } from "./validate.mjs";
 import { eventTextsBySeq, normalizeText } from "./session-log.mjs";
+import { isScopeVisible, normalizeScopeKey } from "./scope.mjs";
 
 /**
  * 压缩端口一致性（v1.6-c：async，双轨）。
@@ -117,8 +118,9 @@ export function checkMemoryConformance(provider, sample) {
       errors.push({ code: "conformance/cite-unknown", path: `${at}.claimId`, message: `hit references claim ${JSON.stringify(hit?.claimId)} not in input claims` });
       return;
     }
-    if (sample.scopeKey && claim.scopeKey !== sample.scopeKey) {
-      errors.push({ code: "conformance/scope-leak", path: `${at}.claimId`, message: `claim ${claim.id} scopeKey ${claim.scopeKey} != ${sample.scopeKey}` });
+    // v1.8：读侧按可见性 —— 同 scope / u: 对任意 w: / w: 祖先对子路径 可见；其余仍 conformance/scope-leak
+    if (sample.scopeKey && !isScopeVisible(claim.scopeKey, sample.scopeKey)) {
+      errors.push({ code: "conformance/scope-leak", path: `${at}.claimId`, message: `claim ${claim.id} scopeKey ${claim.scopeKey} is not visible from ${sample.scopeKey}` });
     }
     const supports = Array.isArray(claim.support) ? claim.support : [];
     const cite = hit?.cite;
@@ -192,6 +194,11 @@ export async function checkExtractionConformance(provider, sample) {
     return { ok: false, errors: [{ code: "extract/claims", path: "", message: "extraction provider.run must return an array of claims" }] };
   }
   const bySeq = eventTextsBySeq(sample?.events ?? []);
+  // v1.8：sample.scopeKey（默认写层）与 sample.allowedScopes（可选，例如晋升后的 u:<user>）都算允许的 scope
+  const allowedScopes = [];
+  if (sample?.scopeKey) allowedScopes.push(sample.scopeKey);
+  if (Array.isArray(sample?.allowedScopes)) allowedScopes.push(...sample.allowedScopes);
+  const allowed = [...new Set(allowedScopes.map((x) => normalizeScopeKey(x)).filter(Boolean))];
   const seenIds = new Set();
   a.forEach((claim, index) => {
     const at = `claims.${index}`;
@@ -201,8 +208,8 @@ export async function checkExtractionConformance(provider, sample) {
     }
     errors.push(...validateClaim(claim).errors);
     if (claim && typeof claim === "object") {
-      if (sample?.scopeKey && claim.scopeKey !== sample.scopeKey) {
-        errors.push({ path: `${at}.scopeKey`, code: "extract/scope-leak", message: `claim.scopeKey "${String(claim.scopeKey)}" != extraction scopeKey "${sample.scopeKey}"` });
+      if (allowed.length > 0 && !allowed.includes(normalizeScopeKey(claim.scopeKey))) {
+        errors.push({ path: `${at}.scopeKey`, code: "extract/scope-leak", message: `claim.scopeKey "${String(claim.scopeKey)}" not in allowed scopes [${allowed.join(", ")}]` });
       }
       for (const [si, sup] of (Array.isArray(claim.support) ? claim.support.entries() : [])) {
         const sat = `${at}.support.${si}`;
