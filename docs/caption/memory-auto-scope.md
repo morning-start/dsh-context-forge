@@ -20,7 +20,7 @@
 - [x] 1. Batch 0 · 设计定稿：`docs/design/10-记忆自动写入与作用域.md` + 本台账（触发器/scope/写路径/分批） | gate: 文档提交（entry 1）
 - [x] 2. Batch 1 · `contract/scope.mjs` + `SCOPE_KINDS` 枚举 + `scope/format` 码 + `CONTRACT_VERSION 1.8` + closed-set 重生成 + 单测 | gate: `npm test` 绿；坏 scopeKey → `scope/format`；可见性表驱动测试 | deps: 1（entry 2）
 - [x] 3. Batch 2 · conformance：extraction `allowedScopes`、memory 用 `isScopeVisible`；LCR/RPR 用可见性；测试 | gate: 旧 scope-leak 仍红；`u:` 在工作区可见；`w:` 祖先可见 | deps: 2（entry 3）
-- [ ] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 2
+- [x] 4. Batch 3 · `contract/memory-auto.mjs` 策略 + tick/reset/due 纯函数（默认 10/100/5）+ 表驱动测试 | gate: 阈值/OR/0=关/成功清零/失败不重置 全有红绿 | deps: 2（entry 4）
 - [ ] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 3,4
 - [ ] 6. Batch 5 · 默认选 extraction（UCE）；设置页「记忆」两子块；`extract:once --write` + header.cwd 推 scope + 测试 | gate: 默认选 UCE；无配置也自动提取；`--write` 写库 | deps: 5
 - [ ] 7. Batch 6 · longmemory：`./store` 导出；extraction-gate `allowedScopes`（含 u:）；`isScopeVisible` 统一；测试 + 提交 | gate: longmemory 相关测试绿 + 串行全量仅既有 `contract-snapshot` | deps: 2,3
@@ -50,4 +50,12 @@
 - Decided: `checkExtractionConformance` 的 sample 支持可选 `allowedScopes`：允许集 = `sample.scopeKey` ∪ `sample.allowedScopes`（规范化后），claim.scopeKey 不在其中 → `extract/scope-leak`；两者都没给 = 不判 scope（旧行为）。`checkMemoryConformance` 与两个 memory 算法改用 `isScopeVisible(claim.scopeKey, viewerScope)`（同 scope / u: 对任意 w: / w: 祖先对子路径 可见；跨工作区/反向/未知 → 不可见）。批 B 只改容器侧；longmemory 的 `extraction-gate` 传 `allowedScopes:[episode.scopeKey, "u:<user>"]` 放 Batch 6。
 - Did: 改 `contract/conformance.mjs`（import scope.mjs；allowedScopes；memory 可见性）；改 `algorithms/memory-lexical.mjs` / `memory-rule-recency.mjs`（`!isScopeVisible(c.scopeKey, scopeKey)`）；新 `test/scope-conformance.test.mjs` 3 条（extraction allowedScopes 表、memory 可见性、LCR/RPR 可见性）。
 - Evidence: `npm test` → **tests 169 · pass 169 · fail 0**（166→169）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；断言点：`checkExtractionConformance(claim u:owner, sample{scopeKey:w:e:/a})` → `extract/scope-leak`；加 `allowedScopes:["w:e:/a","u:owner"]` → ok；`U:Owner` 规范化后 = `u:owner` 过；`w:e:/b` 在有 allowedScopes 时仍 leak；memory conformance 在 `w:e:/a/sub` 命中 `u:owner`/`w:e:/a`/`w:e:/a/sub` ok，命中 `w:e:/b` 或反向（`w:e:/a` 看 `w:e:/a/sub`）→ `conformance/scope-leak`；LCR/RPR 的 `idsAt` 表按可见性通过。
+- Outcome: done
+
+## 4. Batch 3 · memoryAuto 策略纯函数（默认 10 轮 / 100 步 / 5 次压缩）
+
+- Saw: 压缩侧有 `contract/auto.mjs`（`DEFAULT_AUTO_POLICY` / `validateAutoPolicy` / 纯判定）的先例；记忆侧没有任何策略/纯函数。用户 2026-12-23 定：按「距上次记忆写入以来的累计量」**10 轮 / 100 步 / 5 次压缩**，任一达到即触发；手动命令保留。
+- Decided: 新 `contract/memory-auto.mjs`（不读盘、不读时钟的纯函数）：`DEFAULT_MEMORY_POLICY = {enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；`validateMemoryPolicy`（`memory/policy` 字段码，不抛）；`emptyMemoryRunState()` = `{lastSeq:null, sinceLast:{turns,steps,compressions}, lastRunAt:null}`；`tickMemoryCounter(state, 'turns'|'steps'|'compressions')` 不可变 +1；`memoryDue(sinceLast,{policy,now,lastRunAt})` → `{due, reasons}`：阈值 OR，**0 = 关掉该条件**，`enabled:false` 永不触发，`afterMinutes` 只在 `lastRunAt` 有限时按墙钟判；`applyMemoryRunOutcome(state,{ok,at,lastSeq})`：`ok:true` ⇒ 清零计数 + 游标取 max（不倒退）+ 记 `lastRunAt`；`ok:false` ⇒ 计数/游标/lastRunAt 都不动。
+- Did: 新 `contract/memory-auto.mjs`；新 `test/memory-auto.test.mjs` 5 条（默认值、validate 全字段报错、阈值 OR 边界 9/99/4 不触发与 10/100/5 触发、0=关/enabled=false/分钟墙钟、ok 清零前移 vs 失败不动 + 0 条成功也清零）。
+- Evidence: `npm test` → **tests 174 · pass 174 · fail 0**（169→174）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；断言：`memoryDue({turns:9,steps:99,compressions:4}) → {due:false,reasons:[]}`；`turns:10 → {due:true,reasons:["turns"]}`；三项同时命中 → `["turns","steps","compressions"]`；`enabled:false` 永不 due；`applyMemoryRunOutcome(ok:false)` 保留 `{7,1,1}` 与 `lastSeq:50`；`ok:true` 后 `sinceLast` 全 0、`lastSeq` 取 max。
 - Outcome: done
