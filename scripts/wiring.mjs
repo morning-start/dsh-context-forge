@@ -20,6 +20,8 @@ import { fileURLToPath } from "node:url";
 import { closedSet } from "../contract/names.mjs";
 import { validateGraph } from "../contract/validate.mjs";
 import { scanGraphRoot } from "../contract/scan-graphs.mjs";
+import { PROVIDER_KINDS } from "../contract/provider.mjs";
+import { BUILTIN } from "../algorithms/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -50,7 +52,8 @@ const data = {
 const kinds = scan.kinds;
 const violations = scan.violations;
 
-const wiringCfg = readJson(path.join(repoRoot, "contract", "wiring.json"));
+const wiringPath = args.wiring ? path.resolve(String(args.wiring)) : path.join(repoRoot, "contract", "wiring.json");
+const wiringCfg = readJson(wiringPath);
 const ratchet = wiringCfg?.ratchet ?? {};
 const unsettled = kinds.residue + kinds.candidate;
 
@@ -132,6 +135,37 @@ pushSection("D. 接线扫描", [
   },
 ]);
 
+// ── E 写侧能力（v1.7）：契约在 ≠ 有 provider / 有调用方 ─────────────────────────
+const capability = scanCapability();
+const declaredCap = wiringCfg?.capability ?? {};
+const capItems = PROVIDER_KINDS.map((kind) => {
+  const actual = capability[kind];
+  const declared = declaredCap[kind];
+  const ok = !!declared && declared.providers === actual.providers && declared.callers === actual.callers;
+  return {
+    name: `写侧能力 ${kind}：providers=${actual.providers} · callers=${actual.callers}`,
+    ok,
+    detail: ok
+      ? "与 contract/wiring.json 的 capability 声明一致"
+      : `声明 ${JSON.stringify(declared ?? null)} ≠ 实际 ${JSON.stringify(actual)} —— 能力变了就同步改声明`,
+  };
+});
+const todoHasUnwired = (wiringCfg?.todo ?? []).some((t) => t.id === "extraction-unwired");
+const extractionUnwired = capability.extraction.providers === 0 || capability.extraction.callers === 0;
+capItems.push({
+  name: "extraction-unwired 的 todo 与现状一致",
+  ok: todoHasUnwired === extractionUnwired,
+  detail:
+    todoHasUnwired === extractionUnwired
+      ? extractionUnwired
+        ? "未接（providers 或 callers 为 0）→ todo 在册"
+        : "已接 → todo 已删"
+      : extractionUnwired
+        ? "未接但 todo 不在册：不许悄悄删账"
+        : "已接但 todo 还在：删掉它并把 maxTodo 降下来",
+});
+pushSection("E. 写侧能力（v1.7 · extraction）", capItems);
+
 report.ok = report.sections.every((s) => s.items.every((i) => i.ok));
 report.ratchet = ratchet;
 
@@ -178,6 +212,29 @@ function readJson(file) {
  */
 function pushSection(title, items) {
   report.sections.push({ title, items });
+}
+
+/**
+ * 写侧能力扫描（v1.7）：每个 provider kind 的「provider 数」与「host 路径调用数」。
+ * providers = BUILTIN[kind].length（algorithms/index.mjs 的内置注册）；
+ * callers   = 仅 index.js / plugin/** / scripts/** 里含 select("<kind>"|register("<kind>" 的文件数
+ *             （contract/ 的通用解析、algorithms/ 的默认选择不算「有人真的用了它」）。
+ */
+function scanCapability() {
+  const files = [];
+  if (fs.existsSync(path.join(repoRoot, "index.js"))) files.push(path.join(repoRoot, "index.js"));
+  for (const dir of ["plugin", "scripts"]) files.push(...listFiles(path.join(repoRoot, dir), (n) => n.endsWith(".mjs") || n.endsWith(".js")));
+  const out = {};
+  for (const kind of PROVIDER_KINDS) {
+    const re = new RegExp(`(?:select|register)\\(\\s*["']${kind}["']`, "g");
+    let callers = 0;
+    for (const file of files) {
+      const hits = fs.readFileSync(file, "utf8").match(re);
+      if (hits && hits.length > 0) callers += 1;
+    }
+    out[kind] = { providers: BUILTIN?.[kind]?.length ?? 0, callers };
+  }
+  return out;
 }
 
 /**

@@ -4,7 +4,7 @@
     "maxUnsettled": 9,
     "maxParseErrors": 0,
     "maxUnknownVersions": 0,
-    "maxTodo": 3
+    "maxTodo": 4
   },
   "keep": [
     {
@@ -31,6 +31,25 @@
       "id": "shared-step-budget",
       "why": "B5 未落地：两侧预算互不相认（500 vs 渲染档位）",
       "revisit": "下一 run，协议批"
+    },
+    {
+      "id": "extraction-unwired",
+      "why": "v1.7-a 只有契约 + conformance：BUILTIN.extraction 0 个 provider、生产 host 路径 0 个 select；Batch 0 起由 E 段量出来",
+      "revisit": "Batch 4 接上写库闸门后删（maxTodo 4→3）"
     }
-  ]
+  ],
+  "capability": {
+    "compression": {
+      "providers": 2,
+      "callers": 1
+    },
+    "memory": {
+      "providers": 2,
+      "callers": 0
+    },
+    "extraction": {
+      "providers": 0,
+      "callers": 0
+    }
+  }
 }

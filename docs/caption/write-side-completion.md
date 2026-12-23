@@ -1,0 +1,43 @@
+# Caption: 写侧完善（v1.7-b）—— 接线闸 → extraction 位 → 内置提取器 → extract:once → 写库前闸门
+
+- Task: 按已批准的设计 `docs/design/07-写侧-目标与资源.md` / `08-写侧-角色与场景.md` / `09-写侧-修复方案.md`（用户批「开工」），
+  把记忆**写侧**从「契约在、provider 0 个、生产调用 0 处」推进到可用：Batch 0 接线闸 → Batch 1 selection/目录 → Batch 2 内置提取器 →
+  Batch 3 `extract:once` → Batch 4 写库前闸门（本仓侧）。
+- Criteria:
+  - C1 **写侧接线闸**：`npm run gate` 的 E 段输出 `extraction: providers=0 callers=0`（Batch 0 时点）并与 `contract/wiring.json` 的
+    `capability` 声明一致；把声明写错（例如声明 providers=1）→ gate 红；`extraction-unwired` todo 在册、`maxTodo=4`。
+  - C2 **selection/catalog 的 extraction 位**：`buildCatalog(REGISTRY).sections.length === 3`（第三段「记忆提取」）；
+    旧 `{compression,memory}` 仍 `valid ok:true`；新 `selection.extraction` 可存/可解析、坏 id → `selection/unknown`；无 provider 时是空态；
+    `plugin/api.mjs` save 落盘带 extraction；设置页渲染第三段（空态文案 + 有 provider 时可选）。
+  - C3 **内置 `user-constraint-extractive`**：`REGISTRY.ids("extraction")` 非空（= `["user-constraint-extractive"]`）；
+    `checkExtractionConformance(provider, sample)` 绿；同输入两次 JSON 相同；产出的 claim support.quote 逐字来自事件。
+  - C4 **`extract:once` 可见结果**：CLI 输出 `{provider, claims, accepted, errors[], elapsedMs}`；改一字引文 → `extract/quote` 行；
+    `--limit 1` 产 3 条 → `extract/limit`；0 条 → `ok:true accepted:0`；**不写 store**；API `action:"extract"` 同结构；设置页显示最近一次。
+  - C5 **写库前闸门（本仓侧）**：`package.json` 有 `exports["./contract"]`；导出 `claimsGate(claims, sample)`（把一批既有 claims 包装成 provider 走
+    `checkExtractionConformance`）；改一字引文 → `ok:false` + `extract/quote`；好 claims → `ok:true`；有 CLI + 测试。
+  - C6 **回归/文档**：`npm test` 全绿、`npm run gate` PASS；`docs/contract.md`、`README.md`、`docs/design/09` 进度表、台账同步；
+    `extraction-unwired` todo 在 Batch 4 后删除、`maxTodo` 4 → 3。
+  - U1（**unverified**，不是 criterion）：longmemory `scripts/archive.mjs` 的在写库前调用 `claimsGate` 的接线 —— 它在另一个仓
+    `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，**不在本 run 的可写面 `<cwd>/**` 内**，只给本仓侧的闸门与文档，接线留给下一步。
+- Gate: `npm test && npm run gate`（另：每批自己的命令见各条；Batch 0 起 `npm run gate` 新增 E 段）
+- Flow: changing code
+- Approved: 「开工」（对 `docs/design/07-09` 的批准）
+
+## Plan
+
+- [x] 1. Batch 0 · 写侧接线闸：`scripts/wiring.mjs` E 段（扫 `extraction` 的 providers / callers）、`contract/wiring.json` 加 `capability` + todo `extraction-unwired` + `maxTodo 3→4`、测试 | gate: `npm run gate` 出现 `extraction: providers=0 callers=0`；改声明为 1 → 红；`npm test` 绿（entry 1）
+- [ ] 2. Batch 1 · extraction 位：`validate/selection/catalog` 支持可选 `selection.extraction`；目录第三段「记忆提取」+ 空态；`plugin/api.mjs` 存/读；`client.js` 第三段 | gate: `sections.length===3`、旧 selection ok、新 selection 可解析、页面空态断言 | deps: 1
+- [ ] 3. Batch 2 · 内置 `user-constraint-extractive` v1（deterministic, usesModel:false）注册进 `BUILTIN.extraction` | gate: `REGISTRY.ids("extraction")` 非空、`checkExtractionConformance` 绿 | deps: 1
+- [ ] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3
+- [ ] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3
+- [ ] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账；删 `extraction-unwired` todo，`maxTodo 4→3` | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5
+
+## Entries
+
+## 1. Batch 0 · 写侧接线闸（gate）
+
+- Saw: `npm run gate` 只有 A–D 段（`scripts/wiring.mjs:112-133`）—— 查可达/脚本存在/todo 棘轮，**看不出** `extraction` 有契约、有单测、但 `BUILTIN` 里 0 个 provider（`algorithms/index.mjs:23-79`）、host 路径 0 个 `select`；起点 `npm test` 144 绿、gate PASS。
+- Decided: 在 `wiring.mjs` 加 **E 段（写侧能力）**：`providers = BUILTIN[kind].length`；`callers = index.js / plugin/** / scripts/** 里含 `select("<kind>"` 或 `register("<kind>"` 的文件数`（`contract/` 的通用解析与 `algorithms/` 的默认选择不算「有人真的用了它」）。`contract/wiring.json` 加 `capability` 声明（compression 2/1 · memory 2/0 · extraction 0/0）、todo `extraction-unwired`、`maxTodo 3→4` 作为新基线；**声明 ≠ 实际 → 红**；`extraction-unwired` 的 todo 与「未接（providers 或 callers 为 0）」不一致 → 红；加 `--wiring <file>` 便于用篡改副本测红。
+- Did: 改 `scripts/wiring.mjs`（imports `PROVIDER_KINDS`/`BUILTIN`；`scanCapability()`；E 段 4 行 item）、`contract/wiring.json`、`test/wiring.test.mjs`（+2 用例：E 段可机读 0/0 且 ok；篡改副本 providers=1 → exit 1）。
+- Evidence: `npm test` → **tests 146 · pass 146 · fail 0**；`npm run gate` → **PASS · todo=4**，E 段：`compression providers=2 callers=1` / `memory providers=2 callers=0` / `extraction providers=0 callers=0` / `extraction-unwired 的 todo 与现状一致` 全绿；篡改声明 → exit 1（新测试断言 `result: FAIL`）。
+- Outcome: done

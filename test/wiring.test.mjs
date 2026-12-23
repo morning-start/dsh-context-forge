@@ -84,3 +84,29 @@ test("CLI --json 输出可机读的四数", () => {
   assert.equal(report.counts.residue, 3);
   assert.equal(typeof report.ratchet.maxUnsettled, "number");
 });
+test("E 段 · 写侧能力：extraction providers/callers 可机读，与 wiring.json 的 capability 声明一致", () => {
+  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "contract/fixtures", "--json"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  const report = JSON.parse(stdout);
+  assert.equal(report.ok, true);
+  const sec = report.sections.find((s) => s.title.startsWith("E."));
+  assert.ok(sec, "E 段在");
+  const ext = sec.items.find((i) => i.name.includes("写侧能力 extraction"));
+  assert.ok(ext, "extraction 的能力行在");
+  assert.match(ext.name, /providers=0 · callers=0/);
+  assert.equal(ext.ok, true);
+  assert.ok(sec.items.some((i) => i.name.includes("extraction-unwired") && i.ok));
+});
+
+test("E 段 · 把 capability 声明写错（谎称 providers=1）→ gate 红（exit 1）", () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, "contract", "wiring.json"), "utf8"));
+  cfg.capability.extraction.providers = 1;
+  const tmp = path.join(tempRoot().dir, "wiring-bad.json");
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+  const res = runGate(["--root", "contract/fixtures", "--wiring", tmp]);
+  assert.equal(res.code, 1, res.stdout);
+  assert.match(res.stdout, /result: FAIL/);
+  assert.match(res.stdout, /写侧能力 extraction/);
+});
