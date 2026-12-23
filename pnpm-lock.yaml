@@ -8,8 +8,8 @@ importers:
 
   .:
     dependencies:
-      '@morning-start/dsh-context-forge-core':
+      '@morning-start/dsh-context-forge-sdk':
         specifier: workspace:*
-        version: link:packages/core
+        version: link:packages/sdk
 
-  packages/core: {}
+  packages/sdk: {}

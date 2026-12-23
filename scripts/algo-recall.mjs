@@ -11,8 +11,8 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { recall, name as ALGO_NAME, version as ALGO_VERSION } from "@morning-start/dsh-context-forge-core/algorithms/memory-lexical.mjs";
-import { validateRecall } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
+import { recall, name as ALGO_NAME, version as ALGO_VERSION } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-lexical.mjs";
+import { validateRecall } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { claimsFromStore } from "./claims-from-store.mjs";
 
 /**

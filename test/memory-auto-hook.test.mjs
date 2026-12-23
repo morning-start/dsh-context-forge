@@ -13,9 +13,9 @@ import {
 } from "../plugin/memory-auto.mjs";
 import { writeClaimsToStore, resolveMemoryStore, memoryStoreRoot } from "../plugin/memory-store.mjs";
 import { readLastExtraction } from "../plugin/extract-once.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-core/index.mjs";
-import { createRegistry } from "@morning-start/dsh-context-forge-core/contract/registry.mjs";
-import { DEFAULT_MEMORY_POLICY } from "@morning-start/dsh-context-forge-core/contract/memory-auto.mjs";
+import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
+import { DEFAULT_MEMORY_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/memory-auto.mjs";
 
 const SID = "session-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const EP = "ep-aaaaaaaa";

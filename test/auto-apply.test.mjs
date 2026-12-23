@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { renderDigestText, renderDigestMessage, digestHash, hasDigestMessage, DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-core/contract/digest-message.mjs";
-import { selectReplaceRange, middleTokens, digestBudgetTokens, netSaving, applyReplacement, isToolMessage, messageText, isUserTurnStart } from "@morning-start/dsh-context-forge-core/contract/auto-range.mjs";
+import { renderDigestText, renderDigestMessage, digestHash, hasDigestMessage, DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
+import { selectReplaceRange, middleTokens, digestBudgetTokens, netSaving, applyReplacement, isToolMessage, messageText, isUserTurnStart } from "@morning-start/dsh-context-forge-sdk/contract/auto-range.mjs";
 import { initialState, autoStatePath as statePath, autoStateDir, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, pruneAutoStates } from "../plugin/auto-state.mjs";
 
 const digest = {

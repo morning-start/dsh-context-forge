@@ -25,9 +25,9 @@ import { randomUUID } from "node:crypto";
 import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 import { memoryStoreRoot } from "./memory-store.mjs";
 import { readClaimsFromStore } from "./claim-store.mjs";
-import { workspaceScopeKey } from "@morning-start/dsh-context-forge-core/contract/scope.mjs";
-import { validateRecall } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
-import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-core/contract/digest-message.mjs";
+import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
+import { validateRecall } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
+import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 import { readSelection } from "./auto-hook.mjs";
 
 /** 召回策略默认：开；每次预算 300 tokens / 5 条；每会话同一 claim 只注入一次。 */

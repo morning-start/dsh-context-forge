@@ -4,12 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { validateGraph } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
-import { danglingStats, classifyDangling } from "@morning-start/dsh-context-forge-core/contract/classify.mjs";
+import { validateGraph } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
+import { danglingStats, classifyDangling } from "@morning-start/dsh-context-forge-sdk/contract/classify.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
-const fx = path.join(root, "packages", "core", "contract", "fixtures");
+const fx = path.join(root, "packages", "sdk", "contract", "fixtures");
 
 /** @returns {any} */
 function readJson(...parts) {

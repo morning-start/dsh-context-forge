@@ -5,10 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DIGEST_SOURCE_KIND, LEGACY_DIGEST_SOURCE_KINDS, isDigestMessage, hasDigestMessage, renderDigestMessage } from "@morning-start/dsh-context-forge-core/contract/digest-message.mjs";
+import { DIGEST_SOURCE_KIND, LEGACY_DIGEST_SOURCE_KINDS, isDigestMessage, hasDigestMessage, renderDigestMessage } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 import { API_PATH } from "../plugin/route.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-core/index.mjs";
-import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-core/contract/auto.mjs";
+import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
 import { handleApi, selectionPath, readSavedSelection } from "../plugin/api.mjs";
 import { readAutoPolicy, readSelection } from "../plugin/auto-hook.mjs";
 import { readMemoryPolicy, loadMemoryAutoState, saveMemoryAutoState, memoryAutoStatePath } from "../plugin/memory-auto.mjs";
@@ -28,7 +28,7 @@ test("rename：包名 / 行 id / API 路径 / schema $id 都是新名 dsh-contex
   const patch = read("cordis.patch.yml");
   assert.match(patch, /^\s*- id: dsh-context-forge\s*$/m);
   assert.match(patch, /^\s*name: '@morning-start\/dsh-context-forge'\s*$/m);
-  assert.ok(JSON.parse(read("packages", "core", "contract", "schema.json")).$id.endsWith("/dsh-context-forge/contract/schema.json"));
+  assert.ok(JSON.parse(read("packages", "sdk", "contract", "schema.json")).$id.endsWith("/dsh-context-forge/contract/schema.json"));
   const client = read("client.js");
   assert.ok(client.includes('id: "@morning-start/dsh-context-forge"'));
   assert.ok(client.includes('const API = "/context-forge/api";'));

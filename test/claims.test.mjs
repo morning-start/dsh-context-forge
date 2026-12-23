@@ -6,11 +6,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { checkClaims } from "@morning-start/dsh-context-forge-core/contract/claims.mjs";
+import { checkClaims } from "@morning-start/dsh-context-forge-sdk/contract/claims.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const graphRoot = path.join(repoRoot, "packages", "core", "contract", "fixtures");
+const graphRoot = path.join(repoRoot, "packages", "sdk", "contract", "fixtures");
 const claimsDir = path.join(graphRoot, "claims");
 
 /** @param {string} name */

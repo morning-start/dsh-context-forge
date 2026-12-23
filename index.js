@@ -11,12 +11,14 @@
  * v1.9（设计 12，自包含）：写库改成 plugin/claim-store.mjs（与 longmemory 同格式，不再依赖 dsh-gokifu-longmemory 包）；
  *   「记忆算法 · 读取（召回）」接入 `agent/pre-step`：用选中的 memory 算法召回 claims，作为一条带出处的 user 消息
  *   追加进 decision.messages（plugin/recall-inject.mjs；每会话按 claim 去重、预算/条数上限、按 scope 可见性）。
+ * v1.9.3（SDK）：契约 + 内置算法合成 `@morning-start/dsh-context-forge-sdk`；本插件 `ctx.provide("contextForge", service)`
+ *   把注册表暴露给第三方算法插件（SDK 的 defineAlgorithmPlugin 会调用它注册；同一 registry → 设置页/自动编排都生效）。
  * 任何监听器/工具注册失败都不影响插件加载与会话（只跳过那一项）。
  */
 import os from "node:os";
 import path from "node:path";
 
-import { REGISTRY } from "@morning-start/dsh-context-forge-core/index.mjs";
+import { REGISTRY, createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
@@ -34,6 +36,7 @@ export function apply(ctx) {
 
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
   const recallInjector = createRecallInjector({ home, registry: REGISTRY });
+  const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
   const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid) });
 
@@ -57,6 +60,13 @@ export function apply(ctx) {
       }
       if (typeof ctx?.tools?.register === "function") {
         try { ctx.tools.register(memoryAuto.tool); } catch { /* 工具面失败只跳过工具 */ }
+      }
+      // 第三方算法插件的接入面（SDK：defineAlgorithmPlugin → contextForge.register）
+      if (typeof ctx.provide === "function") {
+        try {
+          const off = ctx.provide(CONTEXT_FORGE_SERVICE, providerService);
+          if (typeof off === "function") offs.push(off);
+        } catch { /* 服务提供失败只影响第三方注册面，不影响内置编排 */ }
       }
     } catch {
       /* 绝不因挂载失败让插件加载失败 */

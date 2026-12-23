@@ -9,17 +9,19 @@
 
 ## 项目结构（pnpm workspace）
 
-本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个共享核心子包**放在 `packages/core`（内含两层：`contract/` 契约 + `algorithms/` 内置算法）。
+本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
 
 ```
 dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.2（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ plugin/                              DSH 适配层（api / auto-hook / memory-auto / recall-inject / claim-store …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* …）
-├─ test/                                node:test 用例（201 条）
-├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-core/contract/index.mjs（longmemory 兼容）
+├─ test/                                node:test 用例（206 条）
+├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
-│  └─ core/                             @morning-start/dsh-context-forge-core 0.1.0（唯一子包，零第三方依赖、不 import DSH）
-│     ├─ index.mjs                      入口：重导出 ./algorithms/index.mjs
+│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.1.0（唯一子包，零第三方依赖、不 import DSH）
+│     ├─ index.mjs                      入口：重导出 contract/index + algorithms/index + service + authoring
+│     ├─ service.mjs                    宿主服务形状 / createProviderService / CONTEXT_FORGE_SERVICE（"contextForge"）
+│     ├─ authoring.mjs                  第三方接入：defineAlgorithmPlugin(...) → { name, apply }
 │     ├─ contract/                      契约层（零跨层依赖，只 import node: 或本目录 ./…）
 │     │   ├─ names.mjs / validate.mjs / scope.mjs / conformance.mjs / provider.mjs / registry.mjs …
 │     │   ├─ closed-set.json / schema.json / wiring.json
@@ -28,19 +30,43 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.2�
 └─ docs/                                设计（design/）与台账（caption/）
 ```
 
-依赖方向：根主包 → `@morning-start/dsh-context-forge-core`；包内 `algorithms → contract`；`contract` 谁都不依赖。
-一个子包就够：外面要的只是「契约 + 现成内置实现 + 注册表」，拆成 `-contract` / `-core` 两个包只多出发布顺序与版本联动成本、没有真实消费者在只用 contract。
-边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：contract 只 import node:/./…，algorithms 只 import ../contract/ 或 node:，根不 import 旧包名）；
+依赖方向：根主包 → `@morning-start/dsh-context-forge-sdk`；包内 `algorithms → contract`；`contract` 谁都不依赖。
+SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」；边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：contract 只 import node:/./…，algorithms 只 import ../contract/ 或 node:）。
 以后真有只依赖契约的第三方，再把 `contract/` 原样拆出去（exports 已按 `./contract/*` / `./algorithms/*` 分开）。
 
-`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → core 0.1.0）。
-**发布顺序：先 `packages/core`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，201 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
+**发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
+常用：`pnpm install`、`pnpm test`（根，206 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+
+## SDK：第三方算法插件快速接入
+
+`@morning-start/dsh-context-forge-sdk` 是第三方算法插件的唯一依赖。宿主 `@morning-start/dsh-context-forge` 在 apply 里用 `ctx.provide("contextForge", createProviderService({ registry }))` 暴露注册面；第三方把已有算法按契约包一层、用 `defineAlgorithmPlugin` 导出成普通 DSH 插件即可：
+
+```js
+// 第三方插件 index.mjs —— 只依赖 SDK
+import { defineAlgorithmPlugin } from "@morning-start/dsh-context-forge-sdk";
+
+const compressor = { id: "acme-summarize", version: 1, title: "ACM 摘要压缩", deterministic: false, usesModel: true, run: async (input) => ({ /* 返回 contract 的 digest */ }) };
+const recaller  = { id: "acme-recall", version: 1, title: "ACM 召回", deterministic: true, usesModel: false, run: ({ claims, query, scopeKey, budgetTokens, limit, now }) => ({ /* 合法 Recall */ }) };
+
+export const { name, apply } = defineAlgorithmPlugin({
+  name: "acme-context-algos",                       // 第三方插件自己的 DSH 插件名
+  compression: [compressor],
+  memory: [recaller],
+  // extraction: [ … ] 也可以
+});
+```
+
+- `defineAlgorithmPlugin` 在创建期就把每个 def 过 `defineCompressionAlgorithm` / `defineMemoryAlgorithm` / `defineExtractionAlgorithm`（不合格立刻 `provider/invalid`）。
+- `apply(ctx)`：有 `contextForge` 服务 → `service.register(kind, def)` 进宿主的**同一个 registry**；还没出现 → `ctx.inject(["contextForge"], cb)` 等宿主后加载。没装宿主则静默返回（第三方自己的独立功能不受影响）。
+- 注册成功后：设置页「压缩算法 / 记忆算法 / 记忆提取」目录自动多出你的条目、可被选中；选中后自动压缩（`agent/pre-step`）、自动召回（`agent/pre-step`）、自动提取（`agent/turn-stopping`）与写库，全部沿用同一套契约/一致性闸门/编排，无需改宿主代码。
+- 卸载/热重载：`ctx.effect` 清理里逐个 `handle.unregister()`（注册表恢复）；注册撞已有 id → `provider/duplicate` 并回滚本插件已注册的条目。
+- 只要契约校验/一致性（不接入编排）：直接子路径 `…-sdk/contract/validate.mjs`、`…-sdk/contract/conformance.mjs` 等（零依赖）；内置实现可作参考：`…-sdk/algorithms/…`。
 
 ## 常用命令
 
 ```bash
-npm test        # 201 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入
+npm test        # 206 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -56,7 +82,7 @@ npm run contract                            # 契约目录：版本、形状、�
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.8（含 v1.7-b） | 14 形状 / 12 枚举 / **75 码**；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `packages/core/contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`packages/core/contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write` |
+| ① 完成契约 | ✅ v1.8（含 v1.7-b） | 14 形状 / 12 枚举 / **75 码**；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `packages/sdk/contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`packages/sdk/contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write` |
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）/ LCR·RPR（记忆读取）/ UCE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（v1.8：FFE + LCR + UCE） |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory, extraction?}, reg)`；验收用 `conformance.mjs` |
 
@@ -70,12 +96,12 @@ Host 半边（`index.js`）注册 `POST /context-forge/api`，Client 半边（`c
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/context-forge.json`（`{version:1, selection:{compression, memory, extraction?}}`；旧名 `compress-memory-container.json` 一次性兼容读，保存后迁移并删旧文件）；「恢复默认」删掉它。
   `GET state` / `save` / `reset` / `extract` 全走同一个 POST 接口（只收 POST + application/json）。
-- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/context-forge/auto/<sid>.json`。纯函数在 `packages/core/contract/digest-message.mjs`、`packages/core/contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘；**v1.6 增量**：头部之后的 digest 当已折叠边界保护（每段只摘一次），digest 带 `covers`（头里也写 `covers="8-29"`，落进 `source.covers`）：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
+- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/context-forge/auto/<sid>.json`。纯函数在 `packages/sdk/contract/digest-message.mjs`、`packages/sdk/contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘；**v1.6 增量**：头部之后的 digest 当已折叠边界保护（每段只摘一次），digest 带 `covers`（头里也写 `covers="8-29"`，落进 `source.covers`）：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
-- **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `packages/core/contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
+- **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `packages/sdk/contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
 - **真实 desktop profile（2026-12-23，v1.9.1 / `@morning-start/dsh-context-forge@0.1.2`，DSH 0.3.0-rc.4）**：从 npm registry 装进 desktop profile（`application:"applied"`；备份 `~/.dsh/backups/ab-smoke-20261223-205040/`）；设置页真实 GUI 校验（3 个子块、radio 选中正确、无状态行、无 `[data-forge-last]` 等元素）；`memoryAuto.afterTurns` 默认 10 → 真实会话第 10 轮触发自动提取，0.1.1（内置 claim store）后 `written:1`：`~/.dsh/memory-context/claims/x-cb895b2b97aef070.json`（rule，`提交前必须跑测试。`，episode `ep-fc5d77df` seq 9，scope `w:e:/Workplace/extension/dsh/dsh-compress-memory-container`）；随后**新会话**问「提交前必须做什么？请只回答一句话。」→ `recall-last.json` `ok:true, algorithm:"lexical-claim-recall", hits:1, claimIds:["x-cb895b2b97aef070"], tokensEstimate:14, budgetTokens:300`；新会话 `user/message` 事件（seq 10）是 `source:{kind:"dsh-context-forge", form:"recall"}` 的召回消息，模型答「提交前必须运行测试。」详见 `docs/caption/self-contained-recall.md`。
-- **尚未验证 / 已知边界**：本机 desktop profile 的 `autoPolicy` 被设成 `enabled:false`（保险阀：压缩仍交给已装的 `dsh-gokifu-compact@1.21.1`，避免两个 `agent/pre-step` 同时 replace 的未测共存）⇒ **两个自动压缩同时开 / 连续多轮自动压缩 未实测**；`afterSteps` / `afterCompressions` 的真实触发、`agent/disposed`、`memory_extract_now` 工具的真机触发未单独验（单测有）；没有记忆管理 UI（列表/删除/阈值控件），`memoryAuto` / `recall` 策略目前改 `~/.dsh/context-forge.json`。`npm test` 201 条、`npm run gate` PASS。
+- **尚未验证 / 已知边界**：本机 desktop profile 的 `autoPolicy` 被设成 `enabled:false`（保险阀：压缩仍交给已装的 `dsh-gokifu-compact@1.21.1`，避免两个 `agent/pre-step` 同时 replace 的未测共存）⇒ **两个自动压缩同时开 / 连续多轮自动压缩 未实测**；`afterSteps` / `afterCompressions` 的真实触发、`agent/disposed`、`memory_extract_now` 工具的真机触发未单独验（单测有）；没有记忆管理 UI（列表/删除/阈值控件），`memoryAuto` / `recall` 策略目前改 `~/.dsh/context-forge.json`。`npm test` 206 条、`npm run gate` PASS。
 
 从 npm 安装（已发布 `0.1.2`，`latest`；`plugin_manager install_bundle` 可热应用，升级需先 `remove_bundle` 再装）：
 
@@ -96,7 +122,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 
 ## 内置算法（v1.6 起按端口定义并注册；v1.7-b 加写侧）
 
-本仓自带五个可用的算法实现（`packages/core/algorithms/`，零依赖、确定性、不调模型；压缩 2 · 记忆 2 · 写侧提取 1），注册表唯一一份在 `packages/core/algorithms/index.mjs`：
+本仓自带五个可用的算法实现（`packages/sdk/algorithms/`，零依赖、确定性、不调模型；压缩 2 · 记忆 2 · 写侧提取 1），注册表唯一一份在 `packages/sdk/algorithms/index.mjs`：
 
 | 端口 | 内置实现 | 选什么 / 怎么排 | 不变量（可被退出码证明） |
 |---|---|---|---|
@@ -128,13 +154,13 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **写库自包含**：新增 `plugin/claim-store.mjs`（`createClaimStore` / `readClaimsFromStore`）。`claims/<id>.json`（深排序 + 2 空格 + 结尾换行、`_store.createdAt/updatedAt`）+ `journal/archive.jsonl` + `manifest.json`（version/schemaVersion/schema/user/pathPolicy/counts/files/bytes/checksums）与 longmemory `src/rooms/persist.mjs` 同格式同字节：同内容重放 = `unchanged`（不写盘、时钟不漂、manifest 不重写）、原子写、旧文件坏 JSON 拒绝覆盖；`verify()` 能红（篡改 checksum / 缺 manifest / 坏 claim）。`plugin/memory-store.mjs` 默认用内置 store，不再 `import` longmemory 包；`LONGMEMORY_STORE_MODULE` 仍可显式覆盖。longmemory 装回来时它的 `verify/list` 能直接读同一个库（测试里交叉验证）。范围：不做 longmemory 的双时态失效 / 派生索引 / trials / bundle。
 - **读侧召回注入**：新增 `plugin/recall-inject.mjs`；`index.js` 在 `agent/pre-step` 挂第三个监听。`next()` 得 `kind:"enter"` 后取本步最后一条真人 user 消息为 query → `registry.select("memory", selection.memory)`（LCR / RPR 随你选）→ 读 `<home>/memory-context` 的 claims → 命中按 `isScopeVisible` + 预算（默认 300 tokens / 5 条）装盘 → 追加一条 `role:"user"` 消息（`source:{kind:"dsh-context-forge", form:"recall", …}`，与 digest 同构；UCE 只认真人消息，不会把召回消息再提取一遍）→ 返回带 messages 的 decision。每会话同一 claim 只注入一次（状态 `<home>/context-forge/recall/<sid>.json`）；`context-forge.json` 的 `recall` 默认 `{enabled:true, budgetTokens:300, limit:5, perClaimOnce:true}`；没 cwd / 没库 / 没命中 / 出异常 → 原样返回 decision。最近一次召回写 `<home>/context-forge/recall-last.json`（**全局最后一条，谁最后跑谁覆盖**）；`state` API 增 `recall` / `lastRecall` 供诊断，**设置页不展示状态行**（顶部状态区整块移除：设置页只放设置）。
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
-- 契约版本仍 1.8（没有改形状/枚举/错误码）；`packages/core/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
+- 契约版本仍 1.8（没有改形状/枚举/错误码）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
 
 ### v1.8 · 记忆自动写入与作用域（设计 10）
 
 - **自动触发**：`index.js` 把 `plugin/memory-auto.mjs` 挂到 `agent/turn-stopping`（轮次收尾执行）/ `agent/pre-step`（只给步数 +1）/ `agent/disposed`（`onSessionEnd` 兜底）；自动压缩成功时压缩计数 +1（`auto-hook.mjs` 的 `onCompressed`）；host 工具 `memory_extract_now`（agent 主动调用）。策略在 `context-forge.json` 的 `memoryAuto`：默认 `{enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；**按「距上次成功记忆写入」的累计量 OR 触发**，只处理 `seq > lastSeq` 的新事件（游标状态 `<home>/context-forge/memory-auto/<sid>.json`）；成功（含 0 条）清零计数并前移游标，失败不清零/不前移；任何异常吞掉，不弄坏会话。
-- **作用域（v1.8 契约）**：`packages/core/contract/scope.mjs` 是唯一实现 —— `w:<规范化 cwd>`（工作区，默认写层）与 `u:<user>`（用户/全局，默认 `u:owner`）；**同一份 claim store**（`<DSH_HOME>/memory-context`，不在工作区建 `.memory/` 文件夹，scope 是 `claim.scopeKey` 字段）；`s:` 会话层不落长期库。可见性：同 scope / `u:` 对任何 `w:` / `w:` 祖先对子路径；反向、跨域、未知哨兵不可见。`checkMemoryConformance` 与 LCR/RPR 按可见性；`checkExtractionConformance` 支持 `allowedScopes`（`w:` + longmemory 跨工作区晋升的 `u:`）。`SCOPE_KINDS` 进闭集（12 组枚举）、`scope/format` 码（75）；longmemory 的 `extraction-gate` 传 `allowedScopes:[u:<user>]`；`walk.isScopeVisible` 与 `inject-gate` 统一到同一条规则。
+- **作用域（v1.8 契约）**：`packages/sdk/contract/scope.mjs` 是唯一实现 —— `w:<规范化 cwd>`（工作区，默认写层）与 `u:<user>`（用户/全局，默认 `u:owner`）；**同一份 claim store**（`<DSH_HOME>/memory-context`，不在工作区建 `.memory/` 文件夹，scope 是 `claim.scopeKey` 字段）；`s:` 会话层不落长期库。可见性：同 scope / `u:` 对任何 `w:` / `w:` 祖先对子路径；反向、跨域、未知哨兵不可见。`checkMemoryConformance` 与 LCR/RPR 按可见性；`checkExtractionConformance` 支持 `allowedScopes`（`w:` + longmemory 跨工作区晋升的 `u:`）。`SCOPE_KINDS` 进闭集（12 组枚举）、`scope/format` 码（75）；longmemory 的 `extraction-gate` 传 `allowedScopes:[u:<user>]`；`walk.isScopeVisible` 与 `inject-gate` 统一到同一条规则。
 - **一个写路径**：提取 → `checkExtractionConformance` → `plugin/memory-store.mjs` 的 `writeClaimsToStore`：v1.8 经 longmemory `"./store"` 导出（`dsh-gokifu-longmemory/store` → `src/rooms/persist.mjs`）；**v1.9 起默认改用内置 store（见上）**，`LONGMEMORY_STORE_MODULE` 可显式覆盖。都是 `ensureDirs() → putMany("claims") → writeManifest() → verify()`；UCE 的 id 是内容 hash（`x-…`）→ 重跑 `unchanged`、不重复写；覆盖解析不到 → 显式 skipped（`available:false`）。
 - **手动命令**：`npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write]`；默认预览不写库，`--write` 与自动同一条写库路径。
 - **沙盒实机 v1.8（2026-12-23，`verify` 沙盒 · port 3100）**：把沙盒 `memoryAuto.afterTurns` 设 1（沙盒配置，测试用）→ 发一句带约束的消息「提交前必须跑测试。请只回复两个字：收到」→ `agent/turn-stopping` 自动提取 → `<sandbox home>/memory-context/claims/x-a6e33e392a104b34.json`（rule，"提交前必须跑测试。"，support episode `ep-7fcf4078` seq 9，scope `w:c:/.../verify/workspace`）；再发一句无约束消息 → 不新增（claims 仍 1 个、`extract-last` claims 0 written 0、lastSeq 20→28、sinceLast 全 0）；`extract:once --write`（真实 02cd0466 日志、不传 `--scope`）→ claims 4 accepted 4 written 4，store `verify ok`（5 files / 5 claims）；设置页显示两组 +「自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩」+「上次提取：… · accepted 4/4 · 64ms」、契约 v1.8。**产品默认仍是 10 轮 / 100 步 / 5 次压缩**，沙盒只是调小来验触发。
@@ -164,7 +190,7 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 | 出处坐标 | `support.edgeId` 必须在该局棋谱的边里；`support.nodeId` 必须在节点里（claim ↔ 图 交叉核对） |
 | 重复 | 同一 `(episode, seq, quote)` 出现两次 = 同一事实重复入馆 |
 
-样本：`packages/core/contract/fixtures/claims/valid.jsonl`（2 条，带完整可选字段）与 `bad.jsonl`（1 条合法 + 11 条缺陷，覆盖 10 个错误码）。
+样本：`packages/sdk/contract/fixtures/claims/valid.jsonl`（2 条，带完整可选字段）与 `bad.jsonl`（1 条合法 + 11 条缺陷，覆盖 10 个错误码）。
 
 **生产者**：`claims:from-store` 直接读长记忆仓建出的 `<store>/claims/*.json`，导出信封 v1.1：
 必填 `id/kind/scopeKey/support[{episode,seq,quote}]`，另带真实记录里有的 `text/state/preconditions/validity` 与
@@ -178,8 +204,8 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 
 - 只读：`gate` / `reconcile` / `reconcile:claims` 不写棋谱、不建记忆库、不动配置。
 - 写侧 v1.8：`extract:once` 默认只读预览、不写库；`--write` 与自动触发都经 longmemory 的 `store.putMany` 写 claim store（一个写路径）；`claims:gate` 只读两个 JSON、不写任何文件；`extract-last.json` 只是最近一次结果的展示副本。
-- 不依赖另一个仓：`packages/core/contract/classify.mjs` 是从 compact **移植**的判据，不是 import。
-- 契约的枚举只有一个来源：`packages/core/contract/names.mjs`；`schema.json` 用 `$ref` 引用，不复制。
+- 不依赖另一个仓：`packages/sdk/contract/classify.mjs` 是从 compact **移植**的判据，不是 import。
+- 契约的枚举只有一个来源：`packages/sdk/contract/names.mjs`；`schema.json` 用 `$ref` 引用，不复制。
 
 ## 跨仓修复（2026-12-22）
 

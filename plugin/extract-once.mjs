@@ -15,10 +15,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { readSessionLog } from "@morning-start/dsh-context-forge-core/contract/session-log.mjs";
+import { readSessionLog } from "@morning-start/dsh-context-forge-sdk/contract/session-log.mjs";
 import { readSelection } from "./auto-hook.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
-import { workspaceScopeKey } from "@morning-start/dsh-context-forge-core/contract/scope.mjs";
+import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
 import { readStateText, statePath } from "./paths.mjs";
 

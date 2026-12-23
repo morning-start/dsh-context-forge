@@ -40,7 +40,7 @@
   "license": "MIT",
   "main": "index.js",
   "dependencies": {
-    "@morning-start/dsh-context-forge-core": "workspace:*"
+    "@morning-start/dsh-context-forge-sdk": "workspace:*"
   },
   "exports": {
     ".": "./index.js",

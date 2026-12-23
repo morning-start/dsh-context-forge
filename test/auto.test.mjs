@@ -10,7 +10,7 @@ import {
   recordAutoRun,
   effectivePressureThreshold,
   effectiveGrowthFloor,
-} from "@morning-start/dsh-context-forge-core/contract/auto.mjs";
+} from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
 
 const std = { ...DEFAULT_AUTO_POLICY, enabled: true };
 

@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { scanGraphRoot } from "@morning-start/dsh-context-forge-core/contract/scan-graphs.mjs";
+import { scanGraphRoot } from "@morning-start/dsh-context-forge-sdk/contract/scan-graphs.mjs";
 
 /**
  * @param {{dshHome?: string, now?: number}} [opts]
