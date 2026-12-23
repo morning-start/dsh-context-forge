@@ -269,3 +269,27 @@ test("memory-store：writeClaimsToStore 经注入 createStore 走 ensureDirs→p
   const badResolve = await resolveMemoryStore({ env: { LONGMEMORY_STORE_MODULE: "definitely-not-a-module-xyz" } });
   assert.equal(badResolve.ok, false);
 });
+
+test("memory-store 真库：经 dsh-gokifu-longmemory/store 写 UCE claims 到临时 store → verify ok；重写幂等（unchanged）", async (t) => {
+  const resolved = await resolveMemoryStore({ env: {} });
+  if (!resolved.ok) return t.skip(`longmemory store 模块不可解析（需要 node_modules 连接）：${resolved.error}`);
+  const home = tmpHome();
+  const storeRoot = memoryStoreRoot(home);
+  const { runExtractionCore } = await import("../plugin/extract-core.mjs");
+  const events = [userEv(1, "必须跑测试"), userEv(2, "记得备份")];
+  const core = await runExtractionCore({ events, episode: EP, scopeKey: "w:d:/work/demo", limit: 12, providerId: "user-constraint-extractive", registry: REGISTRY, now: 1 });
+  assert.equal(core.ok, true, JSON.stringify(core.errors));
+  assert.ok(core.claims.length >= 2);
+  const first = await writeClaimsToStore({ storeRoot, claims: core.claims, at: 111, createStore: resolved.createStore });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.written, core.claims.length);
+  assert.equal(first.verifyOk, true);
+  const store = resolved.createStore({ root: storeRoot, user: "owner" });
+  const list = store.list("claims").map((x) => x.record).filter(Boolean);
+  assert.equal(list.length, core.claims.length);
+  assert.ok(list.every((c) => String(c.id).startsWith("x-")), "UCE claim id x-… 进库");
+  const again = await writeClaimsToStore({ storeRoot, claims: core.claims, at: 222, createStore: resolved.createStore });
+  assert.equal(again.ok, true);
+  assert.equal(again.written, 0, "同内容重写 unchanged");
+  assert.equal(again.unchanged, core.claims.length);
+});
