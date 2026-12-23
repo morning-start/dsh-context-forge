@@ -11,13 +11,14 @@
  * 今天内置四个：压缩 = failure-first-extractive（FFE，与 LCR 成套）+ user-constraint-first（UCF，独立）；
  *              记忆 = lexical-claim-recall（LCR，与 FFE 成套）+ rule-recency-recall（RPR，独立）。
  */
-import { defineCompressionAlgorithm, defineMemoryAlgorithm } from "../contract/provider.mjs";
+import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "../contract/provider.mjs";
 import { createRegistry } from "../contract/registry.mjs";
 import { defaultSelection } from "../contract/selection.mjs";
 import * as compressionFailureFirst from "./compression-failure-first.mjs";
 import * as compressionUserFirst from "./compression-user-constraint-first.mjs";
 import * as memoryLexical from "./memory-lexical.mjs";
 import * as memoryRuleRecency from "./memory-rule-recency.mjs";
+import * as extractionConstraint from "./extraction-constraint.mjs";
 
 /** @type {readonly any[]} */
 export const BUILTIN = Object.freeze({
@@ -73,6 +74,20 @@ export const BUILTIN = Object.freeze({
       deterministic: true,
       usesModel: false,
       run: memoryRuleRecency.recallRuleRecency,
+    }),
+  ]),
+  // v1.7-b：第三类 kind —— 记忆写侧（会话事件 → claims[]）。
+  extraction: Object.freeze([
+    defineExtractionAlgorithm({
+      id: "user-constraint-extractive",
+      version: extractionConstraint.version,
+      title: "用户约束抽取（UCE）",
+      summary: "从真人 user 消息里挑出带约束词的句子（必须/不要/禁止/永远…），逐字变成待写入的 claim；不调模型、不依赖棋谱。",
+      description: "写侧（提取）算法的第一个内置实现：只认 source.kind==='user' 的 user/message，按句切分、硬约束→rule、软约束→preference，quote 是原文逐字；没有约束词就不产 claim（不凑数）。",
+      bestFor: ["把用户说过的约束变成记忆", "没有棋谱也能用", "写入前要逐字出处"],
+      deterministic: true,
+      usesModel: false,
+      run: extractionConstraint.extractUserConstraints,
     }),
   ]),
 });

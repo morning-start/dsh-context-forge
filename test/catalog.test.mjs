@@ -132,5 +132,5 @@ test("目录 v1.7-b：第三段「记忆提取」；无 provider 时 algorithms=
   const cat = buildCatalog(REGISTRY);
   assert.equal(cat.sections[2].kind, "extraction");
   assert.equal(cat.sections[2].title, "记忆提取");
-  assert.deepEqual(cat.sections[2].algorithms, [], "Batch 1 时点：0 个内置提取器");
+  assert.deepEqual(cat.sections[2].algorithms.map((a) => a.id), ["user-constraint-extractive"], "Batch 2 后：1 个内置提取器");
 });

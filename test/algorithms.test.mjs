@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { compressSession, pickQuoteLine, name as COMP_NAME } from "../algorithms/compression-failure-first.mjs";
 import { recall, tokenize, name as MEM_NAME } from "../algorithms/memory-lexical.mjs";
 import { validateDigest, validateRecall, verifyDigest, validate } from "../contract/validate.mjs";
-import { BUILTIN, DEFAULT_COMPRESSION, DEFAULT_MEMORY } from "../algorithms/index.mjs";
+import { BUILTIN, DEFAULT_COMPRESSION, DEFAULT_MEMORY, REGISTRY } from "../algorithms/index.mjs";
+import { checkExtractionConformance } from "../contract/conformance.mjs";
 
 const ev = (seq, type, text, extra = {}) => ({ type, seq, time: seq, data: extra.data ?? (type === "user/message" ? { content: [{ type: "text", text }], ...(extra.kind ? { source: { kind: extra.kind } } : {}) } : { message: { content: [{ type: "text", text }] } }) });
 
@@ -209,4 +210,35 @@ test("validateDigest v1.6-c：digest.mode 枚举；extractive 禁 quoted:false�
   assert.ok(verifyDigest({ ...gen, items: [{ ...gen.items[0], quoted: true }] }, { events }).errors.some((e) => e.code === "digest/quote"), "标了 quoted:true 就必须逐字");
   assert.ok(verifyDigest({ ...gen, items: [{ ...gen.items[0], seq: 999 }] }, { events }).errors.some((e) => e.code === "digest/source"), "seq 必须存在");
   assert.ok(verifyDigest({ ...base, items: [{ ...base.items[0], quoted: true }] }, { events }).ok, "extractive 的引文照旧逐字通过");
+});
+
+test("写侧内置 v1.7-b：user-constraint-extractive —— 只从真人 user 抽约束句；硬→rule / 软→preference；注入不算；逐字", async () => {
+  const events = [
+    ev(1, "user/message", "提交前必须跑测试，真实用户目标：不要动 app/"),
+    ev(2, "user/message", "REFRESH", { kind: "chess-context" }),
+    ev(3, "user/message", "今天聊点别的"),
+    ev(4, "user/message", "记得先备份再改配置"),
+  ];
+  const sample = { events, episode: "ep-abcdefgh", scopeKey: "w:e:/a", limit: 10 };
+  const provider = REGISTRY.select("extraction", "user-constraint-extractive");
+  const claims = provider.run(sample);
+  assert.ok(claims.length >= 2);
+  assert.equal(claims.every((c) => c.scopeKey === "w:e:/a" && c.support[0].episode === "ep-abcdefgh"), true);
+  assert.equal(claims.some((c) => c.support[0].seq === 2), false, "注入（source.kind != user）不算");
+  assert.equal(claims.some((c) => c.support[0].seq === 3), false, "没约束词的句子不产 claim");
+  const rule = claims.find((c) => c.support[0].seq === 1);
+  assert.equal(rule.kind, "rule");
+  assert.ok(rule.support[0].quote.includes("必须跑测试"));
+  const pref = claims.find((c) => c.support[0].seq === 4);
+  assert.equal(pref.kind, "preference");
+  for (const c of claims) {
+    const src = events.find((e) => e.seq === c.support[0].seq).data.content[0].text;
+    assert.ok(src.includes(c.support[0].quote), "quote 是原文子串");
+  }
+  const r = await checkExtractionConformance(provider, sample);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(provider.run({ ...sample, limit: 1 }).length, 1, "limit 生效");
+  assert.equal(new Set(claims.map((c) => c.id)).size, claims.length, "同批 id 唯一");
+  assert.deepEqual(provider.run(sample), claims, "同 input 两次同 JSON（确定性）");
+  assert.deepEqual(provider.run({ ...sample, scopeKey: "" }), [], "scopeKey 空 → 不产 claim");
 });

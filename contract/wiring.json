@@ -48,7 +48,7 @@
       "callers": 0
     },
     "extraction": {
-      "providers": 0,
+      "providers": 1,
       "callers": 0
     }
   }
