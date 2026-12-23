@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { extractOnce, readLastExtraction } from "../plugin/extract-once.mjs";
+import { extractOnce, readLastExtraction, findSessionsByPrefix } from "../plugin/extract-once.mjs";
 import { handleApi } from "../plugin/api.mjs";
 import { createRegistry } from "../contract/registry.mjs";
 import { REGISTRY } from "../algorithms/index.mjs";
@@ -131,4 +131,23 @@ test("API action:extract（async）→ 同结构；state 的 lastExtraction 随�
   assert.ok(out.body.extraction.accepted >= 1);
   const st = handleApi({ action: "state" }, { home, registry: REGISTRY });
   assert.equal(st.body.lastExtraction.accepted, out.body.extraction.accepted);
+});
+
+test("findSessionsByPrefix：真实 home 的裸 UUID 会话目录也命中（混合命名）；extractOnce 跑通 ep-<前8位>", async () => {
+  const home = tmpHome();
+  const bareSid = "02cd0466-ee3c-4e3d-9039-10898f230a68";
+  const dir = path.join(home, "sessions", "--E-Bireturn-dsh-bireturn-worker--", bareSid);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = [JSON.stringify({ type: "session", version: 4, id: bareSid }), ...goodEvents().map((e) => JSON.stringify(e))].join("\n") + "\n";
+  fs.writeFileSync(path.join(dir, "session.v4.jsonl.zstd"), zlib.zstdCompressSync(Buffer.from(lines, "utf8")));
+  const found = findSessionsByPrefix(home, "02cd0466");
+  assert.equal(found.ok, true);
+  assert.equal(found.hits.length, 1, JSON.stringify(found.hits));
+  assert.equal(found.hits[0].sid, bareSid);
+  assert.equal(findSessionsByPrefix(home, "session-02cd0466").hits.length, 1, "带 session- 前缀也能命中裸目录");
+  const res = await extractOnce({ home, sessionPrefix: "02cd0466", scope: "w:e:/Bireturn/dsh-bireturn-worker", limit: 5, providerId: "user-constraint-extractive", registry: REGISTRY, saveLast: false });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  assert.equal(res.sessionId, bareSid);
+  assert.equal(res.episode, "ep-02cd0466");
+  assert.ok(res.accepted >= 1);
 });

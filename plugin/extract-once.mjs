@@ -35,7 +35,12 @@ export function readLastExtraction(home) {
 }
 
 /**
- * 在 <home>/sessions/<scope>/<session-…>/session.v4.jsonl.zstd 里按前缀找会话。
+ * 在 <home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd 里按前缀找会话。
+ *
+ * v1.7-b 修正（真实 home 实测）：目录名不一定是 `session-…` —— 本机 ~/.dsh/sessions 的 506 个会话目录里
+ * `session-` 前缀 249、**裸 UUID 182**、其它名字 75。旧实现 `if (!sid.startsWith("session-")) continue`
+ * 会把裸 UUID 的会话全部漏掉（extract:once 报「没有匹配」）。现在按「目录里有 session.v4.jsonl.zstd」认：
+ * 前缀比较时去掉可选的 `session-` 前缀（`session-02cd…` 与 `02cd…` 都能用 `--session 02cd` 命中）。
  * @param {string} home @param {string} prefix
  */
 export function findSessionsByPrefix(home, prefix) {
@@ -56,12 +61,10 @@ export function findSessionsByPrefix(home, prefix) {
       continue;
     }
     for (const sid of ids) {
-      if (!sid.startsWith("session-")) continue;
       const bare = sid.replace(/^session-/, "");
-      if (want !== "" && (bare.startsWith(want) || bare.includes(want))) {
-        const logFile = path.join(dir, scopeName, sid, "session.v4.jsonl.zstd");
-        if (fs.existsSync(logFile)) hits.push({ scope: scopeName, sid, logFile });
-      }
+      if (want === "" || !(bare.startsWith(want) || bare.includes(want))) continue;
+      const logFile = path.join(dir, scopeName, sid, "session.v4.jsonl.zstd");
+      if (fs.existsSync(logFile)) hits.push({ scope: scopeName, sid, logFile });
     }
   }
   return { ok: true, hits };

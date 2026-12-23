@@ -41,7 +41,7 @@
 - [x] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3（entry 5）
 - [x] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5（entry 6）
 - [x] 7. 续 · Batch 4b 跨仓接线：longmemory `src/rooms/extraction-gate.mjs`（按 support episode 投影 → `claimsGate`）+ `scripts/archive.mjs` 写库前闸（绿写 / 红不写 + `summary.claimsGate`）+ 测试（好归档写、改字 quote 不写且 hash 不变） | gate: longmemory 相关测试绿 + 容器 `npm test && npm run gate` 绿 | deps: 6（entry 7）
-- [ ] 8. 续 · 真实数据路径：`findSessionsByPrefix` 兼容裸 UUID 会话目录（真实 home 182/506）+ 单测 + 真实 `ep-02cd0466` 日志跑 `extract:once`（`ok:true`、不写 claim store） | gate: 单测含裸 UUID 命中；真实日志输出可见 | deps: 6
+- [x] 8. 续 · 真实数据路径：`findSessionsByPrefix` 兼容裸 UUID 会话目录（真实 home 182/506）+ 单测 + 真实 `ep-02cd0466` 日志跑 `extract:once`（`ok:true`、不写 claim store） | gate: 单测含裸 UUID 命中；真实日志输出可见 | deps: 6（entry 8）
 - [ ] 9. 续 · 收口：容器 `docs/design/09` 4b ✅ + 实测读数、README/契约文档同步、台账 entry 7–9 与新 `## Close` | gate: 两仓测试绿、容器 gate PASS、文档一致 | deps: 7,8
 
 ## Entries
@@ -143,3 +143,10 @@ git log --oneline -6                        01a9b77 → c21a628 → b9590bf → 
 - Evidence: longmemory `node --test test/archive-claims-gate.test.mjs` → **5 pass / 0 fail**；`node --test test/claim-expiry.test.mjs` → **12 pass**（修复事件原文口径前 2 条 version fact 被误拒 `extract/quote` → 修后 claimsGate ok:true、2 条写入）；串行全量 `node --test --test-concurrency=1 "test/*.test.mjs"` → **tests 1445 · pass 1435 · fail 1**（唯一失败是既有的 `contract-snapshot`：golden 的 CRLF/LF 比对，改动前就有；默认并发全量有 15 个失败、逐个单跑全过 → 并行噪声）；`node scripts/check.mjs` PASS、`node scripts/tombstone-check.mjs` 全部有效。容器 `npm test` → **tests 161 · pass 161 · fail 0**、`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。真实数据旁证：`/tmp/lm-store-fixed` 8 条真实 claim + 真实 `ep-02cd0466` 日志（415 events）跑 `claimsGate` → `ok:true checked 8`。longmemory 提交 **`eddc3fa`**。
 - Outcome: done（Batch 4b 接线完成；**边界**：longmemory CI 无容器包时闸门显式 skipped、不阻断既有写路径 —— `summary.claimsGate.available=false` 可见；本地真实生效靠 node_modules 连接）
 
+## 8. 续 · 真实数据路径：extract:once 兼容裸 UUID 会话目录 + 真实日志跑一次
+
+- Saw: 真实 `~/.dsh/sessions` 统计（`node` 扫 81 个 scope）：**506 个会话目录**里 `session-` 前缀 **249**、**裸 UUID 182**、其它命名 75，全部有 `session.v4.jsonl.zstd`；`plugin/extract-once.mjs` 的 `findSessionsByPrefix` 旧实现 `if (!sid.startsWith("session-")) continue` 会把 182 个裸 UUID 目录全漏掉（如真实 `--E-Bireturn-dsh-bireturn-worker--/02cd0466-ee3c-4e3d-9039-10898f230a68`）→ `extract:once` 报「没有匹配」；此前单测只覆盖 `session-` 夹具，所以没发现。
+- Decided: 不按目录名前缀过滤，认「该目录里有 `session.v4.jsonl.zstd`」；前缀比较对目录名去掉可选 `session-`（`--session 02cd…` 与 `--session session-02cd…` 等价）；命中语义仍是 `bare.startsWith(want) || bare.includes(want)`，多命中仍要求更长前缀；`episode = ep-<bare 前 8 位>`（与 longmemory 的 `ep-02cd0466` 一致）。只改查找、不改提取/校验。
+- Did: 改 `plugin/extract-once.mjs`（`findSessionsByPrefix` 去掉 `startsWith("session-")` 门槛 + 头注记真实读数）；`test/extract-once.test.mjs` +1 条（裸 UUID 目录命中、带 `session-` 前缀也命中、`extractOnce` 得 `sessionId=02cd0466-…`、`episode=ep-02cd0466`、`accepted>=1`）；README、docs/contract.md 补说明。
+- Evidence: 容器 `npm test` → **tests 162 · pass 162 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。真实日志实测：临时 home（`sessions` junction → 真实 `~/.dsh/sessions`）跑 `node scripts/extract-once.mjs --home <tmp> --session 02cd0466 --scope w:e:/Bireturn/dsh-bireturn-worker --provider user-constraint-extractive --limit 12 --json` → **exit 0**、`{ok:true, provider:"user-constraint-extractive", sessionId:"02cd0466-ee3c-4e3d-9039-10898f230a68", episode:"ep-02cd0466", claims:4, accepted:4, errors:[], elapsedMs:45}`；`findSessionsByPrefix(tmp,'02cd0466')` → `hits:1`（scope `--E-Bireturn-dsh-bireturn-worker--`）；临时 home 里只有 `compress-memory-container` + `sessions`，**没有 `memory-context`（不写 claim store）**；真实 `~/.dsh` 未被写（只读真实日志；`extract-last.json` 落在临时 home）。
+- Outcome: done

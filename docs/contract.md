@@ -116,6 +116,7 @@ CLI 同口径：`npm run claims:gate -- --claims <claims.json> --events <events.
 只读两个 JSON、不写任何文件；退出 0 = 过检 / 1 = 不过检或读不了。
 手动提取一次：`npm run extract:once -- --session <sid前缀> --scope <scopeKey> [--limit n] [--home <DSH_HOME>] [--provider <id>] [--json]`
 （`plugin/extract-once.mjs`；**只读会话日志、只写 `<home>/compress-memory-container/extract-last.json`，不写 claim store**；设置页显示最近一次）。
+会话查找（v1.7-b 修正）：`<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 的 `<sid>` 认混合命名 —— `session-…` 前缀与**裸 UUID** 都认（真实 `~/.dsh/sessions` 506 个会话目录：`session-` 249 / 裸 UUID 182 / 其它 75）；前缀按去掉可选 `session-` 的 id 匹配，`episode = ep-<前8位>`。实测：真实会话 `02cd0466-…`（415 events）+ `--provider user-constraint-extractive --limit 12` → `ok:true, claims:4, accepted:4, errors:[]`（临时 home 跑，未写真实 `~/.dsh`）。
 
 `checkMemoryConformance(provider, sample)`：
 1. 同上的确定性；2. 过 `validateRecall`；3. `hit.claimId` 必须在输入 claims 里；4. 给了 `scopeKey` 时命中 claim 的 scopeKey 必须严格相等 → `conformance/scope-leak`；5. `hit.cite` 必须等于该 claim 某条 support 的 `(episode, seq, quote)` → `conformance/cite-unknown`。
