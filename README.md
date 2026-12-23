@@ -6,32 +6,32 @@
 ## 常用命令
 
 ```bash
-npm test        # 162 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
+npm test        # 184 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
 npm run claims:from-store -- --store <记忆库根> --out <file.jsonl>   # 真实 claim → 信封
 npm run algo:compress -- --session <sid前缀> [--budget 500]          # 内置压缩：失败优先抽取式（FFE）
 npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...] [--budget 300]  # 内置记忆：词面召回（LCR）
-npm run extract:once -- --session <sid前缀> --scope <scopeKey> [--limit 12] [--json]   # 写侧：提取一次（只读会话日志，不写库）
+npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write] [--limit 12] [--json]   # 写侧：手动提取一次（默认只读预览不写库；--write 写库；--scope 可从 header.cwd 推）
 npm run claims:gate -- --claims <claims.json> --events <events.json> --episode <ep-…> [--scope <w:...>] [--limit n] [--json]  # 写库前闸门（只读）
 npm run contract                            # 契约目录：版本、形状、枚举、已注册算法、默认选择（--json 机读）
 ```
 
-契约总纲在 [docs/contract.md](docs/contract.md)（v1.7，含 v1.7-b 写侧完善）。三步走的进度：
+契约总纲在 [docs/contract.md](docs/contract.md)（v1.8，含 v1.7-b 写侧与 v1.8 自动写入/作用域）。三步走的进度：
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.7（含 v1.7-b） | 14 形状 / 11 枚举 / **74 码**；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`（事件 → claims[]，逐字 support/scope/limit）；**v1.7-b** 加可选 `selection.extraction`（新码 `selection/extraction`）、目录第三段「记忆提取」、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate` + `exports["./contract"]`、gate E 段（providers/callers） |
-| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
+| ① 完成契约 | ✅ v1.8（含 v1.7-b） | 14 形状 / 12 枚举 / **75 码**；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write` |
+| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）/ LCR·RPR（记忆读取）/ UCE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（v1.8：FFE + LCR + UCE） |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory, extraction?}, reg)`；验收用 `conformance.mjs` |
 
-## 设置页插件（v1.6，v1.7-b 起三组）
+## 设置页插件（v1.6；v1.8 起两组：压缩 + 记忆）
 
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
 Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
 
-- **页面**：三组分开 —— 「压缩算法」/「记忆算法」/「**记忆提取**」（第三组 v1.7-b）：每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees` → 「失败教训 · 用户原话」）与自动触发阀位；「记忆提取」有内置 `user-constraint-extractive` 可选（**默认不选**，缺省 = 不提取）。页面顶部还显示最近一次提取的结果（`lastExtraction`：provider · accepted/claims · 首个错误码 · ms）。
+- **页面**：两组 —— 「压缩算法」+ 「记忆」组（组内两个子块：**记忆算法 · 读取（召回）** / **记忆提取 · 写入（提取）**；同一份记忆的两个算法位）。每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees`）与自动触发阀位；「记忆提取」默认选内置 `user-constraint-extractive`（v1.8），另有「不提取（关闭记忆写入）」radio（保存 `extraction:null`）。页面顶部显示「自动写入记忆：开 · 距上次记忆写入 10 轮 / 100 步 / 5 次压缩（任一达到即触发）」与最近一次提取结果（`lastExtraction`）。
 - **推荐**：只有描述符里写了 `pairedWith` 的成套算法才显示「★ 推荐搭配：…」——今天只有 FFE ↔ LCR 这一对；
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory, extraction?}}`）；「恢复默认」删掉它。
@@ -40,7 +40,7 @@ Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
-- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 162 条、`npm run gate` PASS。
+- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 184 条、`npm run gate` PASS。
 
 装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
 
@@ -51,7 +51,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 仓库里今天自带 5 个算法：压缩 = `failure-first-extractive`（FFE，与 LCR 成套）/ `user-constraint-first`（UCF，独立）；
 记忆 = `lexical-claim-recall`（LCR，与 FFE 成套）/ `rule-recency-recall`（RPR：规则·偏好 + 时间衰减，独立）；
 写侧提取 = `user-constraint-extractive`（UCE v1：真人约束句 → rule/preference，逐字 quote，独立）。
-默认选择仍是 FFE + LCR（每类按 id 排序第一个）。
+默认选择是 FFE + LCR + UCE（每类按 id 排序第一个；v1.8 起 extraction 默认选中内置 UCE，老配置缺 extraction 字段也补默认；显式 `extraction:null` = 关闭）。
 
 ## 内置算法（v1.6 起按端口定义并注册；v1.7-b 加写侧）
 
@@ -65,11 +65,11 @@ dsh plugin --profile desktop add <本仓绝对路径>
 
 两块输出都有契约形状与校验器：`digest`（`validateDigest` + `verifyDigest`）、`recall`（`validateRecall`）。
 CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`algo:recall` 红 ⇒ 命中形状/cite 坏。
-压缩已由 `plugin/auto-hook.mjs` 接宿主 `agent/pre-step`（见上）；写侧提取**不接**每步自动钩子（D-106）：只有手动 `extract:once` 与归档路径。
+压缩已由 `plugin/auto-hook.mjs` 接宿主 `agent/pre-step`；写侧提取 v1.8 起**自动触发**（`agent/turn-stopping`：距上次成功记忆写入 10 轮 / 100 步 / 5 次压缩任一达到即增量提取；`extract:once --write` 手动保留）。旧 D-106「不做自动提取」被 v1.8 取代。
 
-## 写侧（v1.7-b）：提取一次、写库前闸门
+## 写侧（v1.7-b + v1.8 自动写入）：自动触发、手动命令、写库前闸门
 
-- **`extract:once`**（`scripts/extract-once.mjs` + `plugin/extract-once.mjs`）：`--session <sid前缀> --scope <scopeKey> [--limit 12] [--provider <id>] [--home <DSH_HOME>] [--json]`。
+- **`extract:once`**（`scripts/extract-once.mjs` + `plugin/extract-once.mjs`）：`--session <sid前缀> [--scope <scopeKey>] [--write] [--limit 12] [--provider <id>] [--home <DSH_HOME>] [--json]`。不给 `--scope` 时从会话 `header.cwd` 推 `w:<规范化 cwd>`（与自动同规则）；默认只读预览不写库，`--write` 走与自动同一条「提取→过检→写 longmemory claim store」；`plugin/api.mjs` 的 `action:"extract"` 返回同结构（也可传 `--provider` 指定）。
   读会话日志 → 取 `selection.extraction`（或 `--provider`）→ `run` → `checkExtractionConformance` → 输出
   `{provider, claims, accepted, errors[], elapsedMs}`；**只读、不写 claim store**，只把最近一次结果写到 `<DSH_HOME>/compress-memory-container/extract-last.json`。
   `plugin/api.mjs` 的 `action:"extract"` 返回同结构；设置页显示最近一次。**会话查找（v1.7-b 修正）**：`<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 的 `<sid>` 认混合命名 —— 真实 `~/.dsh/sessions` 506 个会话目录里 `session-` 前缀 249、裸 UUID 182、其它 75，旧实现只认 `session-` 前缀会漏掉裸 UUID（如 `02cd0466-…`）；前缀按去掉可选 `session-` 的 id 匹配，episode = `ep-<前8位>`。
@@ -80,6 +80,14 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **事件原文口径（v1.7-b 修正，`eventTextsBySeq`）**：`tool/call` 的 `arguments`、`assistant/message` 里 `tool-call` 块的 `arguments`、`tool/result` 并入同一 `callId/toolCallId` 那次调用的 `arguments` 都算该事件的原文；否则 longmemory 的 fact（版本字面量）claim 会被误判 `extract/quote`。
 
 - **沙盒实机（2026-12-23，`dsh_sandbox` 的 `verify` 沙盒 · port 3100 · DSH 0.3.0-rc.4）**：设置页第三组「记忆提取」渲染 UCE 卡、可点选（初始不默认选中）、保存后 `compress-memory-container.json` 的 `selection.extraction = "user-constraint-extractive"`；把真实 415 事件会话日志（只读复制）放进沙盒 home 后，`POST /compress-memory-container/api {action:"extract"}` 带/不带 provider 都 `ok:true · claims 4 · accepted 4 · errors:[]`（42–44ms）；刷新后设置页 `[data-cmc-last]` 显示「上次提取：user-constraint-extractive · accepted 4/4 · 42ms」；沙盒 home 没有 `memory-context/`（不写 claim store）。**沙盒没有长会话不是限制**：`extract` 的输入只是 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件 —— 复制真实会话进去或合成同格式 log 即可（沙盒聊天不参与写侧）。
+
+### v1.8 · 记忆自动写入与作用域（设计 10）
+
+- **自动触发**：`index.js` 把 `plugin/memory-auto.mjs` 挂到 `agent/turn-stopping`（轮次收尾执行）/ `agent/pre-step`（只给步数 +1）/ `agent/disposed`（`onSessionEnd` 兜底）；自动压缩成功时压缩计数 +1（`auto-hook.mjs` 的 `onCompressed`）；host 工具 `memory_extract_now`（agent 主动调用）。策略在 `compress-memory-container.json` 的 `memoryAuto`：默认 `{enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；**按「距上次成功记忆写入」的累计量 OR 触发**，只处理 `seq > lastSeq` 的新事件（游标状态 `<home>/compress-memory-container/memory-auto/<sid>.json`）；成功（含 0 条）清零计数并前移游标，失败不清零/不前移；任何异常吞掉，不弄坏会话。
+- **作用域（v1.8 契约）**：`contract/scope.mjs` 是唯一实现 —— `w:<规范化 cwd>`（工作区，默认写层）与 `u:<user>`（用户/全局，默认 `u:owner`）；**同一份 claim store**（`<DSH_HOME>/memory-context`，不在工作区建 `.memory/` 文件夹，scope 是 `claim.scopeKey` 字段）；`s:` 会话层不落长期库。可见性：同 scope / `u:` 对任何 `w:` / `w:` 祖先对子路径；反向、跨域、未知哨兵不可见。`checkMemoryConformance` 与 LCR/RPR 按可见性；`checkExtractionConformance` 支持 `allowedScopes`（`w:` + longmemory 跨工作区晋升的 `u:`）。`SCOPE_KINDS` 进闭集（12 组枚举）、`scope/format` 码（75）；longmemory 的 `extraction-gate` 传 `allowedScopes:[u:<user>]`；`walk.isScopeVisible` 与 `inject-gate` 统一到同一条规则。
+- **一个写路径**：提取 → `checkExtractionConformance` → `plugin/memory-store.mjs` 的 `writeClaimsToStore`：经 longmemory `"./store"` 导出（`dsh-gokifu-longmemory/store` → `src/rooms/persist.mjs`；`LONGMEMORY_STORE_MODULE` 可覆盖）的 `createStore().ensureDirs() → putMany("claims") → writeManifest() → verify()`。UCE 的 id 是内容 hash（`x-…`）→ 重跑 `unchanged`、不重复写；解析不到 → 显式 skipped（`available:false`）。
+- **手动命令**：`npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write]`；默认预览不写库，`--write` 与自动同一条写库路径。
+- **沙盒实机 v1.8（2026-12-23，`verify` 沙盒 · port 3100）**：把沙盒 `memoryAuto.afterTurns` 设 1（沙盒配置，测试用）→ 发一句带约束的消息「提交前必须跑测试。请只回复两个字：收到」→ `agent/turn-stopping` 自动提取 → `<sandbox home>/memory-context/claims/x-a6e33e392a104b34.json`（rule，"提交前必须跑测试。"，support episode `ep-7fcf4078` seq 9，scope `w:c:/.../verify/workspace`）；再发一句无约束消息 → 不新增（claims 仍 1 个、`extract-last` claims 0 written 0、lastSeq 20→28、sinceLast 全 0）；`extract:once --write`（真实 02cd0466 日志、不传 `--scope`）→ claims 4 accepted 4 written 4，store `verify ok`（5 files / 5 claims）；设置页显示两组 +「自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩」+「上次提取：… · accepted 4/4 · 64ms」、契约 v1.8。**产品默认仍是 10 轮 / 100 步 / 5 次压缩**，沙盒只是调小来验触发。
 
 完整链路（全部只读；只有 `--out` 那一步写文件）：
 
@@ -119,7 +127,7 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 ## 边界
 
 - 只读：`gate` / `reconcile` / `reconcile:claims` 不写棋谱、不建记忆库、不动配置。
-- 写侧也遵守一个写路径：`extract:once` 只读会话日志、不写 claim store（只写本插件自己的 `<DSH_HOME>/compress-memory-container/extract-last.json`）；`claims:gate` 只读两个 JSON、不写任何文件；写库仍只有 longmemory `store.putMany` 一条路。
+- 写侧 v1.8：`extract:once` 默认只读预览、不写库；`--write` 与自动触发都经 longmemory 的 `store.putMany` 写 claim store（一个写路径）；`claims:gate` 只读两个 JSON、不写任何文件；`extract-last.json` 只是最近一次结果的展示副本。
 - 不依赖另一个仓：`contract/classify.mjs` 是从 compact **移植**的判据，不是 import。
 - 契约的枚举只有一个来源：`contract/names.mjs`；`schema.json` 用 `$ref` 引用，不复制。
 

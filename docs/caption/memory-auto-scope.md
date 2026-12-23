@@ -24,7 +24,7 @@
 - [x] 5. Batch 4 · `plugin/memory-auto.mjs` 自动钩子（turn-stopping 增量、pre-step 步数/压缩计数、session-end、agent 工具）+ 状态 + 写库（longmemory store 解析/注入）+ 测试 | gate: 新增事件才提取；10 轮/100 步/5 压缩触发；幂等；坏引文不写；异常不破坏 | deps: 3,4（entry 5）
 - [x] 6. Batch 5 · 默认选 extraction（UCE）；设置页「记忆」两子块；`extract:once --write` + header.cwd 推 scope + 测试 | gate: 默认选 UCE；无配置也自动提取；`--write` 写库 | deps: 5（entry 6）
 - [x] 7. Batch 6 · longmemory：`./store` 导出；extraction-gate `allowedScopes`（含 u:）；`isScopeVisible` 统一；测试 + 提交 | gate: longmemory 相关测试绿 + 串行全量仅既有 `contract-snapshot` | deps: 2,3（entry 7）
-- [ ] 8. Batch 7 · 文档同步 + 沙盒实机（自动写入/幂等/手动 --write）+ 台账 entries + `## Close` | gate: 沙盒读数 + 两仓测试 + `npm run gate` PASS | deps: 5,6,7
+- [x] 8. Batch 7 · 文档同步 + 沙盒实机（自动写入/幂等/手动 --write）+ 台账 entries + `## Close` | gate: 沙盒读数 + 两仓测试 + `npm run gate` PASS | deps: 5,6,7（entry 8）
 
 ## Entries
 
@@ -83,3 +83,72 @@
 - Did: longmemory 改 `package.json`、`scripts/archive.mjs`、`src/rooms/extraction-gate.mjs`、`src/rooms/walk.mjs`、`test/walk.test.mjs`、`test/archive-claims-gate.test.mjs`（提交 `62340b8`）；容器改 `test/memory-auto-hook.test.mjs` 加真库测试；`container/node_modules/dsh-gokifu-longmemory` 目录连接（gitignore，本地解析用）。
 - Evidence: longmemory `node --test test/walk.test.mjs test/archive-claims-gate.test.mjs` → **47 pass / 0 fail**；`node --test test/archive.test.mjs test/archive-stale.test.mjs test/stale-pass.test.mjs test/claim-expiry.test.mjs` → **38 pass / 0 fail**；串行全量 `node --test --test-concurrency=1 "test/*.test.mjs"` → **tests 1446 · pass 1436 · fail 1**（唯一失败是既有的 `contract-snapshot`：golden CRLF/LF；改动前就有）；`node scripts/check.mjs` → PASS；longmemory 提交 **`62340b8`**。容器 `npm test` → **tests 184 · pass 184 · fail 0**（183→184，真库测试实跑非 skip）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；`resolveMemoryStore({})` → `{ok:true, source:"package"}`，真库测试断言 `written===claims.length`、`verifyOk:true`、`list('claims')` 全是 `x-…`、重写 `written:0 unchanged:claims.length`。
 - Outcome: done
+
+## 8. Batch 7 · 文档同步 + 沙盒实机（自动写入 / 幂等 / 手动 --write）+ 收口
+
+- Saw: README 仍写 162 条 / v1.7 / 三组并列 / "写侧不接自动钩子（D-106）" / "默认不选 extraction"；`docs/contract.md` 仍写 v1.7、74 码、11 组枚举、memory conformance 严格相等、extract:once --scope 必填；design 09 的 D-106 还说"不做自动提取"；design 10 头部还写"本文件是设计（不是交付）"；沙盒 `verify` 是旧进程（需重启加载 v1.8 的 index.js）；沙盒 `selection` 已含 extraction（上轮保存）、无 `memory-context`。
+- Decided: 文档按 v1.8 实际读数同步（README：184 条、契约 v1.8 / 12 枚举 / 75 码、默认选择 FFE+LCR+UCE、两组设置页、`memoryAuto` 10/100/5、scope 位置与可见性、`extract:once --write`、沙盒读数；contract.md：顶部 v1.8 注记 + §1 新行 + §2 claim/selection + §4 默认选择 + §5 conformance allowedScopes/可见性 + §6.5 新节 + §7 版本行；design 09 顶部注 v1.8 取代 D-106；design 10 标落地状态）。沙盒实机：把沙盒 `compress-memory-container.json` 的 `memoryAuto` 临时设为 `{afterTurns:1, afterSteps:0, afterCompressions:0}`（**只改沙盒配置、产品默认仍 10/100/5**）→ 重启沙盒 → 新会话发一句带约束的真消息 → 模型回复「收到」→ 看 `<sandbox home>/memory-context/claims/`；再发一句无约束消息看幂等；再 `extract:once --write` 对沙盒 home 的真实 02cd0466 日志写 4 条；最后 `state`/DOM 检查设置页。
+- Did: 改 `README.md`、`docs/contract.md`、`docs/design/09-写侧-修复方案.md`、`docs/design/10-记忆自动写入与作用域.md`；沙盒 `dsh_sandbox start verify`（pid 2240，URL `http://127.0.0.1:3100/?token=…`）→ token 登录拿 cookie → 用 ego 浏览器新建会话、`ego_fill` 输入 `提交前必须跑测试。请只回复两个字：收到`、点发送 → 等回复 → 再发 `请只回复一个字：好` → DOM 读设置页（账号菜单 → 设置 → 压缩与记忆）；终端 `node scripts/extract-once.mjs --home <sandbox home> --session 02cd0466 --write --json`；`store.verify()`。
+- Evidence:
+  - 沙盒 state（重启后）：`catalog.contractVersion 1.8`、sections `compression,memory,extraction`、`selection {compression:FFE, memory:LCR, extraction:UCE}`、`memoryAuto {enabled:true, afterTurns:1, afterSteps:0, afterCompressions:0, …}`。
+  - **自动触发（真 host 钩子）**：新会话发带约束消息 → 模型回「收到」→ `memory-context/` 出现，`claims/x-a6e33e392a104b34.json` = `{kind:"rule", scopeKey:"w:c:/Users/Hanes/AppData/Local/Temp/dsh-sandboxes/verify/workspace", state:"observed", text:"提交前必须跑测试。", support:[{episode:"ep-7fcf4078", quote:"提交前必须跑测试。", seq:9}]}`；`extract-last.json` = `{ok:true, provider:"user-constraint-extractive", sessionId:"session-7fcf4078-…", episode:"ep-7fcf4078", scopeKey:"w:c:/…/verify/workspace", claims:1, accepted:1, written:1, errors:[], reason:["turns"], auto:true, elapsedMs:41}`；`memory-auto/session-7fcf4078….json` = `{lastSeq:20, sinceLast:{turns:0,steps:0,compressions:0}, lastRunAt:…}`。
+  - **幂等**：再发无约束消息 → claims 目录仍只有 1 个文件；`extract-last` = `{ok:true, claims:0, accepted:0, written:0, reason:["turns"], auto:true}`；state `{lastSeq:28, sinceLast:{0,0,0}}`（游标 20→28 前移）。
+  - **手动 `--write`**：`extract:once --home <sb> --session 02cd0466 --write --json`（不传 scope）→ `{ok:true, provider:UCE, episode:"ep-02cd0466", scopeKey:"w:e:/Bireturn/dsh-bireturn-worker", claims:4, accepted:4, written:4, errors:[]}`；claims 目录 1→5 个（x-573a0606… / x-65c1905f… / x-6c21e85c… / x-9960d933… / x-a6e33e39…）；`store.verify()` → `ok:true, checked.files:5, errors:0, claims:5`。
+  - **设置页 DOM（沙盒）**：面板文本含「下面两组：压缩，以及记忆…」「自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩（任一达到即触发）」「上次提取：user-constraint-extractive · accepted 4/4 · 64ms」；`.cmc-group` 1 个、`.cmc-section` 3 个（`压缩算法` / `记忆算法 · 读取（召回）` / `记忆提取 · 写入（提取）`）；`.cmc-section` 里 `不提取（关闭记忆写入）` radio 存在（`input[value=""]`）；checked = FFE / LCR / UCE；footer「契约 v1.8 · 默认 = 压缩 FFE / 记忆 LCR / 提取 user-constraint-extractive」。
+  - 容器 `npm test` → **tests 184 · pass 184 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。
+  - 截图：本轮 `ego_screenshot` 两次 `Page.captureScreenshot` CDP 超时（未拿到 v1.8 新截图）；上一轮 v1.7 的 `tmp/sandbox-settings-extraction*.png` 仍在。DOM 文本即证据。
+- Outcome: done（**未验证**：真实 desktop profile 安装 / `agent/disposed` 与 `memory_extract_now` 在真宿主的实机触发 / `afterSteps`·`afterCompressions` 的沙盒实机触发 / 沙盒里「不提取」radio 的点击保存；单测已覆盖这些逻辑）
+
+## Close
+
+**Gate**（2026-12-23 v1.8 收口）：
+
+```
+容器   npm test                                        exit 0 · tests 184 · pass 184 · fail 0
+容器   npm run gate                                    exit 0 · PASS · unsettled=9 (max 9) · todo=3
+longmemory 串行全量                                     tests 1446 · pass 1436 · fail 1（唯一失败：既有 contract-snapshot CRLF/LF golden）
+容器   git log（v1.8）                                  37deb96 · d469157 · d7e11ed · 4c5d797 · 897c624 · 1b1a452 · b27f472 · cd8224f (+ 本收口 commit)
+longmemory git log                                     62340b8（v1.8 对齐）· eddc3fa（v1.7-b 4b）
+沙盒 verify（port 3100，重启加载 v1.8）                 contract 1.8 · memoryAuto afterTurns=1（仅沙盒调小）
+  agent/turn-stopping 自动提取（第 1 轮）                ok:true · auto:true · reason:["turns"] · claims 1 · accepted 1 · written 1 · 41ms
+  claim 文件                                            memory-context/claims/x-a6e33e392a104b34.json（rule · ep-7fcf4078 seq 9 · 逐字「提交前必须跑测试。」· scope w:c:/…/verify/workspace）
+  第 2 轮（无约束）                                      claims 0 · accepted 0 · written 0 · claims 文件仍 1 个 · lastSeq 20→28 · sinceLast 全 0
+  手动 extract:once --write（真实 02cd0466）             ok:true · claims 4 · accepted 4 · written 4 · 不传 scope 推 w:e:/Bireturn/dsh-bireturn-worker
+  store.verify                                          ok:true · files 5 · errors 0 · claims 5
+  设置页 DOM                                            两组（压缩 + 记忆组）· 3 个子块（压缩算法 / 记忆算法·读取 / 记忆提取·写入）· 不提取 radio · 自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩 · 上次提取 … 4/4 · 64ms · 契约 v1.8
+```
+
+**Criteria**
+
+| # | 判据 | 结果 | 证据（entry） |
+|---|---|---|---|
+| C1 | scope 契约：`contract/scope.mjs`、`SCOPE_KINDS`、`scope/format`、`CONTRACT_VERSION 1.8`、闭集 12 枚举 / 75 码、可见性表、坏 scopeKey → `scope/format` | ✅ | entry 2：`d7e11ed`；166 pass；gate PASS |
+| C2 | conformance 按可见性：extraction `allowedScopes`、memory `isScopeVisible`、LCR/RPR 可见性；旧 `scope-leak` 仍红 | ✅ | entry 3：`4c5d797`；169 pass（`u:` 命中 ok、跨 `w:` 仍 leak、祖先可见） |
+| C3 | `memory-auto` 纯策略：默认 10 / 100 / 5、validate、tick/due/reset、OR、0=关、失败不清零 | ✅ | entry 4：`897c624`；174 pass |
+| C4 | 自动写入运行时：turn-stopping 增量、pre-step 步数、压缩计数、session-end、agent 工具、写库（longmemory store 注入/解析）、状态/幂等/失败不写/异常不破坏 | ✅ | entry 5：`1b1a452`；181 pass；entry 8 沙盒实机（自动 1 条 + 幂等 + store verify） |
+| C5 | 默认选 UCE、设置页「记忆」两子块、`extract:once --write` + header.cwd 推 scope | ✅ | entry 6：`b27f472`；183 pass；entry 8 沙盒 DOM + `--write` 4 条 |
+| C6 | longmemory 对齐：`./store` 导出、`allowedScopes` 含 `u:`、`isScopeVisible` 统一、测试 + 提交 | ✅ | entry 7：longmemory `62340b8`；相关 47+38 pass；串行全量 1446/1436/1（既有） |
+| C7 | 收口/实机：文档同步、沙盒自动写入/幂等/手动 `--write`、两仓测试、gate PASS、台账 entries + Close | ✅ | entry 8（本段）：184 pass / gate PASS；DOM + store verify；README/contract/09/10 同步 |
+
+**死路 / 边界（v1.8，都记了）**
+
+1. **`extract:once` 旧 `--scope` 必填** → v1.8 从 `header.cwd` 推；但夹具/手工日志 header 没 cwd 时仍报缺（测试用 `scope:""` 证明了错误路径）；「没选 extraction」现在必须用**显式 `extraction:null`** 表示（缺字段 = 老配置 → 补默认 UCE）—— 多个旧测试因此改断言。
+2. **`api.save` 会清掉顶层字段**（只写 `{version, selection}`）：沙盒实测此前保存后 `autoPolicy` 丢了 → 先读旧配置再合并，保留 `autoPolicy`/`memoryAuto`；`extraction:null` 落盘保留。
+3. **沙盒没有长会话**：不靠聊天长出长会话 —— 把真实 415 事件日志复制进沙盒 home（上轮）/ 本轮发 2 条短消息验证自动；阈值在沙盒临时调成 `afterTurns:1`（只改沙盒 config，产品默认仍 10/100/5）；`extract:once --write` 把真实 02cd0466 日志的 4 条写进沙盒 store。
+4. **沙盒截图 CDP 超时**：`ego_screenshot` 两次 `Page.captureScreenshot` 超时 → 本轮以 DOM 文本 + 文件读数为证（v1.7 截图在 `tmp/`；v1.8 新截图未拿到）。
+5. **`walk.isScopeVisible` vs `inject-gate`**：原来故意不同（walk 更严）；v1.8 统一到闸 1 规则（`w:` 祖先可见）→ 改 `test/walk.test.mjs` 的旧差异断言。
+6. **`u:` 晋升 claim 会被 Batch 4b 的严格相等误拒** → `extraction-gate` 传 `allowedScopes:[u:<user>]`；真实 longmemory 库没跑，但单测覆盖 `u:owner` 过 / `u:someoneelse` leak。
+
+**未验证（不写成结论）**
+
+- 真实 **desktop profile** 安装与运行（沙盒独立 home；本机 desktop profile 未装这两个插件）；沙盒 `memoryAuto` 调成 1 轮只是验证手段。
+- longmemory **真实大库归档**（`summary.claimsGate.available===true` 的大规模耗时/误拒 0）未跑；只跑了夹具 + 8 条真实 claim claimsGate + 真实日志 `extract:once`/`--write`。
+- `agent/disposed`（onSessionEnd）与 host 工具 `memory_extract_now` 的**真宿主实机触发**未验（单测有）；沙盒只验了 `agent/turn-stopping` 的自动触发、API、CLI。
+- `afterSteps` / `afterCompressions` 的**沙盒实机**触发未单独做（单测有：100 步 / 5 压缩）。
+- 沙盒设置页「不提取（关闭记忆写入）」radio 的**点击+保存**未在 GUI 里点（DOM 确认存在；API 单测覆盖 `extraction:null`）。
+- longmemory 默认并发全量 flaky 的根因未查（以 `--test-concurrency=1` 串行读数为准）。
+- `memoryAuto` 仅通过 config 文件编辑（没有设置页/inline 编辑 UI 显示 10/100/5 的可调控件，只有只读状态行）—— 调参目前是手改 `compress-memory-container.json`。
+
+**Plan 怎么结束的**：8 条全 `[x]`，无 `[~]`、无 `[-]`。设计 → scope → conformance → 策略 → 运行时 → 默认/UI/命令 → longmemory 对齐 → 文档/沙盒收口，一步一 commit，全程 `npm test`/`npm run gate` 绿（longmemory 串行全量仅既有 `contract-snapshot` 1 fail）。
+
+**下一轮入口**：① 在真实 desktop profile 里装上这两个插件、跑一次真归档 + 真 chat 触发（验 `agent/disposed`/工具/步数·压缩计数）；② 给 `memoryAuto` 加设置页可调（或至少说明手改 config）；③ 真实大库回填/耗时评估；④ 查 longmemory 默认并发全量 flaky。
