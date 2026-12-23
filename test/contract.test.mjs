@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { defineCompressionAlgorithm, defineMemoryAlgorithm, validateAlgorithmDescriptor, ContractError } from "../contract/provider.mjs";
+import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm, validateAlgorithmDescriptor, ContractError } from "../contract/provider.mjs";
 import { createRegistry } from "../contract/registry.mjs";
 import { resolveSelection, defaultSelection } from "../contract/selection.mjs";
-import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance } from "../contract/conformance.mjs";
+import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance, checkExtractionConformance } from "../contract/conformance.mjs";
 import { validate } from "../contract/validate.mjs";
 import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "../algorithms/index.mjs";
 
@@ -238,4 +238,73 @@ test("一致性 v1.6-c：generative（async、可非确定、概括句不查逐�
 
   const extGen = { ...base, run: (s) => ({ ...base.run(s), mode: "generative" }) };
   assert.ok((await checkCompressionConformance(extGen, sample)).errors.some((e) => e.code === "conformance/mode-mismatch"));
+});
+
+const extractEvents = () => [
+  realUser(1, "提交前必须跑测试，真实用户目标：不要动 app/"),
+  toolResult(2, "boom\nerror: real failure\n[exit code: 1]"),
+];
+const extractionClaims = () => [
+  { id: "x1", kind: "rule", scopeKey: "w:e:/a", state: "observed", text: "提交前必须跑测试", support: [{ episode: "ep-abcdefgh", seq: 1, quote: "提交前必须跑测试" }] },
+  { id: "x2", kind: "antipattern", scopeKey: "w:e:/a", state: "observed", text: "error: real failure", support: [{ episode: "ep-abcdefgh", seq: 2, quote: "error: real failure" }] },
+];
+
+test("写侧 v1.7：checkExtractionConformance 过（同步 / async 都行）；claim 形状 + support 逐字 + scope + limit", async () => {
+  const sample = { events: extractEvents(), episode: "ep-abcdefgh", scopeKey: "w:e:/a", limit: 5 };
+  const good = { id: "x-good", version: 1, title: "x", deterministic: true, usesModel: false, run: () => extractionClaims() };
+  const r = await checkExtractionConformance(good, sample);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  const asyncGood = { ...good, run: async () => extractionClaims() };
+  assert.equal((await checkExtractionConformance(asyncGood, sample)).ok, true, "async run 也能被 await");
+});
+
+test("写侧 v1.7：逐字/来源/scope/重复 id/limit/形状/确定性 都能红", async () => {
+  const sample = { events: extractEvents(), episode: "ep-abcdefgh", scopeKey: "w:e:/a", limit: 2 };
+  const base = { id: "x-bad", version: 1, title: "x", deterministic: true, usesModel: false, run: () => extractionClaims() };
+  const clone = () => structuredClone(extractionClaims());
+  const codes = async (run, s = sample) => (await checkExtractionConformance({ ...base, run }, s)).errors.map((e) => e.code);
+
+  const badQuote = clone(); badQuote[0].support[0].quote = "改过的引文";
+  assert.ok((await codes(() => badQuote)).includes("extract/quote"));
+
+  const badSeq = clone(); badSeq[0].support[0].seq = 999;
+  assert.ok((await codes(() => badSeq)).includes("extract/source"));
+
+  const badEp = clone(); badEp[0].support[0].episode = "ep-ffffffff";
+  assert.ok((await codes(() => badEp)).includes("extract/source"));
+
+  const leak = clone(); leak[0].scopeKey = "w:e:/b";
+  assert.ok((await codes(() => leak)).includes("extract/scope-leak"));
+
+  const dup = clone(); dup[1].id = dup[0].id;
+  assert.ok((await codes(() => dup)).includes("extract/duplicate-id"));
+
+  assert.ok((await codes(() => extractionClaims(), { ...sample, limit: 1 })).includes("extract/limit"));
+
+  assert.ok((await codes(() => ({ not: "an array" }))).includes("extract/claims"));
+
+  const badClaim = clone(); badClaim[0].kind = "nonsense";
+  assert.ok((await codes(() => badClaim)).includes("claim/kind"), "claim 自身的形状错误原样带出");
+
+  let n = 0;
+  assert.ok((await codes(() => { n += 1; const c = clone(); c[0].id = "x1-" + n; return c; })).includes("conformance/nondeterministic"));
+  assert.equal((await checkExtractionConformance({ ...base, run: () => { n += 1; const c = clone(); c[0].id = "x1-" + n; return c; } }, sample)).ok, false);
+
+  const nondet = { ...base, deterministic: false, run: () => { n += 1; const c = clone(); c[0].id = "x1-" + n; return c; } };
+  assert.equal((await checkExtractionConformance(nondet, sample)).ok, true, "deterministic:false 不要求两次一致");
+
+  const thrower = { ...base, run: () => { throw new Error("boom"); } };
+  assert.ok((await checkExtractionConformance(thrower, sample)).errors.some((e) => e.code === "conformance/throw"));
+});
+
+test("写侧 v1.7：defineExtractionAlgorithm / registry 支持第三类 kind（extraction）", () => {
+  const def = { id: "x-good", version: 1, title: "x", deterministic: true, usesModel: false, run: () => [] };
+  assert.equal(validateAlgorithmDescriptor("extraction", def).ok, true);
+  const reg = createRegistry({ extraction: [def] });
+  assert.deepEqual(reg.ids("extraction"), ["x-good"]);
+  assert.equal(reg.select("extraction", "x-good").id, "x-good");
+  assert.equal(reg.list("compression").length, 0);
+  assert.throws(() => reg.register("extraction", def), (e) => e.code === "provider/duplicate");
+  assert.equal(defineExtractionAlgorithm(def).id, "x-good");
+  assert.throws(() => defineExtractionAlgorithm({ ...def, id: "Bad ID" }), (e) => e.code === "provider/invalid");
 });

@@ -16,11 +16,11 @@ npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...]
 npm run contract                            # 契约目录：版本、形状、枚举、已注册算法、默认选择（--json 机读）
 ```
 
-契约总纲在 [docs/contract.md](docs/contract.md)（v1.6）。三步走的进度：
+契约总纲在 [docs/contract.md](docs/contract.md)（v1.7）。三步走的进度：
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.6 | 14 形状 / 11 枚举 / 67 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`（覆盖区间）+ `digestItem.ref`（图出处）+ `digestItem.role` 六类 + `guarantees`/`retention` 重注入契约 + `mode:"extractive"\|"generative"` + `digestItem.quoted`（双轨 conformance） |
+| ① 完成契约 | ✅ v1.7 | 14 形状 / 11 枚举 / 73 码；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`（事件 → claims[]，逐字 support/scope/limit） |
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
 

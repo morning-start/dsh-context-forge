@@ -1,4 +1,4 @@
-# 契约 v1.6（dsh-compress-memory-container）
+# 契约 v1.7（dsh-compress-memory-container）
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -8,9 +8,9 @@
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、11 组枚举（多 `digestRoles`、`digestModes`）、67 个错误码（全部只从 `names.mjs` 出） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、11 组枚举（多 `digestRoles`、`digestModes`）、73 个错误码（全部只从 `names.mjs` 出） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字） |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm` / `defineExtractionAlgorithm`（**v1.7 写侧**）：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字）；**v1.7 加第三类 kind `extraction`（记忆写侧：`run(...) → claims[]`）** |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
 | 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |
@@ -40,10 +40,17 @@
   guarantees?: ["goal"|"constraint"|"failure"|"unverified"|"decision"|"user"],   // v1.6-b：至少保一条的下限
   run({events, graph, episode, budgetTokens}) → digest }   // generative 可 async
 
-// 记忆
+// 记忆（读侧：召回）
 { id, version, title, description?, deterministic, usesModel,
   run({claims, query, scopeKey, budgetTokens, limit}) → recall }
+
+// 记忆（写侧：提取）—— v1.7，第三类 kind `extraction`
+{ id, version, title, summary?, description?, bestFor?, deterministic, usesModel,
+  run({events, episode, scopeKey?, budgetTokens?, limit?, now?}) → claims[] }   // 每条 claim 走既有 claim 形状
 ```
+
+- **写侧（extraction）** 的输出是 `claim` 数组（`id/kind/scopeKey/support[{episode,seq,quote}]`，可选 `text/state/preconditions/validity`）；
+  每条 `support.quote` 必须逐字来自该 `seq` 的**事件原文**（normalize 后子串），`scopeKey` 必须等于本次提取的 scope —— 与读侧的 cite↔support 对账对称。
 
 - `id` 必须 kebab-case（`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`），在同类里唯一；
 - `version` 正整数；**改语义 = 升 version**；
@@ -80,6 +87,13 @@ chosen.compression.run(sample);             // → digest（已被一致性检�
 `await checkRetentionConformance(provider, sample, expectations?)`（v1.6-b，**async**）：provider 声明的 `guarantees` 是「**至少保一条**」的下限；`expectations = {role: n}` 表示样本里确实存在该类（n>0）。
 对每个 guarantee：样本存在但 `digest.items` 里没有该 role 的项 → `conformance/retention-missing`（返回值带 `missing` 列表）。省略 expectations → 每个 guarantee 都当作存在。
 
+`await checkExtractionConformance(provider, sample)`（**v1.7 写侧**，async）：
+1. `deterministic !== false` 的提供方连跑两次结果逐字节相同（否则 `conformance/nondeterministic`）；`deterministic:false` 只跑一次；
+2. 输出必须是数组（否则 `extract/claims`）；每条 claim 过 `validateClaim`（`claim/*` 码原样带出）；同一批里 `claim.id` 不许重复（`extract/duplicate-id`）；
+3. 给了 `sample.scopeKey` 时，`claim.scopeKey` 必须严格相等（否则 `extract/scope-leak`）；
+4. 每条 support：`episode === sample.episode` 且 `seq` 在 `sample.events` 里（否则 `extract/source`）；`quote` 必须是该 seq 事件原文的逐字子串（否则 `extract/quote`）；
+5. 给了 `sample.limit` 时 `claims.length ≤ limit`（否则 `extract/limit`）。
+
 `checkMemoryConformance(provider, sample)`：
 1. 同上的确定性；2. 过 `validateRecall`；3. `hit.claimId` 必须在输入 claims 里；4. 给了 `scopeKey` 时命中 claim 的 scopeKey 必须严格相等 → `conformance/scope-leak`；5. `hit.cite` 必须等于该 claim 某条 support 的 `(episode, seq, quote)` → `conformance/cite-unknown`。
 
@@ -96,7 +110,7 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 ## 7. 版本政策
 
-- `CONTRACT_VERSION = 1.6`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`；v1.6-c：`digestModes`（extractive|generative）、`digestItem.quoted`、conformance 双轨（async））；
+- `CONTRACT_VERSION = 1.7`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`；v1.6-c：`digestModes`（extractive|generative）、`digestItem.quoted`、conformance 双轨（async）；v1.7：第三类 kind `extraction`（写侧 `run → claims[]`）+ `checkExtractionConformance` + 6 个 `extract/*` 错误码）；
 - **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
 - 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
 

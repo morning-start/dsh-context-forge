@@ -1,5 +1,5 @@
 {
-  "version": 1.6,
+  "version": 1.7,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -209,6 +209,12 @@
     "conformance/retention-missing",
     "conformance/async-unsupported",
     "conformance/mode-mismatch",
+    "extract/claims",
+    "extract/quote",
+    "extract/source",
+    "extract/scope-leak",
+    "extract/duplicate-id",
+    "extract/limit",
     "auto/policy",
     "provider/pair-unresolved",
     "storage/write-failed",

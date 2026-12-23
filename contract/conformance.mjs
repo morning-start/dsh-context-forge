@@ -7,6 +7,13 @@
  *   · 两轨都要：过 validateDigest（形状）、过 verifyDigest（extractive 全项逐字；generative 只有 quoted:true 的项逐字）；
  *   · 抛错 = conformance/throw；digest.covers 给了就必须落在 sample.events 的 seq 范围里（conformance/covers-out-of-range）。
  *
+ * 写侧端口（checkExtractionConformance(provider, sample)，v1.7，**async**）：
+ *   1. deterministic !== false 的提供方连跑两次结果必须逐字节相同（deterministic 声明的兑现）；deterministic:false 只跑一次；
+ *   2. 输出必须是数组；每条 claim 过 validateClaim（claim/* 错误码原样带出），batch 内 claim.id 不许重复（extract/duplicate-id）；
+ *   3. claim.scopeKey 必须 === sample.scopeKey（给了 scopeKey 时；否则 extract/scope-leak）；
+ *   4. 每条 support：episode === sample.episode、seq 在 sample.events 里（否则 extract/source）；quote 必须是该 seq 事件原文（normalize 后）的逐字子串（否则 extract/quote）；
+ *   5. sample.limit 给了就 claims.length ≤ limit（否则 extract/limit）。
+ *
  * 记忆端口（checkMemoryConformance(provider, sample)）：
  *   1. 同上两次一致；
  *   2. 输出过 validateRecall（形状 + 预算）；
@@ -16,7 +23,8 @@
  *
  * 它不评价"选得好不好"（那是质量评估），只证明"合不合契约"。
  */
-import { validateDigest, verifyDigest, validateRecall } from "./validate.mjs";
+import { validateDigest, verifyDigest, validateRecall, validateClaim } from "./validate.mjs";
+import { eventText, normalizeText } from "./session-log.mjs";
 
 /**
  * 压缩端口一致性（v1.6-c：async，双轨）。
@@ -152,4 +160,70 @@ export async function checkRetentionConformance(provider, sample, expectations =
     errors.push({ code: "conformance/retention-missing", path: "items", message: `declared guarantees missing from digest items: ${missing.join(", ")}` });
   }
   return { ok: errors.length === 0, errors, guaranteed: guarantees, missing };
+}
+
+/**
+ * 写侧一致性（v1.7）：extraction 提供方 —— 会话事件 → claims[]（待写入记忆的记录）。
+ * 与 recall 的 checkMemoryConformance 对称：那边的 cite 必须对得上 claim.support，这边每一条 support 必须对得上事件原文。
+ * @param {any} provider
+ * @param {{events:any[], episode:string, scopeKey?:string|null, limit?:number, budgetTokens?:number, now?:number}} sample
+ * @returns {Promise<{ok:boolean, errors:{code:string,path:string,message:string}[]}>}
+ */
+export async function checkExtractionConformance(provider, sample) {
+  /** @type {{code:string,path:string,message:string}[]} */
+  const errors = [];
+  if (!provider || typeof provider.run !== "function") {
+    return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider.run must be a function" }] };
+  }
+  const deterministic = provider.deterministic !== false;
+  let a;
+  try {
+    a = await provider.run(sample);
+    if (deterministic) {
+      const b = await provider.run(sample);
+      if (JSON.stringify(a) !== JSON.stringify(b)) {
+        errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
+      }
+    }
+  } catch (error) {
+    return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
+  }
+  if (!Array.isArray(a)) {
+    return { ok: false, errors: [{ code: "extract/claims", path: "", message: "extraction provider.run must return an array of claims" }] };
+  }
+  const bySeq = new Map();
+  for (const ev of sample?.events ?? []) if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, normalizeText(eventText(ev)));
+  const seenIds = new Set();
+  a.forEach((claim, index) => {
+    const at = `claims.${index}`;
+    if (claim && typeof claim === "object" && typeof claim.id === "string") {
+      if (seenIds.has(claim.id)) errors.push({ path: `${at}.id`, code: "extract/duplicate-id", message: `duplicate claim.id "${claim.id}" in one extraction batch` });
+      seenIds.add(claim.id);
+    }
+    errors.push(...validateClaim(claim).errors);
+    if (claim && typeof claim === "object") {
+      if (sample?.scopeKey && claim.scopeKey !== sample.scopeKey) {
+        errors.push({ path: `${at}.scopeKey`, code: "extract/scope-leak", message: `claim.scopeKey "${String(claim.scopeKey)}" != extraction scopeKey "${sample.scopeKey}"` });
+      }
+      for (const [si, sup] of (Array.isArray(claim.support) ? claim.support.entries() : [])) {
+        const sat = `${at}.support.${si}`;
+        if (!sup || typeof sup !== "object") continue;
+        if (typeof sample?.episode === "string" && sup.episode !== sample.episode) {
+          errors.push({ path: `${sat}.episode`, code: "extract/source", message: `support.episode "${String(sup.episode)}" != sample.episode "${sample.episode}"` });
+        }
+        if (!Number.isInteger(sup.seq) || !bySeq.has(sup.seq)) {
+          errors.push({ path: `${sat}.seq`, code: "extract/source", message: `support.seq=${String(sup.seq)} is not an event seq of this episode` });
+          continue;
+        }
+        const want = normalizeText(sup.quote);
+        if (want === "" || !bySeq.get(sup.seq).includes(want)) {
+          errors.push({ path: `${sat}.quote`, code: "extract/quote", message: `support.quote is not a verbatim substring of seq ${sup.seq}: ${JSON.stringify(String(sup.quote).slice(0, 50))}` });
+        }
+      }
+    }
+  });
+  if (Number.isInteger(sample?.limit) && sample.limit >= 0 && a.length > sample.limit) {
+    errors.push({ code: "extract/limit", path: "", message: `extraction returned ${a.length} claims > limit ${sample.limit}` });
+  }
+  return { ok: errors.length === 0, errors };
 }

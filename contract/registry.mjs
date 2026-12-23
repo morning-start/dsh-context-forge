@@ -10,16 +10,16 @@
  *   · list(kind)：返回按 id 排好序的描述符数组（浅拷贝，不可被调用方改内部表）；
  *   · 不提供"注册后修改"——要改就重新定义、重新注册（version 也应跟着变）。
  */
-import { ContractError, PROVIDER_KINDS, defineCompressionAlgorithm, defineMemoryAlgorithm } from "./provider.mjs";
+import { ContractError, PROVIDER_KINDS, defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "./provider.mjs";
 
-const DEFINE = { compression: defineCompressionAlgorithm, memory: defineMemoryAlgorithm };
+const DEFINE = { compression: defineCompressionAlgorithm, memory: defineMemoryAlgorithm, extraction: defineExtractionAlgorithm };
 
 /**
- * @param {{compression?: any[], memory?: any[]}} [seed]
+ * @param {{compression?: any[], memory?: any[], extraction?: any[]}} [seed]
  */
 export function createRegistry(seed = {}) {
-  /** @type {{compression: Map<string, any>, memory: Map<string, any>}} */
-  const tables = { compression: new Map(), memory: new Map() };
+  /** @type {Record<string, Map<string, any>>} */
+  const tables = Object.fromEntries(PROVIDER_KINDS.map((kind) => [kind, new Map()]));
 
   /** @param {"compression"|"memory"} kind @param {any} def */
   function register(kind, def) {

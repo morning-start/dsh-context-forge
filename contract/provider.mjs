@@ -1,7 +1,7 @@
 /**
  * contract/provider.mjs —— 算法提供方的契约（port）。
  *
- * 两种端口各有一个定义函数；描述符（descriptor）就是"一个算法"的全部对外声明，
+ * 三种端口（compression / memory / extraction）各有一个定义函数；描述符（descriptor）就是"一个算法"的全部对外声明，
  * 宿主只通过 run(input) 调它，不关心内部实现。
  *
  *   compression: { id, version, title, description?, deterministic, usesModel, lossless?, run({events, graph, episode, budgetTokens, ...}) → digest }
@@ -17,7 +17,7 @@
  */
 import { DIGEST_ROLES, DIGEST_MODES } from "./names.mjs";
 
-export const PROVIDER_KINDS = Object.freeze(["compression", "memory"]);
+export const PROVIDER_KINDS = Object.freeze(["compression", "memory", "extraction"]);
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 export class ContractError extends Error {
@@ -120,4 +120,14 @@ export function defineCompressionAlgorithm(def) {
 /** @param {any} def */
 export function defineMemoryAlgorithm(def) {
   return define("memory", def);
+}
+
+/**
+ * 写侧（v1.7）：记忆提取算法 —— 把会话事件变成待写入记忆的 claims[]。
+ *   extraction: { id, version, title, summary?, description?, bestFor?, deterministic, usesModel, run({events, episode, scopeKey, budgetTokens, limit, now}) → claims[] }
+ * 每条 claim 走既有 claim 形状（id, kind, scopeKey, support[{episode,seq,quote}]）；support.quote 必须逐字来自事件原文。
+ * @param {any} def
+ */
+export function defineExtractionAlgorithm(def) {
+  return define("extraction", def);
 }
