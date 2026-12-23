@@ -17,18 +17,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closedSet } from "@morning-start/dsh-context-forge-contract/names.mjs";
-import { validateGraph } from "@morning-start/dsh-context-forge-contract/validate.mjs";
-import { scanGraphRoot } from "@morning-start/dsh-context-forge-contract/scan-graphs.mjs";
-import { PROVIDER_KINDS } from "@morning-start/dsh-context-forge-contract/provider.mjs";
+import { closedSet } from "@morning-start/dsh-context-forge-core/contract/names.mjs";
+import { validateGraph } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
+import { scanGraphRoot } from "@morning-start/dsh-context-forge-core/contract/scan-graphs.mjs";
+import { PROVIDER_KINDS } from "@morning-start/dsh-context-forge-core/contract/provider.mjs";
 import { BUILTIN } from "@morning-start/dsh-context-forge-core/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
-/** workspace 包名 → 目录（v1.9.2 拆包后，裸包名 import 也要算可达）。 */
+/** workspace 包名 → 目录（v1.9.2 拆包后：只读 core 一层[内含 contract/ 与 algorithms/]；裸包名 import 也要算可达）。 */
 const WORKSPACE_PACKAGES = {
-  "@morning-start/dsh-context-forge-contract": path.join(repoRoot, "packages", "contract"),
   "@morning-start/dsh-context-forge-core": path.join(repoRoot, "packages", "core"),
 };
 const ROOT_PACKAGE = "@morning-start/dsh-context-forge";
@@ -59,7 +58,7 @@ const data = {
 const kinds = scan.kinds;
 const violations = scan.violations;
 
-const wiringPath = args.wiring ? path.resolve(String(args.wiring)) : path.join(repoRoot, "packages", "contract", "wiring.json");
+const wiringPath = args.wiring ? path.resolve(String(args.wiring)) : path.join(repoRoot, "packages", "core", "contract", "wiring.json");
 const wiringCfg = readJson(wiringPath);
 const ratchet = wiringCfg?.ratchet ?? {};
 const unsettled = kinds.residue + kinds.candidate;
@@ -110,7 +109,7 @@ pushSection("B. 契约校验", [
 ]);
 
 // ── C 名字扫描 ─────────────────────────────────────────────────────────────
-  const drift = diffJson(readJson(path.join(repoRoot, "packages", "contract", "closed-set.json")), closedSet());
+  const drift = diffJson(readJson(path.join(repoRoot, "packages", "core", "contract", "closed-set.json")), closedSet());
 pushSection("C. 封闭集漂移", [
   {
     name: "closed-set.json ≡ names.mjs",
@@ -279,7 +278,7 @@ function scanWiring() {
   }
 
   const production = [
-    ...listFiles(path.join(repoRoot, "packages", "contract"), (n) => n.endsWith(".mjs")),
+    ...listFiles(path.join(repoRoot, "packages", "core", "contract"), (n) => n.endsWith(".mjs")),
     ...listFiles(path.join(repoRoot, "packages", "core"), (n) => n.endsWith(".mjs")),
     ...listFiles(path.join(repoRoot, "scripts"), (n) => n.endsWith(".mjs")),
   ];

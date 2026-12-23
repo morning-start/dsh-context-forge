@@ -73,3 +73,31 @@ dsh-context-forge/                    [根] @morning-start/dsh-context-forge 0.1
 - 不引入 TypeScript / turborepo / changesets。
 - 不迁 docs 里的历史路径（旧台账保留当时记录；README 已更新为新路径）。
 - 不改任何运行时行为（契约版本、状态/存储路径、设置页文案都不动）。
+
+## 6 · 修订（2026-12-23 晚）：合并为一个共享核心子包 `-core`（D-137）
+
+用户问「有必要去分开这个契约和核心，分成两个子包吗？还是说一个包就够了？」——结论：**一个包就够**（现阶段）。
+
+- **为什么不拆两个**：
+  1. 没有真实消费者「只用 contract、不用 builtins」：我们自己的根主包两者都用；longmemory 只用 `claimsGate`（经根 `./contract` 旧出口，不直接依赖子包）；
+  2. 拆两个的代价是实的：两次 `pnpm publish`（contract → core → root）、两个版本要与 `CONTRACT_VERSION`/根版本对齐、workspace 依赖链两跳；而收益只是 contract 包小 ~12KB；
+  3. 分层仍然要，但可以是**包内目录 + 边界测试**：`packages/core/contract/`（零跨层依赖）、`packages/core/algorithms/`（只 import `../contract/…`），
+     `test/workspace-structure.test.mjs` 把「contract 只 import node:/./…；algorithms 只 import ../contract/ 或 node:；根不引用旧包名」变成可红的断言；
+  4. 以后真有第三方只依赖契约：`contract/` 已自包含（零外层 import），原样 `git mv` 成 `packages/contract` 即可（exports 已经按 `./contract/*`、`./algorithms/*` 分开）。
+- **合并后布局**：
+
+```
+packages/core/                     @morning-start/dsh-context-forge-core 0.1.0（唯一子包，无 dependencies）
+├─ index.mjs                       export * from "./algorithms/index.mjs"
+├─ contract/                       原 packages/contract/*（含 index.mjs、closed-set.json、schema.json、wiring.json、fixtures/）
+└─ algorithms/                     原 packages/core/*.mjs（FFE/UCF/LCR/RPR/UCE + index.mjs）
+```
+
+- **包名/版本**：保留 `@morning-start/dsh-context-forge-core`（0.1.0）；`@morning-start/dsh-context-forge-contract` 这个包名**取消未发布**（从未上 npm；只存在了 1 个提交）。
+  根 `dependencies` 只剩 `"@morning-start/dsh-context-forge-core": "workspace:*"`。
+- **core exports**：`"."`→`./index.mjs`、`"./index.mjs"`→`./index.mjs`、`"./contract"`→`./contract/index.mjs`、`"./contract/*"`→`./contract/*`、`"./algorithms"`→`./algorithms/index.mjs`、`"./algorithms/*"`→`./algorithms/*`、`"./package.json"`。
+- **import 改写**（31 个文件）：根 `…-contract/x.mjs` → `…-core/contract/x.mjs`；根 `…-core/<alg>.mjs` → `…-core/algorithms/<alg>.mjs`；`packages/core/algorithms/*` 的 `…-contract/x` → `../contract/x`；`packages/core/index.mjs` 只重导出 algorithms（根 index.js 的 `@…-core/index.mjs` 不变）；root `contract-shim.mjs` → `export * from "@morning-start/dsh-context-forge-core/contract/index.mjs"`。
+- **门禁**：`scripts/wiring.mjs` 的 `WORKSPACE_PACKAGES` 只留 core 一项（`-core/contract/...`、`-core/algorithms/...` 无需单独映射，按 core + 剩余路径解析）；生产目录 `packages/core/**/*.mjs`（递归已覆盖新 contract/algorithms）；`wiring.json` keep 路径 → `packages/core/contract/...`；`gen-closed-set.mjs` 目标 → `packages/core/contract/closed-set.json`；测试 literal 路径 → `packages/core/contract/...`。
+- **验证**：`pnpm install`（2 workspace projects）→ `pnpm test` **201 pass / 0 fail**（原 198 + workspace-structure 3 条新断言）；`pnpm run gate` PASS · unsettled=9 · todo=3；`wiring --root packages/core/contract/fixtures` PASS · unsettled=4（D 段 75 可达 / keep 0；E 段同前）；`pnpm pack`：root deps 只有 `core: "0.1.0"`（68 项），core 包 38 项含 contract/names.mjs 与 algorithms/index.mjs。
+- **未发布**：用户明确「暂时不发布契约和核心」；npm 上 latest 仍 0.1.2（拆包前单包）。`-contract` 包名从未发布。
+- **仍然不做**：TypeScript / turborepo / changesets；按包拆 test 目录；发布。

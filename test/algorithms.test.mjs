@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { compressSession, pickQuoteLine, name as COMP_NAME } from "@morning-start/dsh-context-forge-core/compression-failure-first.mjs";
-import { recall, tokenize, name as MEM_NAME } from "@morning-start/dsh-context-forge-core/memory-lexical.mjs";
-import { validateDigest, validateRecall, verifyDigest, validate } from "@morning-start/dsh-context-forge-contract/validate.mjs";
+import { compressSession, pickQuoteLine, name as COMP_NAME } from "@morning-start/dsh-context-forge-core/algorithms/compression-failure-first.mjs";
+import { recall, tokenize, name as MEM_NAME } from "@morning-start/dsh-context-forge-core/algorithms/memory-lexical.mjs";
+import { validateDigest, validateRecall, verifyDigest, validate } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
 import { BUILTIN, DEFAULT_COMPRESSION, DEFAULT_MEMORY, REGISTRY } from "@morning-start/dsh-context-forge-core/index.mjs";
-import { checkExtractionConformance } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
+import { checkExtractionConformance } from "@morning-start/dsh-context-forge-core/contract/conformance.mjs";
 
 const ev = (seq, type, text, extra = {}) => ({ type, seq, time: seq, data: extra.data ?? (type === "user/message" ? { content: [{ type: "text", text }], ...(extra.kind ? { source: { kind: extra.kind } } : {}) } : { message: { content: [{ type: "text", text }] } }) });
 
@@ -135,7 +135,7 @@ test("validateRecall 拒绝坏 cite / 坏 kind", () => {
   assert.ok(validateRecall(badCite).errors.some((e) => e.code === "recall/cite"));
 });
 test("v1.6 digest：covers = 输入事件 seq 区间；failure 项带 ref.edgeId；user 项不带 ref", async () => {
-  const { compressUserConstraintFirst } = await import("@morning-start/dsh-context-forge-core/compression-user-constraint-first.mjs");
+  const { compressUserConstraintFirst } = await import("@morning-start/dsh-context-forge-core/algorithms/compression-user-constraint-first.mjs");
   const events = [
     ev(3, "user/message", "真实用户的目标约束：不要动 app/"),
     ev(10, "tool/result", "boom\nerror: real failure\n[exit code: 1]"),

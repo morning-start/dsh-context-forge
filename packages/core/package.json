@@ -1,7 +1,7 @@
 {
   "name": "@morning-start/dsh-context-forge-core",
   "version": "0.1.0",
-  "description": "Context Forge 内置算法与注册表：压缩 FFE/UCF、召回 LCR/RPR、提取 UCE —— 零依赖、确定性、不调模型；只依赖 contract 包",
+  "description": "Context Forge 共享核心（一包两层）：contract = 封闭集/校验/JSON Schema/作用域/端口/注册表/一致性/自动策略纯函数；algorithms = 内置压缩 FFE/UCF、召回 LCR/RPR、提取 UCE 与 REGISTRY —— 零第三方依赖、不 import DSH",
   "author": "morning-start",
   "repository": {
     "type": "git",
@@ -14,15 +14,18 @@
   },
   "type": "module",
   "license": "MIT",
-  "dependencies": {
-    "@morning-start/dsh-context-forge-contract": "workspace:*"
-  },
   "exports": {
     ".": "./index.mjs",
-    "./*.mjs": "./*.mjs",
+    "./index.mjs": "./index.mjs",
+    "./contract": "./contract/index.mjs",
+    "./contract/*": "./contract/*",
+    "./algorithms": "./algorithms/index.mjs",
+    "./algorithms/*": "./algorithms/*",
     "./package.json": "./package.json"
   },
   "files": [
-    "*.mjs"
+    "index.mjs",
+    "contract",
+    "algorithms"
   ]
 }

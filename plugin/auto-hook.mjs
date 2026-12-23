@@ -33,13 +33,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { DEFAULT_AUTO_POLICY, validateAutoPolicy, shouldAutoCompress, recordAutoRun } from "@morning-start/dsh-context-forge-contract/auto.mjs";
-import { middleTokens, digestBudgetTokens, netSaving } from "@morning-start/dsh-context-forge-contract/auto-range.mjs";
+import { DEFAULT_AUTO_POLICY, validateAutoPolicy, shouldAutoCompress, recordAutoRun } from "@morning-start/dsh-context-forge-core/contract/auto.mjs";
+import { middleTokens, digestBudgetTokens, netSaving } from "@morning-start/dsh-context-forge-core/contract/auto-range.mjs";
 import { planSurfaceReplacement } from "./surface-range.mjs";
-import { renderDigestMessage, renderDigestText, hasDigestMessage } from "@morning-start/dsh-context-forge-contract/digest-message.mjs";
-import { validateDigest, verifyDigest } from "@morning-start/dsh-context-forge-contract/validate.mjs";
-import { effectiveSelection } from "@morning-start/dsh-context-forge-contract/catalog.mjs";
-import { estimateTokens } from "@morning-start/dsh-context-forge-contract/tokens.mjs";
+import { renderDigestMessage, renderDigestText, hasDigestMessage } from "@morning-start/dsh-context-forge-core/contract/digest-message.mjs";
+import { validateDigest, verifyDigest } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
+import { effectiveSelection } from "@morning-start/dsh-context-forge-core/contract/catalog.mjs";
+import { estimateTokens } from "@morning-start/dsh-context-forge-core/contract/tokens.mjs";
 import {
   initialState, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, safeSessionId,
 } from "./auto-state.mjs";

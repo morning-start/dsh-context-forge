@@ -15,9 +15,9 @@
  *
  * 确定性：`now` 必须由宿主经 input 传入（不给就不衰减）——不读系统时钟，两次调用结果一致。
  */
-import { CLAIM_KINDS } from "@morning-start/dsh-context-forge-contract/names.mjs";
-import { estimateTokens } from "@morning-start/dsh-context-forge-contract/tokens.mjs";
-import { isScopeVisible } from "@morning-start/dsh-context-forge-contract/scope.mjs";
+import { CLAIM_KINDS } from "../contract/names.mjs";
+import { estimateTokens } from "../contract/tokens.mjs";
+import { isScopeVisible } from "../contract/scope.mjs";
 import { tokenize } from "./memory-lexical.mjs";
 
 export const name = "rule-recency-recall";

@@ -23,8 +23,8 @@
  *
  * 本文件只做「读 surface → 选区间 → 返回 seq 边界」，不写、不抛：任何异常 → `{ok:false}`。
  */
-import { selectReplaceRange } from "@morning-start/dsh-context-forge-contract/auto-range.mjs";
-import { isDigestMessage } from "@morning-start/dsh-context-forge-contract/digest-message.mjs";
+import { selectReplaceRange } from "@morning-start/dsh-context-forge-core/contract/auto-range.mjs";
+import { isDigestMessage } from "@morning-start/dsh-context-forge-core/contract/digest-message.mjs";
 
 /** 从一条 session 事件导出它模型可见的消息（与 host 的 deriveEventMessage 同口径的兜底）。 */
 function rawMessageOfEvent(event) {

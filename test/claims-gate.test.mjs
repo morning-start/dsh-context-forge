@@ -6,8 +6,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { claimsGate } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
-import { extractUserConstraints } from "@morning-start/dsh-context-forge-core/extraction-constraint.mjs";
+import { claimsGate } from "@morning-start/dsh-context-forge-core/contract/conformance.mjs";
+import { extractUserConstraints } from "@morning-start/dsh-context-forge-core/algorithms/extraction-constraint.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");

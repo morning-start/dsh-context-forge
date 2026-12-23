@@ -8,7 +8,7 @@ import {
   tickMemoryCounter,
   memoryDue,
   applyMemoryRunOutcome,
-} from "@morning-start/dsh-context-forge-contract/memory-auto.mjs";
+} from "@morning-start/dsh-context-forge-core/contract/memory-auto.mjs";
 
 const ticks = (n, which) => {
   let s = emptyMemoryRunState();

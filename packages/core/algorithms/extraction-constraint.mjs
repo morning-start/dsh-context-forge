@@ -18,7 +18,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { eventText, normalizeText } from "@morning-start/dsh-context-forge-contract/session-log.mjs";
+import { eventText, normalizeText } from "../contract/session-log.mjs";
 
 export const name = "user-constraint-extractive";
 export const version = 1;

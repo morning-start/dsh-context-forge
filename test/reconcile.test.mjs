@@ -12,6 +12,7 @@ const repoRoot = path.resolve(here, "..");
 const fixtureGraph = path.join(
   repoRoot,
   "packages",
+  "core",
   "contract",
   "fixtures",
   "sessions",

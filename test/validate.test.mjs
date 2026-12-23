@@ -11,8 +11,8 @@ import {
   validateRoots,
   validateSettled,
   validateBudget,
-} from "@morning-start/dsh-context-forge-contract/validate.mjs";
-import { ERROR_CODES, EDGE_RESULTS, NODE_KINDS } from "@morning-start/dsh-context-forge-contract/names.mjs";
+} from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
+import { ERROR_CODES, EDGE_RESULTS, NODE_KINDS } from "@morning-start/dsh-context-forge-core/contract/names.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -146,7 +146,7 @@ test("垃圾输入不抛异常", () => {
 });
 
 test("校验器里出现的每个 code 都在封闭集里登记过", () => {
-  const src = fs.readFileSync(path.join(repoRoot, "packages", "contract", "validate.mjs"), "utf8");
+  const src = fs.readFileSync(path.join(repoRoot, "packages", "core", "contract", "validate.mjs"), "utf8");
   const codes = new Set([...src.matchAll(/code:\s*"([^"]+)"/g)].map((m) => m[1]));
   assert.ok(codes.size >= 10, `expected many codes, got ${codes.size}`);
   for (const code of codes) {
@@ -155,8 +155,8 @@ test("校验器里出现的每个 code 都在封闭集里登记过", () => {
 });
 
 test("schema.json 不复制枚举，且每个 $ref 都能在 closed-set 里解析", () => {
-  const schema = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "contract", "schema.json"), "utf8"));
-  const closed = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "contract", "closed-set.json"), "utf8"));
+  const schema = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "core", "contract", "schema.json"), "utf8"));
+  const closed = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "core", "contract", "closed-set.json"), "utf8"));
   const serialized = JSON.stringify(schema);
   for (const name of EDGE_RESULTS) {
     assert.equal(serialized.includes(`"${name}"`), false, `schema.json copied enum value ${name}`);

@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { checkClaims } from "@morning-start/dsh-context-forge-contract/claims.mjs";
+import { checkClaims } from "@morning-start/dsh-context-forge-core/contract/claims.mjs";
 
 /**
  * @param {{claimsFile?: string, graphRoot?: string}} [opts]

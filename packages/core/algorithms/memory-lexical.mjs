@@ -14,9 +14,9 @@
  *   · 活性：`invalidated` / `stale` / `disputed` 默认不召回（被遮蔽的记忆不该再递出去）；
  *   · 预算：按分数从高到低装，装不下就停并记 `dropped.count`，不静默截断。
  */
-import { CLAIM_KINDS } from "@morning-start/dsh-context-forge-contract/names.mjs";
-import { estimateTokens } from "@morning-start/dsh-context-forge-contract/tokens.mjs";
-import { isScopeVisible } from "@morning-start/dsh-context-forge-contract/scope.mjs";
+import { CLAIM_KINDS } from "../contract/names.mjs";
+import { estimateTokens } from "../contract/tokens.mjs";
+import { isScopeVisible } from "../contract/scope.mjs";
 
 export const name = "lexical-claim-recall";
 export const version = 1;

@@ -6,11 +6,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { scanGraphRoot } from "@morning-start/dsh-context-forge-contract/scan-graphs.mjs";
+import { scanGraphRoot } from "@morning-start/dsh-context-forge-core/contract/scan-graphs.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const fixtures = path.join(repoRoot, "packages", "contract", "fixtures");
+const fixtures = path.join(repoRoot, "packages", "core", "contract", "fixtures");
 
 /** @returns {{dir: string}} */
 function tempRoot() {
@@ -58,7 +58,7 @@ function runGate(args) {
 }
 
 test("CLI 在夹具 root 上 PASS（exit 0）", () => {
-  const res = runGate(["--root", "packages/contract/fixtures"]);
+  const res = runGate(["--root", "packages/core/contract/fixtures"]);
   assert.equal(res.code, 0, res.stdout);
   assert.match(res.stdout, /result: PASS/);
   assert.match(res.stdout, /unsettled=/);
@@ -74,7 +74,7 @@ test("CLI 在坏图 root 上 FAIL（exit 1）", () => {
 });
 
 test("CLI --json 输出可机读的四数", () => {
-  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "packages/contract/fixtures", "--json"], {
+  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "packages/core/contract/fixtures", "--json"], {
     cwd: repoRoot,
     encoding: "utf8",
   });
@@ -85,7 +85,7 @@ test("CLI --json 输出可机读的四数", () => {
   assert.equal(typeof report.ratchet.maxUnsettled, "number");
 });
 test("E 段 · 写侧能力：extraction providers/callers 可机读，与 wiring.json 的 capability 声明一致", () => {
-  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "packages/contract/fixtures", "--json"], {
+  const stdout = execFileSync(process.execPath, ["scripts/wiring.mjs", "--check", "--root", "packages/core/contract/fixtures", "--json"], {
     cwd: repoRoot,
     encoding: "utf8",
   });
@@ -101,11 +101,11 @@ test("E 段 · 写侧能力：extraction providers/callers 可机读，与 wirin
 });
 
 test("E 段 · 把 capability 声明写错（谎称 providers=0，实际 1）→ gate 红（exit 1）", () => {
-  const cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "contract", "wiring.json"), "utf8"));
+  const cfg = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages", "core", "contract", "wiring.json"), "utf8"));
   cfg.capability.extraction.providers = 0;
   const tmp = path.join(tempRoot().dir, "wiring-bad.json");
   fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2));
-  const res = runGate(["--root", "packages/contract/fixtures", "--wiring", tmp]);
+  const res = runGate(["--root", "packages/core/contract/fixtures", "--wiring", tmp]);
   assert.equal(res.code, 1, res.stdout);
   assert.match(res.stdout, /result: FAIL/);
   assert.match(res.stdout, /写侧能力 extraction/);

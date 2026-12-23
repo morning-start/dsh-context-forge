@@ -10,9 +10,9 @@ import {
   workspaceScopeKey,
   userScopeKey,
   isUnknownScope,
-} from "@morning-start/dsh-context-forge-contract/scope.mjs";
-import { validateClaim } from "@morning-start/dsh-context-forge-contract/validate.mjs";
-import { closedSet, CONTRACT_VERSION, ERROR_CODES } from "@morning-start/dsh-context-forge-contract/names.mjs";
+} from "@morning-start/dsh-context-forge-core/contract/scope.mjs";
+import { validateClaim } from "@morning-start/dsh-context-forge-core/contract/validate.mjs";
+import { closedSet, CONTRACT_VERSION, ERROR_CODES } from "@morning-start/dsh-context-forge-core/contract/names.mjs";
 
 test("scope 规范化：w: 路径体（盘符小写、\\→/、去尾斜杠、保路径大小写）；u: 全小写", () => {
   assert.equal(normalizeScopeKey("D:\\Work\\Demo\\"), "w:d:/Work/Demo");
