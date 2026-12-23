@@ -19,7 +19,7 @@ import { defaultSelection, resolveSelection } from "./selection.mjs";
 import { validate } from "./validate.mjs";
 
 const OPPOSITE = { compression: "memory", memory: "compression" };
-const KIND_TITLES = { compression: "压缩算法", memory: "记忆算法" };
+const KIND_TITLES = { compression: "压缩算法", memory: "记忆算法", extraction: "记忆提取" };
 
 /**
  * @param {any} registry
@@ -69,7 +69,7 @@ export function buildCatalog(registry, { selection = null } = {}) {
     return entry;
   };
 
-  const sections = ["compression", "memory"].map((kind) => ({
+  const sections = ["compression", "memory", "extraction"].map((kind) => ({
     kind,
     title: KIND_TITLES[kind],
     algorithms: registry.list(kind).map((d) => describe(kind, d)),
@@ -101,7 +101,9 @@ export function effectiveSelection(registry, selection) {
   if (!validate("selection", selection).ok) return { selection: fallback, saved: false };
   try {
     resolveSelection(selection, registry);
-    return { selection: { compression: selection.compression, memory: selection.memory }, saved: true };
+    const out = { compression: selection.compression, memory: selection.memory };
+    if (typeof selection.extraction === "string" && selection.extraction !== "") out.extraction = selection.extraction;
+    return { selection: out, saved: true };
   } catch {
     return { selection: fallback, saved: false };
   }

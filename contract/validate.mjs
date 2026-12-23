@@ -494,6 +494,13 @@ export function validateSelection(selection) {
       errors.push({ path: kind, code: `selection/${kind}`, message: `selection.${kind} must be a kebab-case algorithm id, got ${JSON.stringify(id)}` });
     }
   }
+  // v1.7-b：extraction 可选；缺省 / null / 空串 = 不提取（旧 {compression,memory} 仍合法）。
+  const extraction = selection.extraction;
+  if (extraction !== undefined && extraction !== null && extraction !== "") {
+    if (typeof extraction !== "string" || !ID_PATTERN.test(extraction)) {
+      errors.push({ path: "extraction", code: "selection/extraction", message: `selection.extraction must be a kebab-case algorithm id when present, got ${JSON.stringify(extraction)}` });
+    }
+  }
   return result(errors);
 }
 

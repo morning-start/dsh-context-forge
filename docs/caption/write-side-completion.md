@@ -26,7 +26,7 @@
 ## Plan
 
 - [x] 1. Batch 0 · 写侧接线闸：`scripts/wiring.mjs` E 段（扫 `extraction` 的 providers / callers）、`contract/wiring.json` 加 `capability` + todo `extraction-unwired` + `maxTodo 3→4`、测试 | gate: `npm run gate` 出现 `extraction: providers=0 callers=0`；改声明为 1 → 红；`npm test` 绿（entry 1）
-- [ ] 2. Batch 1 · extraction 位：`validate/selection/catalog` 支持可选 `selection.extraction`；目录第三段「记忆提取」+ 空态；`plugin/api.mjs` 存/读；`client.js` 第三段 | gate: `sections.length===3`、旧 selection ok、新 selection 可解析、页面空态断言 | deps: 1
+- [x] 2. Batch 1 · extraction 位：`validate/selection/catalog` 支持可选 `selection.extraction`；目录第三段「记忆提取」+ 空态；`plugin/api.mjs` 存/读；`client.js` 第三段 | gate: `sections.length===3`、旧 selection ok、新 selection 可解析、页面空态断言 | deps: 1（entry 2）
 - [ ] 3. Batch 2 · 内置 `user-constraint-extractive` v1（deterministic, usesModel:false）注册进 `BUILTIN.extraction` | gate: `REGISTRY.ids("extraction")` 非空、`checkExtractionConformance` 绿 | deps: 1
 - [ ] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3
 - [ ] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3
@@ -40,4 +40,12 @@
 - Decided: 在 `wiring.mjs` 加 **E 段（写侧能力）**：`providers = BUILTIN[kind].length`；`callers = index.js / plugin/** / scripts/** 里含 `select("<kind>"` 或 `register("<kind>"` 的文件数`（`contract/` 的通用解析与 `algorithms/` 的默认选择不算「有人真的用了它」）。`contract/wiring.json` 加 `capability` 声明（compression 2/1 · memory 2/0 · extraction 0/0）、todo `extraction-unwired`、`maxTodo 3→4` 作为新基线；**声明 ≠ 实际 → 红**；`extraction-unwired` 的 todo 与「未接（providers 或 callers 为 0）」不一致 → 红；加 `--wiring <file>` 便于用篡改副本测红。
 - Did: 改 `scripts/wiring.mjs`（imports `PROVIDER_KINDS`/`BUILTIN`；`scanCapability()`；E 段 4 行 item）、`contract/wiring.json`、`test/wiring.test.mjs`（+2 用例：E 段可机读 0/0 且 ok；篡改副本 providers=1 → exit 1）。
 - Evidence: `npm test` → **tests 146 · pass 146 · fail 0**；`npm run gate` → **PASS · todo=4**，E 段：`compression providers=2 callers=1` / `memory providers=2 callers=0` / `extraction providers=0 callers=0` / `extraction-unwired 的 todo 与现状一致` 全绿；篡改声明 → exit 1（新测试断言 `result: FAIL`）。
+- Outcome: done
+
+## 2. Batch 1 · selection/catalog/设置页的 extraction 位
+
+- Saw: `validateSelection` 只循环 `["compression","memory"]`（`contract/validate.mjs:490-491`）；`resolveSelection` 只返回两类（`contract/selection.mjs:30-33`）；`catalog.mjs:72` 的 sections 写死两段；`plugin/api.mjs:74` 只写两个字段；client 的 `onPick` 重建对象时会丢掉第三类。
+- Decided: `selection.extraction` 作为**可选**字段（缺省 / null / "" = 不提取）；无效 kebab → 新码 `selection/extraction`；未知 id 由 `resolveSelection` → `selection/unknown`；`defaultSelection` 仍只选 compression/memory（不默认启用提取，D-107）；catalog 加第三段「记忆提取」（今日 0 个内置 → `algorithms: []`，页面渲染空态）；`effectiveSelection` 把保存的 extraction 带回来；api save 落盘第三个字段；client：`sectionHint.extraction`、lead 文案、`onPick` 保留 extraction、保存状态行、`.cmc-empty` 空态 div（`data-cmc-empty="extraction"`）。
+- Did: 改 `contract/names.mjs`（+ `selection/extraction` 码，73→74，`closed-set.json` 重生成）、`contract/validate.mjs`、`contract/selection.mjs`、`contract/catalog.mjs`、`plugin/api.mjs`、`client.js`；测试改 `catalog.test`（sections 2→3）、`plugin-api.test`（kinds 含 extraction），加 `contract.test` 的「extraction 可选/坏 id/未知 id」条；client-smoke needles 加「记忆提取」「cmc-empty」。
+- Evidence: `npm test` → **148 pass / 0 fail**；`npm run gate` → PASS，E 段仍 0/0 与 todo 在册；`buildCatalog(REGISTRY).sections.length === 3`、第三段 `algorithms=[]`；旧两字段 selection 仍 `ok:true`；`{…, extraction:"Bad ID"}` → `selection/extraction`；`extraction:"nope"` → `selection/unknown`。
 - Outcome: done

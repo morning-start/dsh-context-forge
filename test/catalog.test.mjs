@@ -8,10 +8,11 @@ import { BUILTIN } from "../algorithms/index.mjs";
 
 test("目录：两个 section，压缩在上面、记忆在下面", () => {
   const cat = buildCatalog(REGISTRY);
-  assert.equal(cat.sections.length, 2);
-  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory"]);
+  assert.equal(cat.sections.length, 3);
+  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory", "extraction"]);
   assert.equal(cat.sections[0].title, "压缩算法");
   assert.equal(cat.sections[1].title, "记忆算法");
+  assert.equal(cat.sections[2].title, "记忆提取");
   assert.deepEqual(cat.sections[0].algorithms.map((a) => a.id), ["failure-first-extractive", "user-constraint-first"]);
   assert.deepEqual(cat.sections[1].algorithms.map((a) => a.id), ["lexical-claim-recall", "rule-recency-recall"]);
 });
@@ -125,4 +126,11 @@ test("目录 v1.6-c：压缩算法条目带 mode（缺省 extractive，generativ
   const reg = createRegistry({ compression: [{ id: "gen-x", version: 1, title: "x", deterministic: false, usesModel: true, mode: "generative", run: () => ({}) }], memory: [] });
   const c2 = buildCatalog(reg);
   assert.equal(c2.sections[0].algorithms[0].mode, "generative");
+});
+
+test("目录 v1.7-b：第三段「记忆提取」；无 provider 时 algorithms=[]（空态由设置页渲染）", () => {
+  const cat = buildCatalog(REGISTRY);
+  assert.equal(cat.sections[2].kind, "extraction");
+  assert.equal(cat.sections[2].title, "记忆提取");
+  assert.deepEqual(cat.sections[2].algorithms, [], "Batch 1 时点：0 个内置提取器");
 });

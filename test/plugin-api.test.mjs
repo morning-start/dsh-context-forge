@@ -43,7 +43,7 @@ test("state：没保存过 → selection 是默认，saved:false；目录带 4 �
   assert.equal(out.body.saved, false);
   assert.deepEqual(out.body.selection, { ...DEFAULT_SELECTION });
   const cat = out.body.catalog;
-  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory"]);
+  assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory", "extraction"]);
   const ffe = cat.sections[0].algorithms.find((a) => a.id === "failure-first-extractive");
   assert.ok(ffe.recommendation && ffe.recommendation.id === "lexical-claim-recall");
   const ucf = cat.sections[0].algorithms.find((a) => a.id === "user-constraint-first");

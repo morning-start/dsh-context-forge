@@ -308,3 +308,16 @@ test("写侧 v1.7：defineExtractionAlgorithm / registry 支持第三类 kind（
   assert.equal(defineExtractionAlgorithm(def).id, "x-good");
   assert.throws(() => defineExtractionAlgorithm({ ...def, id: "Bad ID" }), (e) => e.code === "provider/invalid");
 });
+
+test("v1.7-b selection：extraction 可选（缺省/null/空串 = 不提取）；坏 id → selection/extraction；未知 id → selection/unknown", () => {
+  const two = { compression: "failure-first-extractive", memory: "lexical-claim-recall" };
+  assert.equal(validate("selection", two).ok, true, "旧两字段对象仍合法");
+  assert.equal(validate("selection", { ...two, extraction: null }).ok, true);
+  assert.equal(validate("selection", { ...two, extraction: "" }).ok, true);
+  const bad = validate("selection", { ...two, extraction: "Bad ID" });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.errors[0].code, "selection/extraction");
+  assert.equal(bad.errors[0].path, "extraction");
+  assert.equal(validate("selection", { ...two, extraction: "some-extractor" }).ok, true);
+  assert.throws(() => resolveSelection({ ...two, extraction: "nope" }, REGISTRY), (e) => e.code === "selection/unknown");
+});

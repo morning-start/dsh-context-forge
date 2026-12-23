@@ -71,7 +71,9 @@ export function handleApi(input, { home, registry }) {
       fs.mkdirSync(home, { recursive: true });
       const file = selectionPath(home);
       const tmp = `${file}.tmp-${process.pid}`;
-      fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, selection: { compression: selection.compression, memory: selection.memory } }, null, 2)}\n`, "utf8");
+      const savedSelection = { compression: selection.compression, memory: selection.memory };
+      if (typeof selection.extraction === "string" && selection.extraction !== "") savedSelection.extraction = selection.extraction;
+      fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, selection: savedSelection }, null, 2)}\n`, "utf8");
       fs.renameSync(tmp, file);
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };

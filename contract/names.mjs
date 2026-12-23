@@ -125,6 +125,7 @@ export const ERROR_CODES = Object.freeze([
   "provider/unknown-kind",
   "selection/compression",
   "selection/memory",
+  "selection/extraction",
   "selection/unknown",
   "conformance/throw",
   "conformance/nondeterministic",

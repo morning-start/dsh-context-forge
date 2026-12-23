@@ -2,10 +2,10 @@
  * contract/selection.mjs —— 把"用户选了哪个算法"解析成注册表里的描述符。
  *
  * 这是"让用户自行选择"的契约面：
- *   selection = { compression: "<id>", memory: "<id>" }
+ *   selection = { compression: "<id>", memory: "<id>", extraction?: "<id>" }   （v1.7-b：extraction 可选）
  *
  *   validate("selection", selection)    → 形状（两个 kebab-case id）
- *   resolveSelection(selection, registry) → { compression: descriptor, memory: descriptor }
+ *   resolveSelection(selection, registry) → { compression: descriptor, memory: descriptor, extraction?: descriptor }
  *     形状不对 → 抛 ContractError（code 来自 validate：selection/compression 或 selection/memory）
  *     形状对但 id 不存在 → 抛 ContractError（selection/unknown，来自 registry.select）
  *   defaultSelection(registry)          → 不指定时用的：每类取**按 id 排序的第一个**（内置只有一个时就是它）
@@ -26,11 +26,14 @@ export function resolveSelection(selection, registry) {
     const first = check.errors[0];
     throw new ContractError(first.code, first.message, first.path);
   }
-  const sel = /** @type {{compression:string, memory:string}} */ (selection);
-  return {
+  const sel = /** @type {{compression:string, memory:string, extraction?:string|null}} */ (selection);
+  const out = {
     compression: registry.select("compression", sel.compression),
     memory: registry.select("memory", sel.memory),
   };
+  // v1.7-b：extraction 是可选字段（缺省 / null / "" = 不提取）；给了就必须在 extraction 表里存在。
+  if (typeof sel.extraction === "string" && sel.extraction !== "") out.extraction = registry.select("extraction", sel.extraction);
+  return out;
 }
 
 /**

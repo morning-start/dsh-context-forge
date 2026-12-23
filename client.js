@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
       ".cmc-trigger{font-size:12px;opacity:.8}",
       ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
       ".cmc-desc{font-size:12px;opacity:.72}",
+      ".cmc-empty{font-size:12px;opacity:.75;border:1px dashed rgba(127,127,127,.45);border-radius:8px;padding:8px 10px;line-height:1.5}",
       ".cmc-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
       ".cmc-btn{font:inherit;padding:6px 16px;border-radius:8px;border:1px solid rgba(127,127,127,.4);cursor:pointer;background:transparent;color:inherit}",
       ".cmc-btn:disabled{opacity:.5;cursor:default}",
@@ -127,6 +128,7 @@ window.__ModuleLoader__.load({
         const next = {};
         next.compression = picked.compression;
         next.memory = picked.memory;
+        if (picked.extraction) next.extraction = picked.extraction;
         next[kind] = id;
         setPicked(next);
         setStatus("");
@@ -140,7 +142,7 @@ window.__ModuleLoader__.load({
         if (reply && reply.ok) {
           setState(reply);
           setPicked(reply.selection);
-          setStatus("已保存：压缩 = " + reply.selection.compression + "，记忆 = " + reply.selection.memory);
+          setStatus("已保存：压缩 = " + reply.selection.compression + "，记忆 = " + reply.selection.memory + "，提取 = " + (reply.selection.extraction || "（不提取）"));
         } else {
           setStatus("保存失败：" + errorText(reply, "未知错误"));
         }
@@ -160,7 +162,7 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来" };
+      const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来", extraction: "最后选提取（可选）：把会话事件变成要写进记忆库的 claims" };
 
       return h(
         "div",
@@ -169,15 +171,17 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "cmc-panel" },
-          h("p", { className: "cmc-lead" }, "下面两组分开选：上面是压缩算法，下面是记忆算法。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          h("p", { className: "cmc-lead" }, "下面三组分开选：压缩算法、记忆算法，以及可选的「记忆提取」（写侧：把会话事件变成待写入的 claims；不选就不提取）。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
           catalog.sections.map(function (section) {
             return h(
               "section",
               { className: "cmc-section", key: section.kind, "data-cmc-section": section.kind },
               h("h4", { className: "cmc-section-title" }, section.title, h("span", { className: "cmc-section-sub" }, sectionHint[section.kind] || "")),
-              section.algorithms.map(function (algo) {
-                return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
-              }),
+              section.algorithms.length === 0
+                ? h("div", { className: "cmc-empty", "data-cmc-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
+                : section.algorithms.map(function (algo) {
+                    return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
+                  }),
             );
           }),
           h(
