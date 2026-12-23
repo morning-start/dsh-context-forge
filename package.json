@@ -1,8 +1,24 @@
 {
   "name": "@morning-start/dsh-context-forge",
   "version": "0.1.0",
-  "private": true,
   "description": "DSH 上下文层（Context Forge）：上下文压缩（会话内）与记忆（跨会话写入/召回）的契约、内置算法、自动触发、接线闸门与设置页",
+  "author": "morning-start",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morning-start/dsh-context-forge.git"
+  },
+  "homepage": "https://github.com/morning-start/dsh-context-forge#readme",
+  "bugs": {
+    "url": "https://github.com/morning-start/dsh-context-forge/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "context",
+    "memory",
+    "compression"
+  ],
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -39,7 +55,8 @@
     "plugin",
     "scripts",
     "docs",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "manifestVersion": 1,

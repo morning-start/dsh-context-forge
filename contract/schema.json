@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MYCF711/dsh-context-forge/contract/schema.json",
+  "$id": "https://github.com/morning-start/dsh-context-forge/contract/schema.json",
   "title": "压缩↔记忆接线契约 v1",
   "description": "六种形状的最小契约。枚举一律 $ref 到 closed-set.json —— 本文件不复制枚举，复制就会漂移。",
   "version": 1,
