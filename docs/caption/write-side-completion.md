@@ -30,7 +30,7 @@
 - [x] 3. Batch 2 · 内置 `user-constraint-extractive` v1（deterministic, usesModel:false）注册进 `BUILTIN.extraction` | gate: `REGISTRY.ids("extraction")` 非空、`checkExtractionConformance` 绿 | deps: 1（entry 3）
 - [x] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3（entry 4）
 - [x] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3（entry 5）
-- [ ] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5
+- [x] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5（entry 6）
 
 ## Entries
 
@@ -73,3 +73,52 @@
 - Did: `contract/conformance.mjs` 末尾追加 `claimsGate`；`package.json` 加 `exports["./contract"]` 与 `scripts["claims:gate"]`；新增 `scripts/claims-gate.mjs`；新增 `test/claims-gate.test.mjs` 3 条：① 自引用 `import("dsh-compress-memory-container/contract")` 有 `claimsGate`，内置提取器产出的好 claims → `ok:true`·`errors:[]`·`checked=n`，空批 `ok:true checked:0`；② 改一字 quote → `extract/quote`，换 scopeKey → `extract/scope-leak`，`limit:1` 装 N>1 条 → `extract/limit`，换 episode → `extract/source`，均 `ok:false`；③ CLI 好 claims 退出 0（`--json` 可解析 `ok:true, checked=n`）、改字退出 1（`ok:false` + `extract/quote`）、缺参数退出 1 + stderr「用法」。
 - Evidence: `npm test` → **tests 158 · pass 158 · fail 0**（155 → 158）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；E 段：`compression providers=2 callers=1` / `memory providers=2 callers=0` / `extraction providers=1 callers=1` / `extraction-unwired 的 todo 与现状一致 — 已接 → todo 已删`；`node -e "import('dsh-compress-memory-container/contract')"` → 5 个导出（4 个 checkXxxConformance + `claimsGate`）。
 - Outcome: done（本仓侧闸门齐）；**U1 仍 unverified**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前真的调用 `claimsGate` 的接线在另一仓 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，不在本 run 可写面内，本批只交本仓侧的 `claimsGate` + 包出口 + CLI。
+
+## 6. 收口 · 文档同步 + 全量复验
+
+- Saw: README 仍写「121 条」「四段全绿」「73 码」与「自带 4 个算法 / 两个内置实现 / 还没有把算法挂成 pre-step」；`docs/contract.md` 仍写 73 码、`selection` 只两字段；`docs/design/09` 的状态是「本文件是计划，不是交付：下表全部「未开始」」且 §2 的 capability 读数写的是设计轮基线；`docs/design/07/08` 的「BUILTIN 无 extraction / ids=[] / 144 条」是设计轮快照。
+- Decided: 文档按**实际落地的读数**改：74 码（多 `selection/extraction`）、`selection.extraction?` 可选、目录三段、内置 `user-constraint-extractive`、`extract:once`、`claimsGate`/`claims:gate` + `exports["./contract"]`、gate A–E 五段、158 条；07/08 只在文首加「落地后注记」说明设计轮读数是快照，不改写设计轮正文（它是批准的历史记录）；09 的 §3 批次表加「状态」列、§5 进度表拆 4a（本仓侧 ✅ `fad4d2c`）/ 4b（跨仓 ⬜ 未做，U1 unverified）、§2 加「落地结果」段；台账记 entry 6 并写 `## Close`。
+- Did: 改 `README.md`（常用命令加 `extract:once` 与 `claims:gate`；三步表 v1.7-b；设置页三组；selection 带 `extraction?`；5 个算法 + 写侧表行；新「写侧（v1.7-b）」一节；边界加写侧只读与一个写路径）；改 `docs/contract.md`（头部 v1.7-b 注记、§1 74 码、§2 selection 行、§3 内置提取器、§4 extraction 可选与目录三段、§5 `claimsGate` 段 + CLI、§6 内置表加写侧行、§7 版本行、§8 修正 pre-step 表述、§9 三步加 extraction）；改 `docs/design/09`（头注、§2 扫描器口径与落地结果段、§3 状态列、§5 进度表 4a/4b、收尾读数）；改 `docs/design/07` / `08` 文首加注记；台账 entry 6 + Close。
+- Evidence: 收尾复验（commit 前工作树）`npm test` → **tests 158 · pass 158 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**，E 段 `compression 2/1` · `memory 2/0` · `extraction 1/1` · todo 一致（已删）；`node -e` 读 `REGISTRY.ids("extraction") → ['user-constraint-extractive']`、`buildCatalog(REGISTRY).sections → compression:2,memory:2,extraction:1`；`grep -rn "73 个错误码\|73 码\|121 条\|自带 4 个\|四段全绿\|两个可用的算法" README.md docs/contract.md docs/design/09-写侧-修复方案.md` → 无残留旧数字。
+- Outcome: done
+
+## Close
+
+**Gate**（2026-12-23，本仓工作树，收尾复验）：
+
+```
+npm test                                    exit 0 · tests 158 · pass 158 · fail 0
+npm run gate                                exit 0 · PASS · unsettled=9 (max 9) · todo=3
+node -e REGISTRY.ids("extraction")          ['user-constraint-extractive']
+node -e buildCatalog(REGISTRY).sections     compression:2, memory:2, extraction:1
+git log --oneline -6                        01a9b77 → c21a628 → b9590bf → 4cf779e → fad4d2c（+ 收口 commit）
+```
+
+**Criteria**
+
+| # | 判据 | 结果 | 证据（entry） |
+|---|---|---|---|
+| C1 | 写侧接线闸：gate E 段可机读 providers/callers，与 `contract/wiring.json` 的 `capability` 一致；声明写错 → gate 红；todo 与现状一致 | ✅ | entry 1：`extraction providers=0 callers=0`（时点）、篡改声明 → exit 1；entry 5 时点 `1/1`、todo 已删、`maxTodo=3`；`test/wiring.test.mjs` E 段 2 条 |
+| C2 | selection/catalog 的 extraction 位：三段目录；旧 selection 合法；新字段可存/可解析；坏 id → `selection/unknown`；空态；设置页第三段 | ✅ | entry 2：`sections.length===3`、`{compression,memory}` 仍 `ok:true`、`extraction:"Bad ID"` → `selection/extraction`、`extraction:"nope"` → `selection/unknown`；148 pass |
+| C3 | 内置 `user-constraint-extractive`：`REGISTRY.ids("extraction")` 非空（=1）；conformance 绿；同输入两次 JSON 相同；quote 逐字 | ✅ | entry 3：150 pass；`checkExtractionConformance(...).ok===true`；同 input 两次同 JSON；收尾 `ids` 复核 `['user-constraint-extractive']` |
+| C4 | `extract:once` 可见结果：`{provider, claims, accepted, errors[], elapsedMs}`；改字 → `extract/quote`；`--limit 1` 产 3 条 → `extract/limit`；0 条 → `ok:true accepted:0`；不写 store；API `action:"extract"`；设置页显示最近一次 | ✅ | entry 4：155 pass；`test/extract-once.test.mjs` 5 条（含 CLI 退出 0/1、`fs.existsSync(<home>/memory-context)===false`、`state.lastExtraction`） |
+| C5 | 写库前闸门（本仓侧）：`exports["./contract"]`；`claimsGate(claims, sample)` 走 `checkExtractionConformance`；改一字 → `ok:false` + `extract/quote`；好 claims → `ok:true`；有 CLI + 测试 | ✅ | entry 5：158 pass；`test/claims-gate.test.mjs` 3 条（自引用导出、好/空批、quote/scope-leak/limit/source、CLI 0/1/缺参） |
+| C6 | 回归/文档：`npm test` 全绿、`npm run gate` PASS；`docs/contract.md`、`README.md`、`docs/design/09` 进度表、台账同步；`extraction-unwired` 在 Batch 4 后删除、`maxTodo` 4 → 3 | ✅ | entry 6：158 pass / gate PASS；grep 无「73 码 / 121 条 / 四段全绿」旧数字；todo 已在 entry 4 提前删除、`maxTodo=3`（entry 4 已记） |
+
+**死路（都记了）**
+
+1. `test/wiring.test.mjs` 的 E 段断言写死基线数字 → Batch 2 后 providers 0→1、Batch 3 后 callers 0→1 各改一次（先改 providers 再改 callers，两次都跑全量）。
+2. `handleApi` 在既有测试里被**同步**调用，不能整体改 async → 只让 `action:"extract"` 返回 Promise，`plugin/route.mjs` 改为 `await handleApi(...)`（status 仍是 200，`body.extraction` 是 async 结果）。
+3. `client.js` 的 `onPick` 重建选择对象时会丢掉第三类字段 → 补 `if (picked.extraction) next.extraction = picked.extraction`，否则保存后 extraction 被静默清空。
+4. 原计划条目 6 才删 `extraction-unwired` / `maxTodo 4→3`，但 Batch 3 让 callers=1 后 gate 的 todo 一致性检查先红 → 在 entry 4 就删了 todo 并降 `maxTodo`（计划微调，已在 entry 4 记账）。
+5. 文档数字与代码读数先对后写：`npm run contract -- --json` 给出 74 码 / 14 形状 / 11 组枚举，`node -e` 给出 sections 2/2/1、ids 1 个 —— 避免把「设计轮的数字」抄进最终文档。
+
+**未验证（不写成结论）**
+
+- **U1（criterion 里单列的 unverified，不是 C 项）**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前**真的调用** `claimsGate` 的跨仓接线在 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，不在本 run 可写面 `<cwd>/**` 内，**本轮未做**。本仓侧只交了 `claimsGate` + `exports["./contract"]` + `claims:gate` CLI。
+- 写侧设置页（第三段「记忆提取」、最近一次提取结果那一行）只过了 `client-smoke` 的 needle 断言与 API 单测，**没有在真实 DSH GUI 里实机点过**；`extract:once` 也没在真实 desktop profile/沙盒 DSH 里跑过（只有单测 + CLI 临时 home）。
+- longmemory 真实归档那 8 条 claim 在 `claimsGate` 下的表现（耗时/是否全绿）未量（`/tmp/lm-store-fixed` 不在本仓面内）。
+
+**Plan 怎么结束的**：6 条全 `[x]`，无 `[~]`、无 `[-]`。Batch 0–4a 各一个 commit（`01a9b77` / `c21a628` / `b9590bf` / `4cf779e` / `fad4d2c`）+ 收口文档 commit；gate 输出从「extraction 0/0 + todo 在册 + maxTodo=4」推到「extraction 1/1 + todo 已删 + maxTodo=3」，`npm test` 144 → 158 条全绿。
+
+**下一轮入口**：Batch 4b —— 在 longmemory 仓 `scripts/archive.mjs` 写库前接 `import { claimsGate } from "dsh-compress-memory-container/contract"`（先把包装进那个 profile / 让包名可解析），用「好归档 → 写、改字 quote → 不写」夹具验；顺带在沙盒 DSH 里实机点一次设置页第三段与 `extract:once`。
