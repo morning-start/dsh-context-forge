@@ -19,7 +19,7 @@
 - [x] 1. Batch 0 · 设计 11 + 本台账 | gate: 文档提交（entry 1）
 - [x] 2. Batch 1 · 身份改名：package / cordis / index / client loader+section id / API 路径 / digest source kind / schema $id / 注释 + 测试 | gate: `npm test` 绿；旧值读兼容测试红绿 | deps: 1（entry 2）
 - [x] 3. Batch 2 · `plugin/paths.mjs` + 配置/状态路径改新名 + 旧配置/旧状态一次性回退 + 迁移测试 | gate: 新旧路径测试、save 删旧配置、reset | deps: 2（entry 3）
-- [ ] 4. Batch 3 · 客户端 CSS / data 属性 / radio name `cmc-` → `forge-` + 客户端测试 | gate: client-smoke 绿 | deps: 2（entry 4）
+- [x] 4. Batch 3 · 客户端 CSS / data 属性 / radio name `cmc-` → `forge-` + 客户端测试 | gate: client-smoke 绿 | deps: 2（entry 4）
 - [ ] 5. Batch 4 · longmemory 跨仓：bare import、注释、node_modules 链接、测试 + 提交 | gate: 相关测试绿 + 串行全量仅既有 1 fail | deps: 2（entry 5）
 - [ ] 6. Batch 5 · README / contract.md + 沙盒重新链接实机 + 终验 + Close | gate: 两仓绿 + 沙盒读数 + gate PASS | deps: 2,3,4,5（entry 6）
 
@@ -47,4 +47,12 @@
 - Decided: 新 `plugin/paths.mjs` 做唯一出口：`CONFIG_BASENAME = context-forge.json`、`STATE_DIRNAME = context-forge`、`configPath` / `legacyConfigPath` / `statePath` / `legacyStatePath` / `readConfigObject` / `readStateText`，以及 `PROJECT_NAME = dsh-context-forge` / `PACKAGE_NAME` / `LEGACY_*` 常量。回退规则：**只有新路径不存在（ENOENT）才读旧名**；新文件存在但坏 JSON → 当没有配置（不再看旧文件）。`api.save` 写新文件成功后删旧配置（迁移）；`reset` 新旧一起删；状态只回退读、新写入落新目录（旧文件留在原地）。
 - Did: 新 `plugin/paths.mjs`；改 `plugin/api.mjs`（`selectionPath` → `configPath`、`readSavedSelection` → `readConfigObject`、save 合并旧配置并删旧文件、reset 删新旧）、`plugin/auto-hook.mjs`（`readAutoPolicy` / `readSelection` 走 `readConfigObject`）、`plugin/memory-auto.mjs`（`memoryAutoDir` / `loadMemoryAutoState` / `readMemoryPolicy`）、`plugin/auto-state.mjs`（`autoStateDir` / `loadAutoState` → `readStateText`）、`plugin/extract-once.mjs`（`lastExtractionPath` / `readLastExtraction`）；注释同步（`contract/memory-auto.mjs`、`scripts/extract-once.mjs`）；测试 config 字面量 `compress-memory-container.json` → `context-forge.json`（auto-hook 5、extract-once 1、memory-auto-hook 1、plugin-api 1）；`test/rename.test.mjs` 追加 3 条（旧配置读回退 + 新文件优先 + 坏新文件；save 迁移删旧 / 保留字段 / reset；旧状态目录三件套回退 + 新写入落新目录）。
 - Evidence: `npm test` → **tests 189 · pass 189 · fail 0**（186→189）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。非文档 / 非测试代码里旧名只剩：兼容常量、注释里的旧名说明、`.dsh-sandbox.json` 的文件夹路径（不改）。
+- Outcome: done
+
+## 4. Batch 3 · 客户端前缀 `cmc-` → `forge-`
+
+- Saw: `client.js` 里 CSS 类名、`data-cmc-*` 数据属性、radio name 共 77 处带 `cmc-` 前缀；`test/client-smoke.test.mjs` 断言渲染产物含 `cmc-empty`。
+- Decided: 前缀统一换成 `forge-`（`.forge-root` / `data-forge-memory-auto` / `data-forge-section` / `forge-extraction` radio name …）；测试临时目录前缀 `cmc-*` 只是测试卫生，不属于对外标识，不改。
+- Did: `client.js` 全量 `cmc-` → `forge-`（77 处）；`test/client-smoke.test.mjs` 的 needle 改 `forge-empty`。
+- Evidence: `npm test` → **tests 189 · pass 189 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；`grep -rn "cmc-" client.js test/*.mjs`（除临时目录前缀）无输出。
 - Outcome: done

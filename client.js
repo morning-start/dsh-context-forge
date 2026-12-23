@@ -27,37 +27,37 @@ window.__ModuleLoader__.load({
     const ROLE_LABELS = { goal: "目标", constraint: "约束", failure: "失败教训", unverified: "未验证", decision: "已定结论", user: "用户原话" };
 
     const CSS = [
-      ".cmc-root{color:inherit;font-size:13px;line-height:1.55}",
-      ".cmc-panel{display:flex;flex-direction:column;gap:18px;padding:4px 2px 18px}",
-      ".cmc-lead{margin:0;opacity:.78}",
-      ".cmc-section{display:flex;flex-direction:column;gap:10px}",
-      ".cmc-group{display:flex;flex-direction:column;gap:12px;padding-top:6px;border-top:1px solid rgba(127,127,127,.2)}",
-      ".cmc-group-title{font-size:16px;font-weight:700;margin:0}",
-      ".cmc-group-lead{margin:0;opacity:.78}",
-      ".cmc-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
-      ".cmc-section-sub{font-size:12px;font-weight:400;opacity:.62}",
-      ".cmc-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid rgba(127,127,127,.3);border-radius:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}",
-      ".cmc-card:hover{border-color:rgba(96,148,255,.65)}",
-      ".cmc-card-on{border-color:#4c8bf5;box-shadow:0 0 0 1px #4c8bf5 inset}",
-      ".cmc-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
-      ".cmc-card-head input{accent-color:#4c8bf5;margin:0}",
-      ".cmc-title{font-size:14px;font-weight:600}",
-      ".cmc-id{font-size:11px;font-weight:400;opacity:.55;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
-      ".cmc-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
-      ".cmc-summary{margin:0}",
-      ".cmc-bestfor{font-size:12px;opacity:.8}",
-      ".cmc-guarantees{font-size:12px;opacity:.8}",
-      ".cmc-trigger{font-size:12px;opacity:.8}",
-      ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
-      ".cmc-desc{font-size:12px;opacity:.72}",
-      ".cmc-empty{font-size:12px;opacity:.75;border:1px dashed rgba(127,127,127,.45);border-radius:8px;padding:8px 10px;line-height:1.5}",
-      ".cmc-last{font-size:12px;opacity:.85}",
-      ".cmc-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
-      ".cmc-btn{font:inherit;padding:6px 16px;border-radius:8px;border:1px solid rgba(127,127,127,.4);cursor:pointer;background:transparent;color:inherit}",
-      ".cmc-btn:disabled{opacity:.5;cursor:default}",
-      ".cmc-btn-primary{background:#4c8bf5;border-color:#4c8bf5;color:#fff}",
-      ".cmc-status{font-size:12px;opacity:.85}",
-      ".cmc-foot{font-size:11px;opacity:.55}",
+      ".forge-root{color:inherit;font-size:13px;line-height:1.55}",
+      ".forge-panel{display:flex;flex-direction:column;gap:18px;padding:4px 2px 18px}",
+      ".forge-lead{margin:0;opacity:.78}",
+      ".forge-section{display:flex;flex-direction:column;gap:10px}",
+      ".forge-group{display:flex;flex-direction:column;gap:12px;padding-top:6px;border-top:1px solid rgba(127,127,127,.2)}",
+      ".forge-group-title{font-size:16px;font-weight:700;margin:0}",
+      ".forge-group-lead{margin:0;opacity:.78}",
+      ".forge-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
+      ".forge-section-sub{font-size:12px;font-weight:400;opacity:.62}",
+      ".forge-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid rgba(127,127,127,.3);border-radius:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}",
+      ".forge-card:hover{border-color:rgba(96,148,255,.65)}",
+      ".forge-card-on{border-color:#4c8bf5;box-shadow:0 0 0 1px #4c8bf5 inset}",
+      ".forge-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+      ".forge-card-head input{accent-color:#4c8bf5;margin:0}",
+      ".forge-title{font-size:14px;font-weight:600}",
+      ".forge-id{font-size:11px;font-weight:400;opacity:.55;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
+      ".forge-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
+      ".forge-summary{margin:0}",
+      ".forge-bestfor{font-size:12px;opacity:.8}",
+      ".forge-guarantees{font-size:12px;opacity:.8}",
+      ".forge-trigger{font-size:12px;opacity:.8}",
+      ".forge-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
+      ".forge-desc{font-size:12px;opacity:.72}",
+      ".forge-empty{font-size:12px;opacity:.75;border:1px dashed rgba(127,127,127,.45);border-radius:8px;padding:8px 10px;line-height:1.5}",
+      ".forge-last{font-size:12px;opacity:.85}",
+      ".forge-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
+      ".forge-btn{font:inherit;padding:6px 16px;border-radius:8px;border:1px solid rgba(127,127,127,.4);cursor:pointer;background:transparent;color:inherit}",
+      ".forge-btn:disabled{opacity:.5;cursor:default}",
+      ".forge-btn-primary{background:#4c8bf5;border-color:#4c8bf5;color:#fff}",
+      ".forge-status{font-size:12px;opacity:.85}",
+      ".forge-foot{font-size:11px;opacity:.55}",
     ].join("\n");
 
     async function callApi(payload) {
@@ -82,21 +82,21 @@ window.__ModuleLoader__.load({
       const { kind, algo, checked, onPick } = props;
       return h(
         "label",
-        { className: "cmc-card" + (checked ? " cmc-card-on" : "") },
+        { className: "forge-card" + (checked ? " forge-card-on" : "") },
         h(
           "div",
-          { className: "cmc-card-head" },
-          h("input", { type: "radio", name: "cmc-" + kind, value: algo.id, checked: checked, onChange: function () { onPick(kind, algo.id); } }),
-          h("span", { className: "cmc-title" }, algo.title),
-          h("span", { className: "cmc-id" }, algo.id),
-          h("span", { className: "cmc-badges" }, (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式")),
+          { className: "forge-card-head" },
+          h("input", { type: "radio", name: "forge-" + kind, value: algo.id, checked: checked, onChange: function () { onPick(kind, algo.id); } }),
+          h("span", { className: "forge-title" }, algo.title),
+          h("span", { className: "forge-id" }, algo.id),
+          h("span", { className: "forge-badges" }, (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式")),
         ),
-        h("div", { className: "cmc-summary" }, algo.summary),
-        algo.bestFor && algo.bestFor.length ? h("div", { className: "cmc-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
-        algo.guarantees && algo.guarantees.length ? h("div", { className: "cmc-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
-        algo.autoTrigger ? h("div", { className: "cmc-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
-        algo.recommendation ? h("div", { className: "cmc-rec" }, "★ " + algo.recommendation.text) : null,
-        algo.description ? h("div", { className: "cmc-desc" }, algo.description) : null,
+        h("div", { className: "forge-summary" }, algo.summary),
+        algo.bestFor && algo.bestFor.length ? h("div", { className: "forge-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
+        algo.guarantees && algo.guarantees.length ? h("div", { className: "forge-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
+        algo.autoTrigger ? h("div", { className: "forge-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
+        algo.recommendation ? h("div", { className: "forge-rec" }, "★ " + algo.recommendation.text) : null,
+        algo.description ? h("div", { className: "forge-desc" }, algo.description) : null,
       );
     }
 
@@ -123,7 +123,7 @@ window.__ModuleLoader__.load({
       }, []);
 
       if (!state) {
-        return h("div", { className: "cmc-root" }, h("style", null, CSS), h("div", { className: "cmc-panel" }, h("p", { className: "cmc-lead" }, "压缩与记忆设置加载中… " + status)));
+        return h("div", { className: "forge-root" }, h("style", null, CSS), h("div", { className: "forge-panel" }, h("p", { className: "forge-lead" }, "压缩与记忆设置加载中… " + status)));
       }
 
       const catalog = state.catalog;
@@ -170,15 +170,15 @@ window.__ModuleLoader__.load({
 
       return h(
         "div",
-        { className: "cmc-root" },
+        { className: "forge-root" },
         h("style", null, CSS),
         h(
           "div",
-          { className: "cmc-panel" },
-          h("p", { className: "cmc-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成待写入的 claims，读取（召回器）按关键词把记下的找回来；不想自动写记忆就在「记忆提取」里选「不提取」。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
-          state.memoryAuto ? h("div", { className: "cmc-last", "data-cmc-memory-auto": "1" }, state.memoryAuto.enabled ? "自动写入记忆：开 · 距上次记忆写入 " + state.memoryAuto.afterTurns + " 轮 / " + state.memoryAuto.afterSteps + " 步 / " + state.memoryAuto.afterCompressions + " 次压缩（任一达到即触发）" : "自动写入记忆：关") : null,
+          { className: "forge-panel" },
+          h("p", { className: "forge-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成待写入的 claims，读取（召回器）按关键词把记下的找回来；不想自动写记忆就在「记忆提取」里选「不提取」。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          state.memoryAuto ? h("div", { className: "forge-last", "data-forge-memory-auto": "1" }, state.memoryAuto.enabled ? "自动写入记忆：开 · 距上次记忆写入 " + state.memoryAuto.afterTurns + " 轮 / " + state.memoryAuto.afterSteps + " 步 / " + state.memoryAuto.afterCompressions + " 次压缩（任一达到即触发）" : "自动写入记忆：关") : null,
           state.lastExtraction
-            ? h("div", { className: "cmc-last", "data-cmc-last": "extraction" }, "上次提取：" + (state.lastExtraction.provider || "—") + " · accepted " + state.lastExtraction.accepted + "/" + state.lastExtraction.claims + (state.lastExtraction.ok ? "" : " · 未通过") + (state.lastExtraction.errors && state.lastExtraction.errors.length ? " · " + state.lastExtraction.errors[0].code : "") + (state.lastExtraction.error ? " · " + state.lastExtraction.error : "") + " · " + (state.lastExtraction.elapsedMs || 0) + "ms")
+            ? h("div", { className: "forge-last", "data-forge-last": "extraction" }, "上次提取：" + (state.lastExtraction.provider || "—") + " · accepted " + state.lastExtraction.accepted + "/" + state.lastExtraction.claims + (state.lastExtraction.ok ? "" : " · 未通过") + (state.lastExtraction.errors && state.lastExtraction.errors.length ? " · " + state.lastExtraction.errors[0].code : "") + (state.lastExtraction.error ? " · " + state.lastExtraction.error : "") + " · " + (state.lastExtraction.elapsedMs || 0) + "ms")
             : null,
           (function () {
             const byKind = {};
@@ -187,23 +187,23 @@ window.__ModuleLoader__.load({
               if (!section) return null;
               return h(
                 "section",
-                { className: "cmc-section", key: section.kind, "data-cmc-section": section.kind },
-                h("h4", { className: "cmc-section-title" }, titleOverride || section.title, h("span", { className: "cmc-section-sub" }, sectionHint[section.kind] || "")),
+                { className: "forge-section", key: section.kind, "data-forge-section": section.kind },
+                h("h4", { className: "forge-section-title" }, titleOverride || section.title, h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || "")),
                 section.kind === "extraction"
                   ? h(
                       "label",
-                      { className: "cmc-card" + (!picked || !picked.extraction ? " cmc-card-on" : ""), key: "cmc-extraction-off" },
+                      { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
                       h(
                         "div",
-                        { className: "cmc-card-head" },
-                        h("input", { type: "radio", name: "cmc-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
-                        h("span", { className: "cmc-title" }, "不提取（关闭记忆写入）"),
-                        h("span", { className: "cmc-badges" }, "显式关闭 = 不自动写入"),
+                        { className: "forge-card-head" },
+                        h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
+                        h("span", { className: "forge-title" }, "不提取（关闭记忆写入）"),
+                        h("span", { className: "forge-badges" }, "显式关闭 = 不自动写入"),
                       ),
                     )
                   : null,
                 section.algorithms.length === 0
-                  ? h("div", { className: "cmc-empty", "data-cmc-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
+                  ? h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
                   : section.algorithms.map(function (algo) {
                       return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
                     }),
@@ -213,9 +213,9 @@ window.__ModuleLoader__.load({
               renderSection(byKind.compression, "压缩算法"),
               h(
                 "div",
-                { className: "cmc-group", key: "cmc-memory-group" },
-                h("h3", { className: "cmc-group-title" }, "记忆"),
-                h("p", { className: "cmc-group-lead" }, "同一份记忆的两个算法位：写入（提取器）决定从会话事件里记什么，读取（召回器）决定以后怎么找回来。两个算法位仍是契约里的两个 kind（extraction / memory），可各选各的。"),
+                { className: "forge-group", key: "forge-memory-group" },
+                h("h3", { className: "forge-group-title" }, "记忆"),
+                h("p", { className: "forge-group-lead" }, "同一份记忆的两个算法位：写入（提取器）决定从会话事件里记什么，读取（召回器）决定以后怎么找回来。两个算法位仍是契约里的两个 kind（extraction / memory），可各选各的。"),
                 renderSection(byKind.memory, "记忆算法 · 读取（召回）"),
                 renderSection(byKind.extraction, "记忆提取 · 写入（提取）"),
               ),
@@ -223,12 +223,12 @@ window.__ModuleLoader__.load({
           })(),
           h(
             "div",
-            { className: "cmc-actions" },
-            h("button", { type: "button", className: "cmc-btn cmc-btn-primary", disabled: busy, onClick: save }, "保存"),
-            h("button", { type: "button", className: "cmc-btn", disabled: busy, onClick: reset }, "恢复默认"),
-            h("span", { className: "cmc-status", role: "status" }, status),
+            { className: "forge-actions" },
+            h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: save }, "保存"),
+            h("button", { type: "button", className: "forge-btn", disabled: busy, onClick: reset }, "恢复默认"),
+            h("span", { className: "forge-status", role: "status" }, status),
           ),
-          h("div", { className: "cmc-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择写入 compress-memory-container.json"),
+          h("div", { className: "forge-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择写入 compress-memory-container.json"),
         ),
       );
     }

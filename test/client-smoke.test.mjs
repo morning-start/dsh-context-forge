@@ -96,7 +96,7 @@ test("设置页组件在加载态能渲染（不抛、包含「加载中」文�
 
 test("client.js 文案含「压缩算法」「记忆算法」「推荐搭配」「擅长」布局提示", () => {
   const code = fs.readFileSync(path.join(repoRoot, "client.js"), "utf8");
-  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "cmc-empty", "settings.section", "save", "reset"]) {
+  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "settings.section", "save", "reset"]) {
     assert.ok(code.includes(needle), `client.js missing ${needle}`);
   }
 });
