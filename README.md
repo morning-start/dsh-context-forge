@@ -213,3 +213,4 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
   `extractSignals` 的失败引文改用 `clipQuote`（去省略号），并在 `errorSnippet` 不是事件原文子串时回退到原文错误行；
   新增回归用例 `test/t67b-extract-quote-verbatim.test.mjs`。修复后同一临时库导出复核：**8/8 PASS**。
 - 其余设计批次（B2 roots.json / B4 中断结算 / B5 共存预算）仍未做；台账 `docs/caption/` 里有各自入口。
+- 功能缺口审计与下一批（2026-12-23，v1.9.3 之后）：[docs/design/15-功能缺口审计与下一批.md](docs/design/15-功能缺口审计与下一批.md)（**计划，不是交付**：能力五态表、3 张 P0 场景卡、批次 A–E）。
