@@ -28,6 +28,7 @@
   - C9 **续 · 收口**：容器 `docs/design/09` 进度表 4b 标 ✅ + 提交号、本轮实测读数与未验证项进台账；两仓 `npm test` 绿；容器 `npm run gate` PASS。
   - U1（**第一轮 unverified**，不是 criterion；续篇由 C7 接上）：longmemory `scripts/archive.mjs` 的在写库前调用 `claimsGate` 的接线 —— 第一轮未做，
     续篇在 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory` 做（用户「继续完成」授权）。
+  - C10 **续2 · 沙盒实机（设置页第三段 + lastExtraction + API extract）**：把真实 415 事件会话日志复制进沙盒 home 后，沙盒 state 的 catalog 三段 + `extraction:1`；`POST /compress-memory-container/api {action:"extract"}`（带 provider 与不传 provider 各一次）都 `ok:true accepted 4`；设置页「记忆提取」组与 UCE 卡渲染、可选、保存落盘 `selection.extraction`；`[data-cmc-last]` 刷新后显示 `上次提取：user-constraint-extractive · accepted 4/4 · 42ms`；不写 claim store。
 - Gate: `npm test && npm run gate`（另：每批自己的命令见各条；Batch 0 起 `npm run gate` 新增 E 段）
 - Flow: changing code
 - Approved: 「开工」（对 `docs/design/07-09` 的批准）；「继续完成」（2026-12-23，承接上一轮收口后的「下一轮入口」：Batch 4b + 真实数据/实机验证）
@@ -43,6 +44,7 @@
 - [x] 7. 续 · Batch 4b 跨仓接线：longmemory `src/rooms/extraction-gate.mjs`（按 support episode 投影 → `claimsGate`）+ `scripts/archive.mjs` 写库前闸（绿写 / 红不写 + `summary.claimsGate`）+ 测试（好归档写、改字 quote 不写且 hash 不变） | gate: longmemory 相关测试绿 + 容器 `npm test && npm run gate` 绿 | deps: 6（entry 7）
 - [x] 8. 续 · 真实数据路径：`findSessionsByPrefix` 兼容裸 UUID 会话目录（真实 home 182/506）+ 单测 + 真实 `ep-02cd0466` 日志跑 `extract:once`（`ok:true`、不写 claim store） | gate: 单测含裸 UUID 命中；真实日志输出可见 | deps: 6（entry 8）
 - [x] 9. 续 · 收口：容器 `docs/design/09` 4b ✅ + 实测读数、README/契约文档同步、台账 entry 7–9 与新 `## Close` | gate: 两仓测试绿、容器 gate PASS、文档一致 | deps: 7,8（entry 9）
+- [x] 10. 续2 · 沙盒实机（`dsh_sandbox verify`）：真实 415 事件会话复制进沙盒 home → API extract（带/不带 provider）→ 设置页第三段「记忆提取」+ UCE 卡 + 保存 selection.extraction → `[data-cmc-last]` 显示上次提取；截图 2 张 | gate: state `contract 1.7`/三段/`extraction:1`、extract `ok:true accepted 4`、config 含 extraction、DOM 上次提取 42ms | deps: 8,9（entry 10）
 
 ## Entries
 
@@ -159,7 +161,7 @@ git log --oneline -6                        01a9b77 → c21a628 → b9590bf → 
 - Evidence: 容器 `npm test` → **tests 162 · pass 162 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**（E 段 `compression 2/1 · memory 2/0 · extraction 1/1`，todo 一致）；容器 `git status` 干净、HEAD 依次 `5a59a2a`、`7384a9b`（+ 本收口 commit）；longmemory `git status` 干净、HEAD `eddc3fa`；longmemory 串行全量 → tests 1445 · pass 1435 · fail 1（唯一失败为既有 `contract-snapshot`）；`node scripts/check.mjs` PASS、`tombstone-check` 全部有效。
 - Outcome: done
 
-## Close
+## 第二轮收口（2026-12-23 · 已由 goal-11c627d5 关闭；内容留档，不是当前 Close）
 
 **Gate**（2026-12-23 续篇收尾，本机）：
 
@@ -208,3 +210,59 @@ longmemory  git log --oneline -2                           eddc3fa · d78cdcc
 **Plan 怎么结束的**：9 条全 `[x]`，无 `[~]`、无 `[-]`。第一段（1–6）commit `01a9b77`→`c21a628`→`b9590bf`→`4cf779e`→`fad4d2c`→`ce3a4f3`；续篇（7–9）容器 `5a59a2a`（4b 配套：事件原文口径 + 文档）、`7384a9b`（4c：裸 UUID 会话目录 + 真实日志）+ 本收口 commit，longmemory `eddc3fa`。
 
 **下一轮入口**：① 沙盒 DSH 实机开一次设置页「压缩与记忆」第三段与 `lastExtraction` 行（装上本仓 bundle 后点一次保存/提取）；② 对齐 container `CLAIM_STATES` 与 longmemory 的 `standard`（加枚举值属 minor，需重新生成 closed-set + 测试）；③ 在装有容器包的 profile 里跑一次真实 longmemory 归档，确认 `summary.claimsGate.available===true` 且大库上耗时/误拒为 0。
+
+## 10. 续2 · 沙盒实机验证：设置页第三段 + lastExtraction + API action:extract（真实 415 事件会话）
+
+- Saw: 上轮把「设置页第三段/lastExtraction 实机点一次」留作 unverified；用户指出「沙盒里的都是没有长会话的」。沙盒 `verify` 在册（`.dsh-sandbox.json`：port 3100、profile `sb-verify`、home `C:\Users\Hanes\AppData\Local\Temp\dsh-sandboxes\verify\home`），home 里只有两个短会话（`session-7fcf…`、`session-4a24…`）。读码：`extract-once`/`action:"extract"` 只读 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件，不要求会话由沙盒聊天现场长出来 —— 没有长会话不构成限制；设置页第三段来自 catalog（静态），`lastExtraction` 行来自 state 里的 `extract-last.json`。
+- Decided: 不靠沙盒聊天生成长会话；把**已有真实长会话日志**（`~/.dsh/sessions/--E-Bireturn-dsh-bireturn-worker--/02cd0466-ee3c-4e3d-9039-10898f230a68/session.v4.jsonl.zstd`，541,655 B、415 events）**只读复制**进沙盒 home 对应目录（沙盒外文件只读、只写沙盒 home；备选是脚本合成 N 百事件同格式 session log，本轮用真实日志更真）。设置页用 ego 浏览器真实点：账号菜单 → 设置 → 「压缩与记忆」→ UCE radio → 保存 → `Page.reload` → 重开设置页。提取触发走插件 API `action:"extract"` 两次：先显式 `provider`，保存 selection 后**不传 provider**（走 `readSelection(home).extraction`）。注意：设置页本身没有「开始提取」按钮（设计如此 —— 提取由 CLI/API 触发，页面只显示最近一次）。
+- Did: `dsh_sandbox start verify`（在跑：pid 40724，URL `http://127.0.0.1:3100/?token=…`）→ curl `-c` 拿 cookie；复制真实会话进 `<sandbox home>/sessions/--E-Bireturn-dsh-bireturn-worker--/02cd0466-…/session.v4.jsonl.zstd`；`POST /compress-memory-container/api`：`{action:"state"}`、`{action:"extract",session:"02cd0466",scope:"w:e:/Bireturn/dsh-bireturn-worker",provider:"user-constraint-extractive",limit:12}`；ego 浏览器打开沙盒首页（token 登录）→ 账号菜单（`button[aria-label="账号菜单"]`）→ `[role=menuitem]` 含「设置」→ button「压缩与记忆」；读 `.cmc-section`（3 个）/ `[data-cmc-last]` / radios；点 `input[type=radio][value="user-constraint-extractive"]` → 点「保存」；`Page.reload`（CDP）后重开设置页读 `[data-cmc-last]`；再 `POST extract` 不传 provider；`Page.reload` 重开读 DOM；截图 2 张。
+- Evidence:
+  - 沙盒 state：`catalog.contractVersion 1.7`、sections `compression:2 | memory:2 | extraction:1`、`extraction.ids=[user-constraint-extractive]`；初始 `lastExtraction:null`、`selection` 只有 compression/memory（extraction 未默认选中）。
+  - API extract（带 provider）：`{ok:true, provider:"user-constraint-extractive", sessionId:"02cd0466-ee3c-4e3d-9039-10898f230a68", episode:"ep-02cd0466", claims:4, accepted:4, errors:[], elapsedMs:44}`；随后 `state.lastExtraction` 同。
+  - GUI 面板：文本含「记忆提取」「用户约束抽取（UCE）」「user-constraint-extractive」；`[data-cmc-empty]` 为空（有 provider 不显示空态）；radios 5 个，初始 checked = FFE + LCR；`[data-cmc-last].innerText` = 「上次提取：user-constraint-extractive · accepted 4/4 · 44ms」。
+  - 点 UCE radio → checked 3 个（FFE/LCR/user-constraint-extractive）→ 点「保存」→ 页面「已保存：压缩 = failure-first-extractive，记忆 = lexical-claim-recall，提取 = user-constraint-extractive」；`<sandbox home>/compress-memory-container.json` 的 `selection` 含 `"extraction":"user-constraint-extractive"`。
+  - `POST extract` 不传 provider → `{ok:true, provider:"user-constraint-extractive", claims:4, accepted:4, errors:[], elapsedMs:42}`；`state.selection` 含 extraction、`state.lastExtraction.elapsedMs=42`；CDP `Page.reload`（navType=reload）后重开设置页 → `[data-cmc-last]` = 「上次提取：user-constraint-extractive · accepted 4/4 · 42ms」，checked 仍是 FFE/LCR/UCE。
+  - `<sandbox home>/compress-memory-container/` 有 `auto/` + `extract-last.json`；**没有 `memory-context/`**（不写 claim store）。真实 `~/.dsh` 未被写（只读源日志；只写沙盒 home）。
+  - 截图（gitignore 的 `tmp/`）：`tmp/sandbox-settings-extraction.png`（组说明 + 上次提取 + FFE/LCR 卡）、`tmp/sandbox-settings-extraction-section.png`（滚到第三组「记忆提取」+ UCE 卡已选 + 保存/恢复默认 + 契约 v1.7 页脚）。
+- Outcome: done（沙盒实机；不依赖沙盒聊天长会话 —— 输入数据来自复制进沙盒 home 的真实日志）
+
+## Close
+
+**Gate**（2026-12-23 续2 沙盒实机后复验）：
+
+```
+容器   npm test                                  tests 162 · pass 162 · fail 0
+容器   npm run gate                              PASS · unsettled=9 (max 9) · todo=3
+沙盒   verify (port 3100, DSH 0.3.0-rc.4)        state: contract 1.7 · compression:2 | memory:2 | extraction:1
+沙盒   POST action:"extract"（带 provider）      ok:true · claims 4 · accepted 4 · errors [] · 44ms
+沙盒   POST action:"extract"（不传 provider）    ok:true · claims 4 · accepted 4 · errors [] · 42ms（走 selection.extraction）
+沙盒   设置页 DOM                               3 个 .cmc-section；第三组「记忆提取」；UCE radio 选中；[data-cmc-last] = 上次提取：user-constraint-extractive · accepted 4/4 · 42ms
+沙盒   config selection                          {compression:"failure-first-extractive", memory:"lexical-claim-recall", extraction:"user-constraint-extractive"}
+沙盒   <sandbox home>/memory-context             不存在（不写 claim store）
+```
+
+**Criteria（本次续2）**
+
+| # | 判据 | 结果 | 证据（entry） |
+|---|---|---|---|
+| C10 | 沙盒实机：state 三段 + extraction:1；extract 带/不带 provider 都 ok accepted 4；设置页第三段 + UCE 卡 + 保存 selection.extraction；`[data-cmc-last]` 显示上次提取；不写 claim store | ✅ | entry 10：state/API/DOM/config 读数 + 截图 2 张（`tmp/sandbox-settings-extraction*.png`） |
+
+**续篇 C1–C9** 见上一段 Close 表（同台账 entry 1–9；本轮未改代码，只做实机验证）。
+
+**死路 / 边界（续2 新增）**
+
+1. **沙盒没有长会话 ≠ 测不了**：`extract:once` / `action:"extract"` 的输入只是 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件，不要求会话由沙盒现场产生 → 把真实 415 事件日志复制进沙盒 home 即可（或合成同格式 log）。沙盒聊天本身不参与写侧（D-106 不做每步自动提取）。
+2. **F5 后导航类型仍是 navigate / DOM 未刷新**：`ego_key F5` 之后 `performance` 的 navType=navigate、`[data-cmc-last]` 仍是旧的 44ms（state API 已是 42ms）→ 改用 CDP `Page.reload`（navType=reload）后重开设置页，DOM 才变成「…42ms」。UI 的 state 是挂载时拉一次的，外部 API 改了 last 不会自动刷新。
+3. **设置页没有「开始提取」按钮**：页面只展示 `lastExtraction`（设计：`extract:once` CLI / API `action:"extract"` 触发）；本轮提取触发走插件 API，属预期，不是缺功能。
+
+**未验证（不写成结论）**
+
+- longmemory `state:"standard"` 与容器 CLAIM_STATES 六值的差异（未修、未在真实数据见到）。
+- longmemory CI 上 `claimsGate.available=true` 的路径（只有本地 node_modules 连接）。
+- 真实大库归档（`summary.claimsGate.available===true` 的大规模耗时/误拒 0）未跑；只跑了夹具、8 条真实 claim 的 claimsGate、一条真实日志的 extract:once 与沙盒 API。
+- 默认并发全量 flaky 的根因未查。
+- 沙盒里**没有**用「点页面按钮触发提取」（页面无此按钮）；`action:"extract"` 由 API 调用，与 CLI 同一实现，页面的「最近一次」渲染是实机验过的。
+
+**Plan 怎么结束的**：10 条全 `[x]`，无 `[~]`、无 `[-]`（9 条续篇 + 1 条续2 沙盒实机）。新增 commit：本沙盒实机台账/文档 commit（见 `git log`）。
+
+**下一轮入口**：① 对齐 `CLAIM_STATES` 的 `standard`（加枚举值属 minor，需重生成 closed-set + 测试）；② 在装有容器包的 profile 里跑一次真实 longmemory 归档，确认 `summary.claimsGate.available===true` 且大库耗时/误拒为 0；③ 查默认并发全量 flaky 根因（可选）。
