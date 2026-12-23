@@ -175,8 +175,14 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "forge-panel" },
-          h("p", { className: "forge-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成待写入的 claims，读取（召回器）按关键词把记下的找回来；不想自动写记忆就在「记忆提取」里选「不提取」。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          h("p", { className: "forge-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成要写进记忆库的 claims（默认自动：距上次成功写入 10 轮 / 100 步 / 5 次压缩任一达到即触发；不想自动写就在「记忆提取」里选「不提取」）；读取（召回器）在每轮真人消息进来时按词面召回，把命中的记忆（带出处）注入上下文。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
           state.memoryAuto ? h("div", { className: "forge-last", "data-forge-memory-auto": "1" }, state.memoryAuto.enabled ? "自动写入记忆：开 · 距上次记忆写入 " + state.memoryAuto.afterTurns + " 轮 / " + state.memoryAuto.afterSteps + " 步 / " + state.memoryAuto.afterCompressions + " 次压缩（任一达到即触发）" : "自动写入记忆：关") : null,
+          state.recall
+            ? h("div", { className: "forge-last", "data-forge-recall": "1" }, state.recall.enabled ? "自动召回：开 · 每次最多 " + state.recall.budgetTokens + " tokens / " + state.recall.limit + " 条" + (state.recall.perClaimOnce ? " · 同一会话每条只注入一次" : "") : "自动召回：关")
+            : null,
+          state.lastRecall
+            ? h("div", { className: "forge-last", "data-forge-last": "recall" }, "上次召回：" + (state.lastRecall.algorithm || "—") + " · 命中 " + (state.lastRecall.hits || 0) + " 条" + (state.lastRecall.skipped ? " · 跳过（" + state.lastRecall.skipped + "）" : "") + (state.lastRecall.error ? " · " + state.lastRecall.error : "") + " · " + (state.lastRecall.elapsedMs || 0) + "ms")
+            : null,
           state.lastExtraction
             ? h("div", { className: "forge-last", "data-forge-last": "extraction" }, "上次提取：" + (state.lastExtraction.provider || "—") + " · accepted " + state.lastExtraction.accepted + "/" + state.lastExtraction.claims + (state.lastExtraction.ok ? "" : " · 未通过") + (state.lastExtraction.errors && state.lastExtraction.errors.length ? " · " + state.lastExtraction.errors[0].code : "") + (state.lastExtraction.error ? " · " + state.lastExtraction.error : "") + " · " + (state.lastExtraction.elapsedMs || 0) + "ms")
             : null,

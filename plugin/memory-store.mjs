@@ -1,16 +1,20 @@
 /**
- * plugin/memory-store.mjs —— 把 claims 写进 longmemory 的 claim store（v1.8，设计 10 §5，一个写路径）。
+ * plugin/memory-store.mjs —— 把 claims 写进 claim store（v1.8，设计 10 §5，一个写路径；v1.9 自包含）。
  *
- * 仍然只有 longmemory 的 `createStore()` 一个写入口：`ensureDirs() → putMany("claims", claims, {at}) →
- * writeManifest(at) → verify()`。本模块只做解析（longmemory 新增 `"./store": "./src/rooms/persist.mjs"` 导出；
- * env `LONGMEMORY_STORE_MODULE` 可覆盖为路径/URL）+ 调用 + 结果汇总；解析不到 → 显式 `available:false`。
+ * v1.9（设计 12）：默认写入口改成**本包自带的** `createClaimStore()`（`plugin/claim-store.mjs`）：
+ * `ensureDirs() → putMany("claims", claims, {at}) → writeManifest(at) → verify()`。目录布局/manifest/checksums
+ * 与 longmemory 的 `src/rooms/persist.mjs` 同字节兼容（longmemory 的 verify/list 能直接读同一个库，已在测试里交叉验证）。
+ * 为什么不再默认 `import('dsh-gokifu-longmemory/store')`：@morning-start/dsh-context-forge@0.1.0 在真实 desktop
+ * profile 上自动提取触发了、但写库报 `Cannot find package 'dsh-gokifu-longmemory'`（它不是 npm 包，engines.dsh 也只到
+ * `<0.3.0-0`，当前 DSH 0.3.0-rc.4）⇒ 写不进去。自包含后只需要 DSH + 本包。
+ * env `LONGMEMORY_STORE_MODULE` 仍可覆盖为路径/URL（显式指定外部 store 实现时用）；覆盖解析不到 → `available:false`。
  *
- * store 位置：`<DSH_HOME>/memory-context`（longmemory 默认 storeRoot；工作区/全局都在这一库，
- * scope 是 claim.scopeKey 字段 —— 不在工作区里建 .memory/）。
+ * store 位置：`<DSH_HOME>/memory-context`（工作区/全局都在这一库，scope 是 claim.scopeKey 字段 —— 不在工作区里建 .memory/）。
  */
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { createClaimStore } from "./claim-store.mjs";
 
 /** @param {string} home */
 export function memoryStoreRoot(home) {
@@ -39,13 +43,14 @@ function toImportSpecifier(target) {
  */
 export async function resolveMemoryStore({ env = process.env } = {}) {
   const fromEnv = typeof env?.LONGMEMORY_STORE_MODULE === "string" ? env.LONGMEMORY_STORE_MODULE.trim() : "";
-  const target = fromEnv || "dsh-gokifu-longmemory/store";
+  if (!fromEnv) return { ok: true, createStore: createClaimStore, source: "builtin" };
+  const target = fromEnv;
   try {
     const mod = await import(toImportSpecifier(target));
     if (mod && typeof mod.createStore === "function") {
-      return { ok: true, createStore: mod.createStore, source: fromEnv ? "env:LONGMEMORY_STORE_MODULE" : "package" };
+      return { ok: true, createStore: mod.createStore, source: "env:LONGMEMORY_STORE_MODULE" };
     }
-    return { ok: false, error: `${fromEnv ? "LONGMEMORY_STORE_MODULE" : target} 没有导出 createStore` };
+    return { ok: false, error: `${target} 没有导出 createStore` };
   } catch (err) {
     return { ok: false, error: String(err?.message ?? err ?? "not found") };
   }

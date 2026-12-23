@@ -8,6 +8,9 @@
  *   · `agent/turn-stopping` → 记忆自动触发（距上次成功写入 10 轮 / 100 步 / 5 次压缩 任一达到；增量提取 → 过检 → 写 longmemory claim store）
  *   · `agent/disposed` → onSessionEnd 兜底
  *   · host 工具 `memory_extract_now`（agent 主动调用）→ 立即增量提取一次
+ * v1.9（设计 12，自包含）：写库改成 plugin/claim-store.mjs（与 longmemory 同格式，不再依赖 dsh-gokifu-longmemory 包）；
+ *   「记忆算法 · 读取（召回）」接入 `agent/pre-step`：用选中的 memory 算法召回 claims，作为一条带出处的 user 消息
+ *   追加进 decision.messages（plugin/recall-inject.mjs；每会话按 claim 去重、预算/条数上限、按 scope 可见性）。
  * 任何监听器/工具注册失败都不影响插件加载与会话（只跳过那一项）。
  */
 import os from "node:os";
@@ -17,6 +20,7 @@ import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
+import { createRecallInjector } from "./plugin/recall-inject.mjs";
 
 export const name = "dsh-context-forge";
 export const inject = ["webServer"];
@@ -29,6 +33,7 @@ export function apply(ctx) {
   else register();
 
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
+  const recallInjector = createRecallInjector({ home, registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
   const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid) });
 
@@ -46,6 +51,7 @@ export function apply(ctx) {
         };
         attach("agent/pre-step", autoPreStep);
         attach("agent/pre-step", memoryAuto.onPreStep);
+        attach("agent/pre-step", recallInjector);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
       }

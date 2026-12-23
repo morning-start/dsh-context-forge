@@ -1,0 +1,51 @@
+# Caption: 自包含 claim store + 召回注入（v1.9）—— A 真机冒烟 & B 读侧接线
+
+- Task: 用户 2026-12-23「开始吧，先把AB修了」→ 选「改成自包含：context-forge 自带 store 读写 + 召回注入」。设计 `docs/design/12-自包含与召回注入.md`。
+- Criteria:
+  - C1 **写库自包含**：`plugin/claim-store.mjs`（`createClaimStore` / `readClaimsFromStore`）与 longmemory `memory-context` 布局同格式（claims JSON 深排序 + `_store`、journal、manifest + checksums、空 ENTRY_KINDS 目录）；`plugin/memory-store.mjs` 默认用内置 store（`resolveMemoryStore({env:{}})` → `source:"builtin"`），不再依赖 `dsh-gokifu-longmemory` 包；`LONGMEMORY_STORE_MODULE` 显式覆盖仍可失败为 `available:false`；longmemory 的 `verify/list` 能读同库（交叉验证）。
+  - C2 **召回注入**：`plugin/recall-inject.mjs` 在 `agent/pre-step` 用 `selection.memory` 的选中算法（LCR / RPR）召回 `<home>/memory-context` 的 claims → 命中过 `isScopeVisible`、`validateRecall`、预算（300 tokens / 5 条）→ 追加带出处的 user 消息（`source:{kind:"dsh-context-forge", form:"recall", claimIds,…}`）到 `decision.messages` 的本步 claimed 之后；每会话同一 claim 只注入一次（`<home>/context-forge/recall/<sid>.json`）；`recall` 配置默认 `{enabled:true,budgetTokens:300,limit:5,perClaimOnce:true}`；no-cwd/no-store/无命中/异常 → 原样返回 decision。
+  - C3 **可观测**：`recall-last.json`；`state` 增 `recall` / `lastRecall`；设置页两行（自动召回 / 上次召回）。
+  - C4 **门禁**：`npm test` 198 pass / 0 fail；`npm run gate` PASS；`contract/wiring.json` memory callers 0→1。
+  - C5 **真机（A）**：真实 desktop profile 从 npm 装 `@morning-start/dsh-context-forge@0.1.0`（registry）→ `application: applied`；`state` 200 / contract 1.8；真实 GUI 设置页渲染；真实会话 10 轮触发自动提取（`extract-last` ok:false claims 1 accepted 1 written 0 storeAvailable:false error `Cannot find package 'dsh-gokifu-longmemory'`）→ 实证「只装本包写不进去」。
+  - C6 **真机（A+B 修好）**：发布 0.1.1 并升级 desktop profile 后，真实会话第 N 轮自动写入成功（`written≥1`、`<home>/memory-context/claims/x-*.json` 出现、verify ok、状态清零前移）；新消息触发召回注入（`recall-last.json` hits≥1；session 事件里出现 `source.form:"recall"` 的消息），模型回答体现记住了「提交前必须跑测试」。
+- Gate: `npm test && npm run gate`；真机：实文件 + `extract-last.json` + `recall-last.json` + session 事件。
+- Flow: changing code
+- Approved: 用户 2026-12-23 选择「改成自包含：context-forge 自带 store 读写 + 召回注入」；A 的 autoPolicy 保险阀 `enabled:false` 保留。
+
+## Plan
+
+- [x] 1. `plugin/claim-store.mjs`（内置 store：createClaimStore/readClaimsFromStore/encodeId）+ `test/claim-store.test.mjs`；longmemory `verify/list` 交叉验证
+- [x] 2. `plugin/memory-store.mjs` 默认内置 store（保留 `LONGMEMORY_STORE_MODULE` 覆盖）+ 更新 memory-auto-hook 测试
+- [x] 3. `plugin/recall-inject.mjs`（pre-step 召回注入）+ `test/recall-inject.test.mjs`
+- [x] 4. `index.js` 挂 pre-step；`plugin/api.mjs` state 增 `recall`/`lastRecall`；`client.js` 两行状态 + lead；`contract/wiring.json` memory callers 1；`npm test` 198 / `npm run gate` PASS
+- [ ] 5. 版本 0.1.1 发布（npm WebAuthn OTP）→ 真实 desktop profile `install_bundle` 升级 → 真机会话验证写库与召回
+- [ ] 6. 文档（README/design 12）+ 台账 entries + `## Close`；提交
+
+## Entries
+
+## 1. A：真实 desktop profile 冒烟（0.1.0）
+
+- Saw: desktop profile 依赖里有 `dsh-gokifu-compact@1.21.1`（自己挂 `agent/pre-step` 做 replace），没有 `@morning-start/dsh-context-forge`、没有 `dsh-gokifu-longmemory`；`~/.dsh/memory-context` 不存在；`index.js` 没有召回注入（只有压缩/自动提取/工具）。
+- Did: 备份 `~/.dsh/profiles/desktop/{package.json,cordis.patch.yml,cordis.yml,pnpm-lock.yaml}` → `~/.dsh/backups/ab-smoke-20261223-205040/`；预写 `~/.dsh/context-forge.json`（`autoPolicy` = DEFAULT 且 `enabled:false` 保险阀；`memoryAuto` 默认 10/100/5；selection FFE/LCR/UCE）；`plugin_manager install_bundle @morning-start/dsh-context-forge@0.1.0` registry.npmjs.org。
+- Evidence: install → `application:"applied"`, version 0.1.0, warnings[]；profile dep `0.1.0` + bundles 含之；`POST http://127.0.0.1:49922/context-forge/api {action:"state"}`（ego 已登录页面内 fetch）→ 200，`contractVersion:1.8`、selection FFE/LCR/UCE saved:true、`memoryAuto:{enabled:true,afterTurns:10,afterSteps:100,afterCompressions:5,…}`；真实 desktop GUI 设置页 DOM：`hasForge:true`，legend「自动写入记忆：开 · 距上次记忆写入 10 轮 / 100 步 / 5 次压缩（任一达到即触发）」「压缩算法」「记忆算法 · 读取（召回）」「记忆提取 · 写入（提取）」「契约 v1.8 …」，groups 1 / sections 3，radios FFE checked、LCR checked、extraction off unchecked、UCE checked；本会话 memory-auto state steps 27→74（pre-step 钩子在真宿主计数）。
+- 真会话触发：ego 浏览器新建会话 `session-fc5d77df-e819-4df9-a7d3-ea8b8d9e91b1`（cwd = 本仓，scope `w:e:/Workplace/extension/dsh/dsh-compress-memory-container`）→ 发「提交前必须跑测试。请只回复两个字：收到」（模型回「收到」）+ 9 次「请只回复一个字：好」（模型回「好」）；每次读 `~/.dsh/context-forge/memory-auto/session-fc5d77df….json` 确认 turns 1→10；第 10 轮后 `~/.dsh/context-forge/extract-last.json` = `{ok:false, provider:"user-constraint-extractive", sessionId:"session-fc5d77df…", episode:"ep-fc5d77df", scopeKey:"w:e:/Workplace/extension/dsh/dsh-compress-memory-container", limit:12, claims:1, accepted:1, written:0, errors:[], error:"Cannot find package 'dsh-gokifu-longmemory' imported from C:\\Users\\Hanes\\.dsh\\profiles\\desktop\\node_modules\\@morning-start\\dsh-context-forge\\plugin\\memory-store.mjs", storeAvailable:false, reason:["turns"], auto:true, elapsedMs:14}`；state `{lastSeq:null, sinceLast:{turns:10,steps:10,compressions:0}}`；`~/.dsh/memory-context` 未创建。
+- Outcome: A 的「加载/设置页/触发/过检」成立；「写库」失败，根因 = 只装本包时 longmemory 不可解析。尝试 `plugin_manager install_bundle E:\Workplace\providers-aaaa\dsh-GOkifu-longmemory` → 被拒：「Refusing to install a plugin under development into this environment… set DSH_ALLOW_LOCAL_PLUGIN_INSTALL=1 and restart」；longmemory 不在 npm（registry 404）；`engines.dsh: ">=0.2.2-rc.1 <0.3.0-0"` 不含当前 0.3.0-rc.4。→ 用户选「自包含」。
+
+## 2. 内置 claim store（Batch 1–2）
+
+- Saw: `plugin/memory-store.mjs` 的 `resolveMemoryStore` 默认 `import("dsh-gokifu-longmemory/store")`；longmemory `persist.mjs` 2266 行、依赖 walkbundle/claim；`claims-from-store` 只读 `<store>/claims/*.json`。产出样例（沙盒 verify home）：claims/x-*.json + `_store`、journal/archive.jsonl、manifest.json（version/schemaVersion/schema/user/createdAt/updatedAt/pathPolicy/counts/files/bytes/checksums）、其余 ENTRY_KINDS 空目录。
+- Did: 新 `plugin/claim-store.mjs`：`createClaimStore({root,user,now})` → `{root,user,ensureDirs,putMany,writeManifest,verify,list,get}`；`readClaimsFromStore(root)`；`encodeId/decodeId`（与 longmemory 同算法）；`stableText/canonicalJson/sha256`；`sameContent` 忽略 `_store`；journal 批次末 flush+fsync；manifest 无变更不重写；verify 检查 manifest、逐文件 checksum、counts、files、claim JSON/id。改 `plugin/memory-store.mjs`：默认返回 `{ok:true, createStore:createClaimStore, source:"builtin"}`；`LONGMEMORY_STORE_MODULE` 仍走动态 import（失败 → available:false）。新 `test/claim-store.test.mjs` 4 条；改 `test/memory-auto-hook.test.mjs` 真库用例（不再 skip；`resolveMemoryStore({env:{}}).source==="builtin"`；longmemory verify/list 交叉验证可选用例）。
+- Evidence: `node --test test/claim-store.test.mjs test/memory-auto-hook.test.mjs` → tests 12 / pass 12；探针（临时库）：put1 written 1 → put2 written 0 unchanged 1 → manifest 只首次 changed → verify `{ok:true, errors:[], files:1, claims:1}`；longmemory `createStore({root}).verify()` → ok:true errors:[]；longmemory `list('claims')` 1 条 ok。
+- Outcome: done
+
+## 3. 召回注入（Batch 3–4）
+
+- Saw: 设置页「记忆算法 · 读取（召回）」只被 CLI `algo:recall`/测试用；`index.js` 无召回；`contract/wiring.json` capability.memory.callers=0（门禁因此提示）。`validateRecall` 要求 hits[].claimId/kind/score/text/cite{episode:"ep-…",seq,quote}；算法 registry.select("memory", id) 返回 provider（`.run`）；`agent/pre-step` 的 decision.messages 是本步认领消息，宿主 append 成 user/message（digest 同构；longmemory `insertAfterClaimed` 先例）。
+- Did: 新 `plugin/recall-inject.mjs`：`DEFAULT_RECALL_POLICY` / `normalizeRecallPolicy` / `readRecallPolicy`、`recallStatePath` / `loadRecallState` / `saveRecallState`、`readLastRecall`、`lastUserQuery`、`recallOnce`、`renderRecallText`、`buildRecallMessage`、`insertAfterClaimed`、`createRecallInjector`。`index.js` 导入并 `attach("agent/pre-step", recallInjector)`；`plugin/api.mjs` stateResponse 增 `recall` 与 `lastRecall`；`client.js` 顶部加 `data-forge-recall` / `data-forge-last="recall"` 两行与 lead 文案；`contract/wiring.json` memory callers 0→1。新 `test/recall-inject.test.mjs` 5 条。
+- Evidence: `node --test test/recall-inject.test.mjs` → 5 pass（含 LCR 命中 rule、跨 scope 不可见、u: 可见、invalidated 不召回、预算内、source.form recall、第二次不重复、perClaimOnce:false 再注入、RPR 也能召回、no-scope/no-store/disabled 透传、next() 抛错上抛、buildRecallMessage claimIds）。全量 `npm test` → **tests 198 · pass 198 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**（E 段 memory providers=2 callers=1 与 wiring.json 一致）。
+- Outcome: done（逻辑层）；真机见 entry 5。
+
+## 4. 文档与版本
+
+- Did: README 新增 v1.9 一节（自包含 store + 召回注入 + wiring memory callers 1）并把测试数改 198；`docs/design/12-自包含与召回注入.md`（真机读数、为什么不能装 longmemory、D-120/121/122、分批、不做）；package.json version 0.1.0 → 0.1.1；本台账。
+- Outcome: done（文档）；发布见 entry 5。

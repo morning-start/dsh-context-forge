@@ -10,7 +10,7 @@
 ## 常用命令
 
 ```bash
-npm test        # 189 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
+npm test        # 198 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -91,11 +91,19 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 
 - **沙盒实机（2026-12-23，`dsh_sandbox` 的 `verify` 沙盒 · port 3100 · DSH 0.3.0-rc.4）**：设置页第三组「记忆提取」渲染 UCE 卡、可点选（初始不默认选中）、保存后 `context-forge.json` 的 `selection.extraction = "user-constraint-extractive"`；把真实 415 事件会话日志（只读复制）放进沙盒 home 后，`POST /context-forge/api {action:"extract"}` 带/不带 provider 都 `ok:true · claims 4 · accepted 4 · errors:[]`（42–44ms）；刷新后设置页 `[data-cmc-last]` 显示「上次提取：user-constraint-extractive · accepted 4/4 · 42ms」；沙盒 home 没有 `memory-context/`（不写 claim store）。**沙盒没有长会话不是限制**：`extract` 的输入只是 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件 —— 复制真实会话进去或合成同格式 log 即可（沙盒聊天不参与写侧）。
 
+### v1.9 · 自包含 claim store + 召回接线（设计 12）
+
+- **为什么**：真实 desktop profile 从 npm 装 `@morning-start/dsh-context-forge@0.1.0`（v1.8）后，默认阈值（10 轮 / 100 步 / 5 次压缩）在真实会话里确实触发了自动提取，但写库失败：`Cannot find package 'dsh-gokifu-longmemory'`（longmemory 不是 npm 包，`engines.dsh` 也只声明到 `<0.3.0-0`；当前 DSH 0.3.0-rc.4）⇒ 只装本包 = 提取得出、写不进去、也没有召回注入（读了设置页的「读取（召回）」只被 CLI 用到）。
+- **写库自包含**：新增 `plugin/claim-store.mjs`（`createClaimStore` / `readClaimsFromStore`）。`claims/<id>.json`（深排序 + 2 空格 + 结尾换行、`_store.createdAt/updatedAt`）+ `journal/archive.jsonl` + `manifest.json`（version/schemaVersion/schema/user/pathPolicy/counts/files/bytes/checksums）与 longmemory `src/rooms/persist.mjs` 同格式同字节：同内容重放 = `unchanged`（不写盘、时钟不漂、manifest 不重写）、原子写、旧文件坏 JSON 拒绝覆盖；`verify()` 能红（篡改 checksum / 缺 manifest / 坏 claim）。`plugin/memory-store.mjs` 默认用内置 store，不再 `import` longmemory 包；`LONGMEMORY_STORE_MODULE` 仍可显式覆盖。longmemory 装回来时它的 `verify/list` 能直接读同一个库（测试里交叉验证）。范围：不做 longmemory 的双时态失效 / 派生索引 / trials / bundle。
+- **读侧召回注入**：新增 `plugin/recall-inject.mjs`；`index.js` 在 `agent/pre-step` 挂第三个监听。`next()` 得 `kind:"enter"` 后取本步最后一条真人 user 消息为 query → `registry.select("memory", selection.memory)`（LCR / RPR 随你选）→ 读 `<home>/memory-context` 的 claims → 命中按 `isScopeVisible` + 预算（默认 300 tokens / 5 条）装盘 → 追加一条 `role:"user"` 消息（`source:{kind:"dsh-context-forge", form:"recall", …}`，与 digest 同构；UCE 只认真人消息，不会把召回消息再提取一遍）→ 返回带 messages 的 decision。每会话同一 claim 只注入一次（状态 `<home>/context-forge/recall/<sid>.json`）；`context-forge.json` 的 `recall` 默认 `{enabled:true, budgetTokens:300, limit:5, perClaimOnce:true}`；没 cwd / 没库 / 没命中 / 出异常 → 原样返回 decision。最近一次召回写 `<home>/context-forge/recall-last.json`；设置页顶部多一行「自动召回：开 · …」与「上次召回：…」。
+- 契约版本仍 1.8（没有改形状/枚举/错误码）；`contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
+- 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
 ### v1.8 · 记忆自动写入与作用域（设计 10）
 
 - **自动触发**：`index.js` 把 `plugin/memory-auto.mjs` 挂到 `agent/turn-stopping`（轮次收尾执行）/ `agent/pre-step`（只给步数 +1）/ `agent/disposed`（`onSessionEnd` 兜底）；自动压缩成功时压缩计数 +1（`auto-hook.mjs` 的 `onCompressed`）；host 工具 `memory_extract_now`（agent 主动调用）。策略在 `context-forge.json` 的 `memoryAuto`：默认 `{enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；**按「距上次成功记忆写入」的累计量 OR 触发**，只处理 `seq > lastSeq` 的新事件（游标状态 `<home>/context-forge/memory-auto/<sid>.json`）；成功（含 0 条）清零计数并前移游标，失败不清零/不前移；任何异常吞掉，不弄坏会话。
 - **作用域（v1.8 契约）**：`contract/scope.mjs` 是唯一实现 —— `w:<规范化 cwd>`（工作区，默认写层）与 `u:<user>`（用户/全局，默认 `u:owner`）；**同一份 claim store**（`<DSH_HOME>/memory-context`，不在工作区建 `.memory/` 文件夹，scope 是 `claim.scopeKey` 字段）；`s:` 会话层不落长期库。可见性：同 scope / `u:` 对任何 `w:` / `w:` 祖先对子路径；反向、跨域、未知哨兵不可见。`checkMemoryConformance` 与 LCR/RPR 按可见性；`checkExtractionConformance` 支持 `allowedScopes`（`w:` + longmemory 跨工作区晋升的 `u:`）。`SCOPE_KINDS` 进闭集（12 组枚举）、`scope/format` 码（75）；longmemory 的 `extraction-gate` 传 `allowedScopes:[u:<user>]`；`walk.isScopeVisible` 与 `inject-gate` 统一到同一条规则。
-- **一个写路径**：提取 → `checkExtractionConformance` → `plugin/memory-store.mjs` 的 `writeClaimsToStore`：经 longmemory `"./store"` 导出（`dsh-gokifu-longmemory/store` → `src/rooms/persist.mjs`；`LONGMEMORY_STORE_MODULE` 可覆盖）的 `createStore().ensureDirs() → putMany("claims") → writeManifest() → verify()`。UCE 的 id 是内容 hash（`x-…`）→ 重跑 `unchanged`、不重复写；解析不到 → 显式 skipped（`available:false`）。
+- **一个写路径**：提取 → `checkExtractionConformance` → `plugin/memory-store.mjs` 的 `writeClaimsToStore`：v1.8 经 longmemory `"./store"` 导出（`dsh-gokifu-longmemory/store` → `src/rooms/persist.mjs`）；**v1.9 起默认改用内置 store（见上）**，`LONGMEMORY_STORE_MODULE` 可显式覆盖。都是 `ensureDirs() → putMany("claims") → writeManifest() → verify()`；UCE 的 id 是内容 hash（`x-…`）→ 重跑 `unchanged`、不重复写；覆盖解析不到 → 显式 skipped（`available:false`）。
 - **手动命令**：`npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write]`；默认预览不写库，`--write` 与自动同一条写库路径。
 - **沙盒实机 v1.8（2026-12-23，`verify` 沙盒 · port 3100）**：把沙盒 `memoryAuto.afterTurns` 设 1（沙盒配置，测试用）→ 发一句带约束的消息「提交前必须跑测试。请只回复两个字：收到」→ `agent/turn-stopping` 自动提取 → `<sandbox home>/memory-context/claims/x-a6e33e392a104b34.json`（rule，"提交前必须跑测试。"，support episode `ep-7fcf4078` seq 9，scope `w:c:/.../verify/workspace`）；再发一句无约束消息 → 不新增（claims 仍 1 个、`extract-last` claims 0 written 0、lastSeq 20→28、sinceLast 全 0）；`extract:once --write`（真实 02cd0466 日志、不传 `--scope`）→ claims 4 accepted 4 written 4，store `verify ok`（5 files / 5 claims）；设置页显示两组 +「自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩」+「上次提取：… · accepted 4/4 · 64ms」、契约 v1.8。**产品默认仍是 10 轮 / 100 步 / 5 次压缩**，沙盒只是调小来验触发。
 

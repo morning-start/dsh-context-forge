@@ -17,6 +17,7 @@ import { resolveSelection } from "../contract/selection.mjs";
 import { validate } from "../contract/validate.mjs";
 import { extractOnce, readLastExtraction } from "./extract-once.mjs";
 import { readMemoryPolicy } from "./memory-auto.mjs";
+import { readRecallPolicy, readLastRecall } from "./recall-inject.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
@@ -44,6 +45,9 @@ export function stateResponse({ home, registry }) {
     lastExtraction: readLastExtraction(home),
     // v1.8：自动记忆策略（默认 10 轮 / 100 步 / 5 次压缩；配置里 memoryAuto 可改）
     memoryAuto: readMemoryPolicy(home),
+    // v1.9（自包含）：读侧召回策略（默认开 / 300 tokens / 5 条）与最近一次召回
+    recall: readRecallPolicy(home),
+    lastRecall: readLastRecall(home),
   };
 }
 

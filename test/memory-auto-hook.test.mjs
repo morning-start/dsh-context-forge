@@ -270,9 +270,10 @@ test("memory-store：writeClaimsToStore 经注入 createStore 走 ensureDirs→p
   assert.equal(badResolve.ok, false);
 });
 
-test("memory-store 真库：经 dsh-gokifu-longmemory/store 写 UCE claims 到临时 store → verify ok；重写幂等（unchanged）", async (t) => {
+test("memory-store 真库：内置 claim store 写 UCE claims → verify ok / longmemory verify 也能读；重写幂等（unchanged）", async (t) => {
   const resolved = await resolveMemoryStore({ env: {} });
-  if (!resolved.ok) return t.skip(`longmemory store 模块不可解析（需要 node_modules 连接）：${resolved.error}`);
+  assert.equal(resolved.ok, true, "v1.9：默认 store 是内置的，不依赖 dsh-gokifu-longmemory 包");
+  assert.equal(resolved.source, "builtin");
   const home = tmpHome();
   const storeRoot = memoryStoreRoot(home);
   const { runExtractionCore } = await import("../plugin/extract-core.mjs");
@@ -292,4 +293,15 @@ test("memory-store 真库：经 dsh-gokifu-longmemory/store 写 UCE claims 到�
   assert.equal(again.ok, true);
   assert.equal(again.written, 0, "同内容重写 unchanged");
   assert.equal(again.unchanged, core.claims.length);
+  // 跨实现兼容（可选）：本机有 longmemory 仓时，用它的 verify/list 读同一个库 → 必须 ok
+  try {
+    const lm = await import("dsh-gokifu-longmemory/store");
+    const longStore = lm.createStore({ root: storeRoot, user: "owner" });
+    const v = longStore.verify();
+    assert.equal(v.ok, true, JSON.stringify(v.errors ?? []).slice(0, 400));
+    assert.equal(longStore.list("claims").filter((x) => x.record).length, core.claims.length);
+  } catch (error) {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
+    t.diagnostic("longmemory 不在本机 node_modules（跳过跨实现交叉验证）");
+  }
 });
