@@ -21,7 +21,7 @@ import {
   DIGEST_MODES,
   REQUIRED,
 } from "./names.mjs";
-import { eventText, normalizeText } from "./session-log.mjs";
+import { eventTextsBySeq, normalizeText } from "./session-log.mjs";
 import { ID_PATTERN } from "./provider.mjs";
 
 /** @typedef {{path:string, code:string, message:string}} ValidationError */
@@ -456,11 +456,7 @@ export function validateRecall(recall) {
 export function verifyDigest(digest, { events = [] } = {}) {
   /** @type {ValidationError[]} */
   const errors = [];
-  /** @type {Map<number,string>} */
-  const bySeq = new Map();
-  for (const ev of events) {
-    if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, normalizeText(eventText(ev)));
-  }
+  const bySeq = eventTextsBySeq(events);
   const items = Array.isArray(digest?.items) ? digest.items : [];
   const generative = digest?.mode === "generative";
   items.forEach((item, index) => {

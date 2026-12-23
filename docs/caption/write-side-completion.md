@@ -3,6 +3,8 @@
 - Task: 按已批准的设计 `docs/design/07-写侧-目标与资源.md` / `08-写侧-角色与场景.md` / `09-写侧-修复方案.md`（用户批「开工」），
   把记忆**写侧**从「契约在、provider 0 个、生产调用 0 处」推进到可用：Batch 0 接线闸 → Batch 1 selection/目录 → Batch 2 内置提取器 →
   Batch 3 `extract:once` → Batch 4 写库前闸门（本仓侧）。
+  **续（2026-12-23，用户「继续完成」）**：承接上一轮收口的「下一轮入口」—— Batch 4b 跨仓接线（longmemory `scripts/archive.mjs` 写库前过 `claimsGate`）
+  + 真实数据/实机验证（`extract:once` 对真实 `~/.dsh/sessions` 命名、真实日志跑一次；设置页第三段与 `lastExtraction`）。
 - Criteria:
   - C1 **写侧接线闸**：`npm run gate` 的 E 段输出 `extraction: providers=0 callers=0`（Batch 0 时点）并与 `contract/wiring.json` 的
     `capability` 声明一致；把声明写错（例如声明 providers=1）→ gate 红；`extraction-unwired` todo 在册、`maxTodo=4`。
@@ -17,11 +19,18 @@
     `checkExtractionConformance`）；改一字引文 → `ok:false` + `extract/quote`；好 claims → `ok:true`；有 CLI + 测试。
   - C6 **回归/文档**：`npm test` 全绿、`npm run gate` PASS；`docs/contract.md`、`README.md`、`docs/design/09` 进度表、台账同步；
     `extraction-unwired` todo 在 Batch 4 后删除、`maxTodo` 4 → 3。
-  - U1（**unverified**，不是 criterion）：longmemory `scripts/archive.mjs` 的在写库前调用 `claimsGate` 的接线 —— 它在另一个仓
-    `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，**不在本 run 的可写面 `<cwd>/**` 内**，只给本仓侧的闸门与文档，接线留给下一步。
+  - C7 **续 · Batch 4b 跨仓闸门（longmemory）**：`scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前调 `claimsGate`（经 `src/rooms/extraction-gate.mjs`）；
+    好归档（夹具产 claim）→ claims 照常写入；把 claim 的 `support[].quote` 改一字 → `claimsGate.ok:false`、`writes.claims.written===0`、
+    `claims/` 下文件 hash 前后相同、错误含 `extract/quote`；`summary.claimsGate` 可读；longmemory 相关测试绿、容器 `npm test && npm run gate` 绿。
+  - C8 **续 · 真实数据路径**：`findSessionsByPrefix` 接受真实 `~/.dsh/sessions` 的裸 UUID 目录（实测 506 个会话目录：`session-` 前缀 249、裸 UUID 182、其它 75）；
+    修后单测（裸 UUID 夹具命中）；用真实 `ep-02cd0466` 日志跑 `extract:once --provider user-constraint-extractive` 输出 `ok:true accepted>0`、不写 claim store；
+    8 条真实 claim 过 `claimsGate` 复验绿。
+  - C9 **续 · 收口**：容器 `docs/design/09` 进度表 4b 标 ✅ + 提交号、本轮实测读数与未验证项进台账；两仓 `npm test` 绿；容器 `npm run gate` PASS。
+  - U1（**第一轮 unverified**，不是 criterion；续篇由 C7 接上）：longmemory `scripts/archive.mjs` 的在写库前调用 `claimsGate` 的接线 —— 第一轮未做，
+    续篇在 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory` 做（用户「继续完成」授权）。
 - Gate: `npm test && npm run gate`（另：每批自己的命令见各条；Batch 0 起 `npm run gate` 新增 E 段）
 - Flow: changing code
-- Approved: 「开工」（对 `docs/design/07-09` 的批准）
+- Approved: 「开工」（对 `docs/design/07-09` 的批准）；「继续完成」（2026-12-23，承接上一轮收口后的「下一轮入口」：Batch 4b + 真实数据/实机验证）
 
 ## Plan
 
@@ -31,6 +40,9 @@
 - [x] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3（entry 4）
 - [x] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3（entry 5）
 - [x] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5（entry 6）
+- [x] 7. 续 · Batch 4b 跨仓接线：longmemory `src/rooms/extraction-gate.mjs`（按 support episode 投影 → `claimsGate`）+ `scripts/archive.mjs` 写库前闸（绿写 / 红不写 + `summary.claimsGate`）+ 测试（好归档写、改字 quote 不写且 hash 不变） | gate: longmemory 相关测试绿 + 容器 `npm test && npm run gate` 绿 | deps: 6（entry 7）
+- [ ] 8. 续 · 真实数据路径：`findSessionsByPrefix` 兼容裸 UUID 会话目录（真实 home 182/506）+ 单测 + 真实 `ep-02cd0466` 日志跑 `extract:once`（`ok:true`、不写 claim store） | gate: 单测含裸 UUID 命中；真实日志输出可见 | deps: 6
+- [ ] 9. 续 · 收口：容器 `docs/design/09` 4b ✅ + 实测读数、README/契约文档同步、台账 entry 7–9 与新 `## Close` | gate: 两仓测试绿、容器 gate PASS、文档一致 | deps: 7,8
 
 ## Entries
 
@@ -82,7 +94,7 @@
 - Evidence: 收尾复验（commit 前工作树）`npm test` → **tests 158 · pass 158 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**，E 段 `compression 2/1` · `memory 2/0` · `extraction 1/1` · todo 一致（已删）；`node -e` 读 `REGISTRY.ids("extraction") → ['user-constraint-extractive']`、`buildCatalog(REGISTRY).sections → compression:2,memory:2,extraction:1`；`grep -rn "73 个错误码\|73 码\|121 条\|自带 4 个\|四段全绿\|两个可用的算法" README.md docs/contract.md docs/design/09-写侧-修复方案.md` → 无残留旧数字。
 - Outcome: done
 
-## Close
+## 上一轮收口（2026-12-23 · 已由 goal-6fe9a94c 关闭；内容留档，不是当前 Close）
 
 **Gate**（2026-12-23，本仓工作树，收尾复验）：
 
@@ -122,3 +134,12 @@ git log --oneline -6                        01a9b77 → c21a628 → b9590bf → 
 **Plan 怎么结束的**：6 条全 `[x]`，无 `[~]`、无 `[-]`。Batch 0–4a 各一个 commit（`01a9b77` / `c21a628` / `b9590bf` / `4cf779e` / `fad4d2c`）+ 收口文档 commit；gate 输出从「extraction 0/0 + todo 在册 + maxTodo=4」推到「extraction 1/1 + todo 已删 + maxTodo=3」，`npm test` 144 → 158 条全绿。
 
 **下一轮入口**：Batch 4b —— 在 longmemory 仓 `scripts/archive.mjs` 写库前接 `import { claimsGate } from "dsh-compress-memory-container/contract"`（先把包装进那个 profile / 让包名可解析），用「好归档 → 写、改字 quote → 不写」夹具验；顺带在沙盒 DSH 里实机点一次设置页第三段与 `extract:once`。
+
+## 7. 续 · Batch 4b：longmemory 归档写库前接 claimsGate（跨仓）
+
+- Saw: 续轮确认 longmemory 仓（HEAD `d78cdcc`，干净）里 `scripts/archive.mjs:1007-1009` 对 AUTHORITATIVE_KINDS 一次循环 `store.putMany`（claims 也在其中、无闸门）；无 `src/rooms/extraction-gate.mjs`；longmemory 仓无 node_modules，`import('dsh-compress-memory-container/contract')` → ERR_MODULE_NOT_FOUND。读码还发现两处口径差：(a) 容器 conformance 是「一局 → claims[]」（support.episode 必须 === sample.episode），而 longmemory 的 claim 可聚合多局 support（candidate 要 ≥2 局独立支持）；(b) 真实事实 claim（longmemory `fact` 的版本字面量，如 `dsh-gokifu-compact@1.16.0`）的 quote 来自 **tool/call 的 arguments**（真实 compact 棋谱的 `evidence.start` 指向带 `tool-call` 块的 `assistant/message`），容器 `eventText` 只认 message content → 会把合法 claim 误判 `extract/quote`。
+- Decided: 新 `src/rooms/extraction-gate.mjs`：`resolveClaimsGate`（注入 gate → env `CMC_CONTRACT_MODULE` → bare `dsh-compress-memory-container/contract`）`gateArchiveClaims` 按 claim.support 的 episode **逐局投影**（子批 support 子集 + 该局 events/episode/scopeKey；**scopeKey 用 episode 的**，不是 claim 自己的，才能抓 scope-leak；全部子批绿才算绿；事件不可得 → `extract/source` 不放行）。`scripts/archive.mjs` 在写库前调：红 ⇒ `claimsToWrite=[]`（本批 claims 不写，其余权威照写）+ `summary.claimsGate={ok:false,checked,failed,codes,errors[:20]}` + skipped 行；绿 ⇒ 原样写；容器包解析不到 ⇒ `ok:null, available:false` 显式 skipped、claims 照写（longmemory 独立仓不强依赖容器；local 用 node_modules 连接或 env 生效）。容器侧修正事件原文口径（v1.7-b）：`eventText` 纳入 `tool/call` arguments 与 `assistant/message` 的 `tool-call` 块 arguments；新增 `eventTextsBySeq(events)` 把 `tool/result` 并入同一 `callId/toolCallId` 那次调用的 arguments（旧夹具 `evidence.start` 指向结果事件的场景）；`checkExtractionConformance` / `verifyDigest` / `logTextBySeq` 统一用这份口径。
+- Did: longmemory：新 `src/rooms/extraction-gate.mjs`；改 `scripts/archive.mjs`（import + 写库前闸门 + `claimsToWrite` + `summary.claimsGate` + `formatSummary` 一行）；新 `test/archive-claims-gate.test.mjs` 5 条（好归档写、改字 quote → `extract/quote` + `writes.claims.written===0` + 新库 0 个 claim 文件、已在库 hash 不变、多局投影/下标/scope-leak/事件不可得、未接线照写）；本地在 `longmemory/node_modules/` 建 `dsh-compress-memory-container` 目录连接（junction，gitignore 内，CI 无此连接 → 测试自动 skip 真实闸门分支、走 skipped 语义）。容器：改 `contract/session-log.mjs`（`eventText` + `argsText` + `eventTextsBySeq` + `logTextBySeq`）、`contract/conformance.mjs` / `contract/validate.mjs` 的 bySeq 改用 `eventTextsBySeq`、`test/session-log.test.mjs` +2、`test/claims-gate.test.mjs` +1（fact 版本字面量 claim 引用 tool/call arguments → `ok:true`；改字 → `extract/quote`）。文档：README、docs/contract.md、docs/design/09（4b ✅）。
+- Evidence: longmemory `node --test test/archive-claims-gate.test.mjs` → **5 pass / 0 fail**；`node --test test/claim-expiry.test.mjs` → **12 pass**（修复事件原文口径前 2 条 version fact 被误拒 `extract/quote` → 修后 claimsGate ok:true、2 条写入）；串行全量 `node --test --test-concurrency=1 "test/*.test.mjs"` → **tests 1445 · pass 1435 · fail 1**（唯一失败是既有的 `contract-snapshot`：golden 的 CRLF/LF 比对，改动前就有；默认并发全量有 15 个失败、逐个单跑全过 → 并行噪声）；`node scripts/check.mjs` PASS、`node scripts/tombstone-check.mjs` 全部有效。容器 `npm test` → **tests 161 · pass 161 · fail 0**、`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。真实数据旁证：`/tmp/lm-store-fixed` 8 条真实 claim + 真实 `ep-02cd0466` 日志（415 events）跑 `claimsGate` → `ok:true checked 8`。longmemory 提交 **`eddc3fa`**。
+- Outcome: done（Batch 4b 接线完成；**边界**：longmemory CI 无容器包时闸门显式 skipped、不阻断既有写路径 —— `summary.claimsGate.available=false` 可见；本地真实生效靠 node_modules 连接）
+

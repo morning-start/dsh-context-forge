@@ -6,7 +6,7 @@
 ## 常用命令
 
 ```bash
-npm test        # 158 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
+npm test        # 161 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -40,7 +40,7 @@ Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
-- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 158 条、`npm run gate` PASS。
+- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 161 条、`npm run gate` PASS。
 
 装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
 
@@ -76,7 +76,8 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **写库前闸门**（本仓侧）：`claimsGate(claims, sample)` 从 `dsh-compress-memory-container/contract`（`package.json` 的 `exports["./contract"]`）导出 ——
   把一批已经产出的 claims 包成一次性 extraction provider 走同一个 `checkExtractionConformance`，返回 `{ok, errors, checked}`；
   只判别、不写库（不绿就不写由调用方决定）。CLI `npm run claims:gate -- --claims <claims.json> --events <events.json> --episode <ep-…> [--scope <w:...>] [--limit n] [--json]`，退出 0/1。
-  **未验证（跨仓）**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前真的调用 `claimsGate` 的接线在另一个仓，本轮未做。
+  **跨仓接线（longmemory 提交 `eddc3fa`）**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前调 `src/rooms/extraction-gate.mjs`（按 support-episode 投影调 `claimsGate`）→ 不绿 `summary.claimsGate.ok:false` 且本批 claims 不写；容器包解析不到时显式 `skipped`（`available:false`）、claims 照写。
+- **事件原文口径（v1.7-b 修正，`eventTextsBySeq`）**：`tool/call` 的 `arguments`、`assistant/message` 里 `tool-call` 块的 `arguments`、`tool/result` 并入同一 `callId/toolCallId` 那次调用的 `arguments` 都算该事件的原文；否则 longmemory 的 fact（版本字面量）claim 会被误判 `extract/quote`。
 
 完整链路（全部只读；只有 `--out` 那一步写文件）：
 

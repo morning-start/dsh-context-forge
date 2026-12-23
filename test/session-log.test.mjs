@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
   normalizeText,
   eventText,
+  eventTextsBySeq,
   readSessionLog,
   scanFrames,
   logTextBySeq,
@@ -30,6 +31,20 @@ test("事件文本两种形状都认：data.content 与 data.message.content", (
   assert.equal(eventText({ data: { message: { content: [{ type: "text", text: "工具输出" }] } } }), "工具输出");
   assert.equal(eventText({ data: { text: "兜底" } }), "兜底");
   assert.equal(eventText({}), "");
+});
+
+test("tool/call 事件：arguments 也算事件原文（v1.7-b；事实 claim 的版本字面量引用它）", () => {
+  const call = { type: "tool/call", seq: 2, data: { name: "bash", arguments: JSON.stringify({ command: "npm view dsh-gokifu-compact@1.16.0" }) } };
+  const text = normalizeText(eventText(call));
+  assert.ok(text.includes("dsh-gokifu-compact@1.16.0"), text);
+  assert.ok(text.includes('npm view dsh-gokifu-compact@1.16.0'), "解析后的 command 也收（转义时它不是 JSON 原文的子串）");
+  // 有转义的命令：解析后的串在原文里被转义，必须靠第二段才找得到
+  const escaped = { type: "tool/call", seq: 3, data: { name: "bash", arguments: JSON.stringify({ command: 'echo "hi" && exit 0' }) } };
+  assert.ok(eventText(escaped).includes('echo "hi" && exit 0'), eventText(escaped));
+  // arguments 不是 JSON 字符串：原样当文本
+  assert.equal(eventText({ type: "tool/call", data: { arguments: "plain-args" } }), "plain-args");
+  // 非 tool/call 事件不因此多出文本
+  assert.equal(eventText({ type: "tool/result", data: { arguments: "should-not-count" } }), "");
 });
 
 test("读夹具日志：header + 事件 seq 2995 的文本与图节点一致", () => {
@@ -95,4 +110,17 @@ test("logTextBySeq：seq → 归一化文本", () => {
   const map = logTextBySeq(path.join(fixtureRoot, "sessions", fx3, "session.v4.jsonl.zstd"));
   assert.equal(map.has(2995), true);
   assert.match(map.get(2995), /^这是需要的字段，你看一下。/);
+});
+
+test("eventTextsBySeq：tool/result 并入同一次调用（按 callId/toolCallId 对上的）arguments；不跨调用；assistant tool-call 块也算", () => {
+  const events = [
+    { type: "tool/call", seq: 2, data: { callId: "c1", name: "bash", arguments: JSON.stringify({ command: "pnpm add yaml@1.16.0" }) } },
+    { type: "tool/result", seq: 3, data: { toolCallId: "c1", message: { role: "tool", content: [{ type: "text", text: "[exit code: 0]" }] } } },
+    { type: "tool/result", seq: 4, data: { toolCallId: "c2", message: { role: "tool", content: [{ type: "text", text: "[exit code: 0]" }] } } },
+  ];
+  const map = eventTextsBySeq(events);
+  assert.ok(map.get(3).includes("yaml@1.16.0"), map.get(3));
+  assert.ok(!map.get(4).includes("yaml@1.16.0"), "c2 没对上调用，不得串用 c1 的参数");
+  const am = { type: "assistant/message", seq: 9, data: { message: { content: [{ type: "tool-call", id: "c3", name: "bash", arguments: JSON.stringify({ command: "pnpm add yaml@1.17.6" }) }] } } };
+  assert.ok(eventTextsBySeq([am]).get(9).includes("yaml@1.17.6"));
 });

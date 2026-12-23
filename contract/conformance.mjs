@@ -24,7 +24,7 @@
  * 它不评价"选得好不好"（那是质量评估），只证明"合不合契约"。
  */
 import { validateDigest, verifyDigest, validateRecall, validateClaim } from "./validate.mjs";
-import { eventText, normalizeText } from "./session-log.mjs";
+import { eventTextsBySeq, normalizeText } from "./session-log.mjs";
 
 /**
  * 压缩端口一致性（v1.6-c：async，双轨）。
@@ -191,8 +191,7 @@ export async function checkExtractionConformance(provider, sample) {
   if (!Array.isArray(a)) {
     return { ok: false, errors: [{ code: "extract/claims", path: "", message: "extraction provider.run must return an array of claims" }] };
   }
-  const bySeq = new Map();
-  for (const ev of sample?.events ?? []) if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, normalizeText(eventText(ev)));
+  const bySeq = eventTextsBySeq(sample?.events ?? []);
   const seenIds = new Set();
   a.forEach((claim, index) => {
     const at = `claims.${index}`;

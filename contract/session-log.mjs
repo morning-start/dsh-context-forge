@@ -144,7 +144,14 @@ export function normalizeText(value) {
  * 一条事件的消息文本。真实数据里两种形状都出现过：
  *   · `user/message`  → `data.content`（数组，元素 {type,text} 或字符串）
  *   · `tool/result` / `agent/message` → `data.message.content`
- * 都没有时退回 `data.text` / 空串。
+ *   · `assistant/message` 的内容块里 `type:"tool-call"` 的 `arguments` 也算（v1.7-b：真实棋谱边的
+ *     evidence.start 指向带 tool-call 块的那条 assistant 消息；claim 的 support.quote 可引用其中的命令/版本字面量）
+ * 都没有时退回 `data.text`；再没有、且是 `tool/call` 事件时用 `data.arguments`（调用的原文）。
+ *   · v1.7-b 修正（Batch 4b 跨仓测试发现）：真实 claim 的 support.quote 可以逐字引用 `tool/call`
+ *     的 arguments（例如 fact 引用 `dsh-gokifu-compact@1.16.0` 这个版本字面量）。arguments 是 JSON 字符串时
+ *     同时收原文与解析后的 `command`（命令里有转义时，解析后的串不是原 JSON 的子串）。
+ *     只按原文子串比，不解析语义。
+ * 都没有时退回空串。
  * @param {any} event
  * @returns {string}
  */
@@ -154,12 +161,76 @@ export function eventText(event) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
-      .map((part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : ""))
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (typeof part?.text === "string") return part.text;
+        if (part?.type === "tool-call" && part.arguments !== undefined) return argsText(part.arguments);
+        return "";
+      })
       .filter(Boolean)
       .join(" ");
   }
   if (typeof data?.text === "string") return data.text;
+  if (event?.type === "tool/call" && data?.arguments !== undefined) {
+    return argsText(data.arguments);
+  }
   return "";
+}
+
+/** tool 调用的 arguments 原文（JSON 字符串 → 原文；解析出的 command 里若有转义，再补一段解析后的串）。 */
+function argsText(args) {
+  const raw = typeof args === "string" ? args : JSON.stringify(args ?? "");
+  let command = "";
+  try {
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.command === "string") command = parsed.command;
+  } catch {
+    /* 不是 JSON 就只用原文 */
+  }
+  return command !== "" && command !== raw ? `${raw} ${command}` : raw;
+}
+
+/**
+ * 一个 episode 的 events → `seq → normalizeText(事件原文)`。
+ * v1.7-b：`tool/result` 把**同一次调用**（按 callId/toolCallId 对上）的 arguments 也并进该事件的原文 ——
+ * 真实数据里 `tool/call` 事件与 `tool/result` 事件成对出现、toolCallId 相同；旧棋谱的 evidence.start 可能
+ * 落在结果事件上，而 claim 引用的是那次调用的命令字面量（例如版本号）。只按 callId 精确配对，不跨调用、不猜。
+ * @param {any[]} events
+ * @returns {Map<number,string>}
+ */
+export function eventTextsBySeq(events) {
+  const list = Array.isArray(events) ? events : [];
+  /** @type {Map<string,string>} */
+  const callArgs = new Map();
+  for (const ev of list) {
+    const data = ev?.data ?? {};
+    if (ev?.type === "tool/call" && data?.arguments !== undefined) {
+      const id = data.callId ?? data.message?.toolCallId;
+      if (typeof id === "string") callArgs.set(id, argsText(data.arguments));
+    } else if (ev?.type === "assistant/message") {
+      const content = data?.message?.content;
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (block?.type === "tool-call" && block.arguments !== undefined && typeof block.id === "string") {
+            callArgs.set(block.id, argsText(block.arguments));
+          }
+        }
+      }
+    }
+  }
+  const map = new Map();
+  for (const ev of list) {
+    if (!Number.isInteger(ev?.seq)) continue;
+    let text = eventText(ev);
+    if (ev?.type === "tool/result") {
+      const data = ev.data ?? {};
+      const id = data.toolCallId ?? data.message?.toolCallId;
+      const args = typeof id === "string" ? callArgs.get(id) : null;
+      if (args) text = text === "" ? args : `${text} ${args}`;
+    }
+    map.set(ev.seq, normalizeText(text));
+  }
+  return map;
 }
 
 /**
@@ -170,9 +241,7 @@ export function eventText(event) {
 export function logTextBySeq(file) {
   const log = readSessionLog(file);
   if (!log) return null;
-  const map = new Map();
-  for (const event of log.events) map.set(event.seq, normalizeText(eventText(event)));
-  return map;
+  return eventTextsBySeq(log.events);
 }
 
 /**

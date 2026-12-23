@@ -96,3 +96,24 @@ test("claims:gate CLI：好 claims 退出 0（--json ok:true）；改字退出 1
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /用法/);
 });
+
+test("claimsGate：引用 tool/call arguments 的 claim（fact 版本字面量）逐字命中，不再误拒（v1.7-b 修正）", async () => {
+  const callEvents = [
+    { type: "user/message", seq: 1, data: { content: [{ type: "text", text: "跑一下测试" }] } },
+    { type: "tool/call", seq: 2, data: { name: "bash", arguments: JSON.stringify({ command: "npm view dsh-gokifu-compact@1.16.0" }) } },
+    { type: "tool/result", seq: 3, data: { message: { role: "tool", content: [{ type: "text", text: "ok" }] } } },
+  ];
+  const claim = {
+    id: "c-fact", kind: "fact", scopeKey: "w:d:/demo", state: "observed", text: "dsh-gokifu-compact@1.16.0",
+    support: [{ episode: "ep-11111111", seq: 2, quote: "dsh-gokifu-compact@1.16.0" }],
+    preconditions: [], validity: { type: "version", value: "dsh-gokifu-compact@1.16.0" },
+  };
+  const ok = await claimsGate([claim], { events: callEvents, episode: "ep-11111111", scopeKey: "w:d:/demo", limit: 5 });
+  assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+
+  const tampered = structuredClone(claim);
+  tampered.support[0].quote = "dsh-gokifu-compact@1.16.1";
+  const bad = await claimsGate([tampered], { events: callEvents, episode: "ep-11111111", scopeKey: "w:d:/demo", limit: 5 });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => e.code === "extract/quote"), JSON.stringify(bad.errors));
+});
