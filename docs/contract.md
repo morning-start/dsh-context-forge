@@ -10,7 +10,7 @@
 |---|---|---|
 | 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、59 个错误码（全部只从 `names.mjs` 出） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35） |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的） |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
 | 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |

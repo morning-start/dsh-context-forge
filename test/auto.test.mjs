@@ -144,3 +144,39 @@ test("recordAutoRun：有收益清零；连续两次无收益挂起；超 drop �
   const recovered = recordAutoRun(std, { droppedTokens: 500, compressibleTokens: 4000, previousNoBenefit: 1, resultingUsageRatio: 0.29 });
   assert.deepEqual([recovered.benefit, recovered.consecutiveNoBenefit], [true, 0]);
 });
+test("有效增长闸：算法自带 autoTrigger.growthFloorTokens 覆盖绝对上限（仍与窗口×ratio 取小；0=关；非法值退回策略）", () => {
+  const algo = (n) => ({ autoTrigger: { growthFloorTokens: n } });
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, algo(5000)), 5000, "min(5000, 50000)=5000：覆盖 40000");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 100_000, algo(20000)), 5000, "窗口 5% 的缩放仍然生效：min(20000, 5000)=5000");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, algo(60000)), 50000, "min(60000, 50000)=50000");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, algo(0)), 0, "0 = 关掉增长闸");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, { autoTrigger: {} }), 40000, "没写 → 用策略的");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, null), 40000);
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, algo(-1)), 40000, "非法（负）→ 退回策略");
+  assert.equal(effectiveGrowthFloor(DEFAULT_AUTO_POLICY, 1_000_000, algo(1.5)), 40000, "非法（非整数）→ 退回策略");
+  assert.equal(effectiveGrowthFloor({ ...DEFAULT_AUTO_POLICY, growthFloorRatio: 0 }, 1_000_000, algo(5000)), 5000, "ratio=0 时不按窗口缩放");
+});
+
+test("shouldAutoCompress：每压缩算法的增长闸生效 —— 同一水位/步数，全局闸 1000 拦、算法闸 500 放行", () => {
+  const after = { usageRatio: 0.4, autoRuns: 1, stepsSinceLast: 10, windowTokens: 20_000, tokensGrownSinceLast: 900 };
+  const blocked = shouldAutoCompress(std, after);
+  assert.equal(blocked.reason, "growth-floor-not-met");
+  assert.equal(blocked.growthFloorTokens, 1000, "策略闸 min(40000, ceil(20000×5%)=1000)");
+
+  const allowed = shouldAutoCompress(std, { ...after, algorithmAutoTrigger: { growthFloorTokens: 500 } });
+  assert.equal(allowed.run, true);
+  assert.equal(allowed.reason, "ok");
+  assert.equal(allowed.growthFloorTokens, 500, "算法自带 500 覆盖绝对上限（min(500, 1000)=500）");
+
+  const off = shouldAutoCompress(std, { ...after, tokensGrownSinceLast: 0, algorithmAutoTrigger: { growthFloorTokens: 0 } });
+  assert.equal(off.run, true, "算法自带 0 → 增长闸关掉");
+  assert.equal(off.growthFloorTokens, 0);
+
+  const capped = shouldAutoCompress(std, { ...after, algorithmAutoTrigger: { growthFloorTokens: 8000 } });
+  assert.equal(capped.growthFloorTokens, 1000, "自带更大数也受窗口×5% 限制");
+  assert.equal(capped.reason, "growth-floor-not-met");
+
+  // 只有带 growthFloorTokens 的算法不影响压力阀/阀位判定
+  const valve = shouldAutoCompress(std, { usageRatio: 0.34, autoRuns: 0, windowTokens: 20_000, algorithmAutoTrigger: { growthFloorTokens: 500 } });
+  assert.equal(valve.reason, "below-pressure-threshold");
+});

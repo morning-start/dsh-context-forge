@@ -126,7 +126,7 @@ npm run contract  v1.5 · 目录：压缩 FFE/UCF 自动触发 35%(默认)；记
 - **仍没有执行者**：`contract/auto.mjs` 是策略与纯判定；没有宿主钩子读 `usageRatio/tokensGrownSinceLast` 去调它；digest 如何生效（插入 vs 替换）与每会话基线存哪仍待用户拍板。
 - 新机制**没有在真实会话轨迹上回放校准**：0.35/0.30/0.50/40K·5% 来自用户口径 + 结构推理，没有实测"按它跑一局会压几次、效果如何"。
 - 设置页的「自动触发阀位」一行只在 vm 冒烟与报告文本里验证过，**没在真实 DSH GUI 看到**（插件仍未装进 profile）。
-- 算法自带的 `autoTrigger.growthFloorTokens` 在描述符里被校验但 `shouldAutoCompress` **还没消费**（当前以全局增长闸为准）；要不要按算法覆盖增长闸未定。
+- 算法自带的 `autoTrigger.growthFloorTokens` 在描述符里被校验但 `shouldAutoCompress` **还没消费**（当前以全局增长闸为准）；要不要按算法覆盖增长闸未定。 **→ 2026-12-23 已修：见 `auto-algo-growth-floor.md`。**
 - 三档预设的"保守/激进"数字是拍出来的，未经效果对比。
 
 **Plan 怎么结束的**：6 条全 `[x]`，无 `[~]`。

@@ -373,3 +373,34 @@ test("model 算法不进自动通道：usesModel=true 的压缩算法在默认�
   assert.equal(st.autoRuns, 0);
   assert.equal(st.stepsSinceLast, 1);
 });
+
+test("每压缩算法的增长闸接进钩子：autoTrigger.growthFloorTokens=500 时 grown 900 能过闸（全局闸 1000 会拦）", async () => {
+  // (a) 对照：默认算法（不带自带增长闸）→ 策略闸 min(40000, 20000×5%)=1000 > 900 → 不压
+  const homeA = homeWith(POLICY_ON);
+  const a = makeHandler({ home: homeA, usage: { pressureTokens: 7000, contextWindow: 20000 } });
+  await a.run(); // 第 1 次：autoRuns 1，baseline 8000
+  assert.equal(a.appends.length, 1);
+  a.setUsage({ pressureTokens: 7900, contextWindow: 20000 }); // grown 900（基线 7000）
+  for (let i = 0; i < 5; i += 1) await a.run(); // 步数 1..5：前 4 步冷却，第 5 步看增长闸
+  let st = loadAutoState(homeA, SID);
+  assert.equal(st.autoRuns, 1, "策略闸 1000：900 不够，不压");
+  assert.equal(st.stepsSinceLast, 5);
+  assert.equal(a.appends.length, 1);
+
+  // (b) 换成声明了 autoTrigger.growthFloorTokens: 500 的压缩算法 → 同一个 900 过闸
+  const homeB = homeWith(POLICY_ON);
+  const ffe = REGISTRY.select("compression", "failure-first-extractive");
+  const fast = { ...ffe, autoTrigger: { growthFloorTokens: 500 } };
+  const reg = { select: (kind, id) => (kind === "compression" ? fast : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
+  const b = makeHandler({ home: homeB, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg });
+  await b.run();
+  assert.equal(b.appends.length, 1);
+  b.setUsage({ pressureTokens: 7900, contextWindow: 20000 }); // grown 900
+  for (let i = 0; i < 5; i += 1) await b.run();
+  st = loadAutoState(homeB, SID);
+  assert.equal(st.autoRuns, 2, "算法自带 500：grown 900 ≥ 500 → 过了增长闸，真的去跑了算法");
+  // 此时中段只剩上一轮那条 digest → scope 里没有真人 user → digest 为空 → 不换、记 digest-empty
+  assert.equal(st.lastOutcome.reason, "digest-empty");
+  assert.equal(st.consecutiveNoBenefit, 1);
+  assert.equal(b.appends.length, 1, "没有新的 replace（空 digest 不换）");
+});

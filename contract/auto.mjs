@@ -2,7 +2,9 @@
  * contract/auto.mjs —— 自动压缩的触发与限制（策略 + 纯判定）。不读盘、不读时钟。
  *
  * 用户定的目标（2026-12-22）：上下文占用率一般维持在 **30%~50%**；默认压力阀位 **35%**；
- * 每个压缩算法可以带自己的阀位（`autoTrigger.pressureThreshold`），没有就用默认 0.35。
+ * 每个压缩算法可以带自己的阀位（`autoTrigger.pressureThreshold`），没有就用默认 0.35；
+ * 也可以带自己的增长闸上限（`autoTrigger.growthFloorTokens`），没有就用策略的 growthFloorTokens。
+ * （2026-12-23：修掉「provider 校验接受 growthFloorTokens 但 shouldAutoCompress 不消费」的缺口。）
  *
  * 于是判定是「两道闸 + 一道保险丝」（与 Haystack CompactionHook 的 compact_at / grow_by / 硬顶
  * 及 "target < trigger < window" 的水位纪律同构，见 docs/design/04）：
@@ -114,13 +116,20 @@ export function effectivePressureThreshold(policy, algorithm = null) {
 }
 
 /**
- * 有效增长闸：`min(growthFloorTokens, ceil(windowTokens × growthFloorRatio))`。
- * 窗口未知（没给 windowTokens）时只用绝对 token 数。ratio=0 表示不按窗口缩放。
+ * 有效增长闸：`min(绝对上限, ceil(windowTokens × growthFloorRatio))`。
+ * 绝对上限 = 算法自带 `autoTrigger.growthFloorTokens`（非负整数）优先，否则策略的 `growthFloorTokens`。
+ * 窗口缩放比例 growthFloorRatio 始终用策略的（算法只覆盖那个绝对 token 数）。
+ * 窗口未知（没给 windowTokens）时只用绝对上限。ratio=0 表示不按窗口缩放。
+ * 算法自带 0 = 把增长闸关掉（与策略 growthFloorTokens:0 同义）。
  * @param {AutoPolicy} policy
  * @param {number|null|undefined} windowTokens
+ * @param {{autoTrigger?: {growthFloorTokens?: number}|null}} [algorithm]
  */
-export function effectiveGrowthFloor(policy, windowTokens) {
-  const abs = Math.max(0, Number(policy?.growthFloorTokens) || 0);
+export function effectiveGrowthFloor(policy, windowTokens, algorithm = null) {
+  const own = algorithm?.autoTrigger?.growthFloorTokens;
+  const abs = typeof own === "number" && Number.isInteger(own) && own >= 0
+    ? own
+    : Math.max(0, Number(policy?.growthFloorTokens) || 0);
   const ratio = Number(policy?.growthFloorRatio) || 0;
   const w = Number(windowTokens);
   if (!Number.isFinite(w) || w <= 0 || ratio <= 0) return abs;
@@ -132,7 +141,7 @@ export function effectiveGrowthFloor(policy, windowTokens) {
  *
  * @param {AutoPolicy} policy
  * @param {{usageRatio:number, windowTokens?:number, autoRuns?:number, stepsSinceLast?:number, tokensGrownSinceLast?:number,
- *          consecutiveNoBenefit?:number, algorithmUsesModel?:boolean, algorithmAutoTrigger?:{pressureThreshold?:number}|null}} state
+ *          consecutiveNoBenefit?:number, algorithmUsesModel?:boolean, algorithmAutoTrigger?:{pressureThreshold?:number, growthFloorTokens?:number}|null}} state
  * @returns {{run:boolean, reason:string, pressureThreshold:number, source:"algorithm"|"default", targetRetention?:number,
  *            growthFloorTokens?:number, ceilingBypassed?:boolean}}
  */
@@ -156,7 +165,8 @@ export function shouldAutoCompress(policy, state = {}) {
     return { ...base, reason: "min-steps-cooldown" };
   }
 
-  const growthFloorTokens = effectiveGrowthFloor(policy, s.windowTokens);
+  const algorithm = { autoTrigger: s.algorithmAutoTrigger ?? null };
+  const growthFloorTokens = effectiveGrowthFloor(policy, s.windowTokens, algorithm);
   const aboveCeiling = usage >= policy.ceilingRatio;
   if (autoRuns > 0 && growthFloorTokens > 0) {
     const grown = Number.isFinite(s.tokensGrownSinceLast) ? s.tokensGrownSinceLast : 0;
