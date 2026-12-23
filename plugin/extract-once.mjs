@@ -15,9 +15,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { checkExtractionConformance } from "../contract/conformance.mjs";
 import { readSessionLog } from "../contract/session-log.mjs";
 import { readSelection } from "./auto-hook.mjs";
+import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 
 /** @param {string} home */
 export function lastExtractionPath(home) {
@@ -112,31 +112,17 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
     id = sel?.extraction ?? null;
   }
   if (!id) return finish({ ...base, error: "没有选中 extraction provider（设置页「记忆提取」里选一个，或加 --provider <id>）" });
-  let provider;
-  try {
-    provider = registry.select("extraction", id);
-  } catch (error) {
-    return finish({ ...base, provider: id, error: String(error?.message ?? error) });
-  }
-
-  const episode = `ep-${hit.sid.replace(/^session-/, "").slice(0, 8)}`;
-  const sample = { events: log.events, episode, scopeKey: scope, limit, now };
-  let claims;
-  try {
-    claims = await provider.run(sample);
-  } catch (error) {
-    return finish({ ...base, provider: id, sessionId: hit.sid, episode, error: `provider.run 抛错：${String(error?.message ?? error)}` });
-  }
-  const claimsArr = Array.isArray(claims) ? claims : [];
-  const check = await checkExtractionConformance(provider, sample);
+  const episode = episodeIdForSession(hit.sid);
+  const core = await runExtractionCore({ events: log.events, episode, scopeKey: scope, limit, providerId: id, registry, now });
+  if (core.error) return finish({ ...base, provider: id, sessionId: hit.sid, episode, error: core.error });
   return finish({
     ...base,
-    ok: check.ok,
+    ok: core.ok,
     provider: id,
     sessionId: hit.sid,
     episode,
-    claims: claimsArr.length,
-    accepted: check.ok ? claimsArr.length : 0,
-    errors: check.errors,
+    claims: core.claims.length,
+    accepted: core.accepted,
+    errors: core.errors,
   });
 }

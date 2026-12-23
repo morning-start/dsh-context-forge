@@ -92,10 +92,10 @@ function readUsageFromHost(ctx, payload) {
 }
 
 /**
- * @param {{home:string, registry:any, ctx?:any, readUsage?:(payload:any)=>any, now?:()=>number, verify?:(digest:any, events:any[])=>any}} deps
+ * @param {{home:string, registry:any, ctx?:any, readUsage?:(payload:any)=>any, now?:()=>number, onCompressed?:(sessionId:string)=>any}} deps
  * @returns {(payload:any, next:()=>Promise<any>)=>Promise<any>}
  */
-export function createAutoPreStep({ home, registry, ctx = null, readUsage, now = () => Date.now() } = {}) {
+export function createAutoPreStep({ home, registry, ctx = null, readUsage, now = () => Date.now(), onCompressed = null } = {}) {
   const usageReader = typeof readUsage === "function" ? readUsage : (payload) => readUsageFromHost(ctx, payload);
 
   return async function autoPreStep(payload, next) {
@@ -251,6 +251,8 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons, replacedSeqs: plan.shadowedSeqs, covers: digestWithCovers.covers ?? null },
       });
       persist(home, sessionId, state);
+      // v1.8：自动压缩成功 → 通知记忆自动触发器（压缩计数 +1；不影响压缩结果）
+      try { if (typeof onCompressed === "function") onCompressed(sessionId); } catch { /* ignore */ }
       return decision;
     } catch {
       return decision;
