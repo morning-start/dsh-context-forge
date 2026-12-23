@@ -2,7 +2,7 @@
  * plugin/extract-core.mjs —— 提取核心（v1.8）：给 events / episode / scopeKey → 选中的 extraction provider →
  * run → checkExtractionConformance。手动（extract:once）与自动（plugin/memory-auto.mjs）共用这一份，不再各写一遍。
  */
-import { checkExtractionConformance } from "../contract/conformance.mjs";
+import { checkExtractionConformance } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
 
 /**
  * 会话 id → episode id：去掉可选 `session-` 前缀、只留字母数字、取前 8 位、小写（与 longmemory R00

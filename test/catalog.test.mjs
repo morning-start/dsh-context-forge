@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildCatalog, effectiveSelection } from "../contract/catalog.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
-import { createRegistry } from "../contract/registry.mjs";
-import { BUILTIN } from "../algorithms/index.mjs";
+import { buildCatalog, effectiveSelection } from "@morning-start/dsh-context-forge-contract/catalog.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-core/index.mjs";
+import { createRegistry } from "@morning-start/dsh-context-forge-contract/registry.mjs";
+import { BUILTIN } from "@morning-start/dsh-context-forge-core/index.mjs";
 
 test("目录：两个 section，压缩在上面、记忆在下面", () => {
   const cat = buildCatalog(REGISTRY);
@@ -69,7 +69,7 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
   const builtinCount = BUILTIN.compression.length + BUILTIN.memory.length;
   assert.equal(builtinCount, 4);
 });
-import { checkCompressionConformance, checkMemoryConformance } from "../contract/conformance.mjs";
+import { checkCompressionConformance, checkMemoryConformance } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
 
 test("四个内置算法都过一致性检查（新加的两个也一样）", async () => {
   const events = [

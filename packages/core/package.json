@@ -1,0 +1,28 @@
+{
+  "name": "@morning-start/dsh-context-forge-core",
+  "version": "0.1.0",
+  "description": "Context Forge 内置算法与注册表：压缩 FFE/UCF、召回 LCR/RPR、提取 UCE —— 零依赖、确定性、不调模型；只依赖 contract 包",
+  "author": "morning-start",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morning-start/dsh-context-forge.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/morning-start/dsh-context-forge#readme",
+  "bugs": {
+    "url": "https://github.com/morning-start/dsh-context-forge/issues"
+  },
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@morning-start/dsh-context-forge-contract": "workspace:*"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./*.mjs": "./*.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "*.mjs"
+  ]
+}

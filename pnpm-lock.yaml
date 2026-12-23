@@ -1,0 +1,24 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@morning-start/dsh-context-forge-contract':
+        specifier: workspace:*
+        version: link:packages/contract
+      '@morning-start/dsh-context-forge-core':
+        specifier: workspace:*
+        version: link:packages/core
+
+  packages/contract: {}
+
+  packages/core:
+    dependencies:
+      '@morning-start/dsh-context-forge-contract':
+        specifier: workspace:*
+        version: link:../contract

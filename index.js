@@ -16,7 +16,7 @@
 import os from "node:os";
 import path from "node:path";
 
-import { REGISTRY } from "./algorithms/index.mjs";
+import { REGISTRY } from "@morning-start/dsh-context-forge-core/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";

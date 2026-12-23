@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { claimsGate } from "../contract/conformance.mjs";
+import { claimsGate } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
 
 function parseArgs(argv) {
   /** @type {Record<string, any>} */

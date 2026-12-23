@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 
 import { handleApi, selectionPath, readSavedSelection } from "../plugin/api.mjs";
 import { createRoute, API_PATH } from "../plugin/route.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-core/index.mjs";
 
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmc-home-"));
 

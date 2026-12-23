@@ -27,8 +27,8 @@ import {
   memoryDue,
   applyMemoryRunOutcome,
   emptyMemoryRunState,
-} from "../contract/memory-auto.mjs";
-import { workspaceScopeKey } from "../contract/scope.mjs";
+} from "@morning-start/dsh-context-forge-contract/memory-auto.mjs";
+import { workspaceScopeKey } from "@morning-start/dsh-context-forge-contract/scope.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
 import { readSelection } from "./auto-hook.mjs";

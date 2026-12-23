@@ -8,11 +8,11 @@
   },
   "keep": [
     {
-      "path": "contract/fixtures/**",
+      "path": "packages/contract/fixtures/**",
       "why": "夹具：只被测试与 PROVENANCE 读，生产路径不调用"
     },
     {
-      "path": "contract/classify.mjs",
+      "path": "packages/contract/classify.mjs",
       "why": "只被门禁与测试调用；插件侧有同源实现（compact:src/rooms/ledger.mjs）"
     }
   ],

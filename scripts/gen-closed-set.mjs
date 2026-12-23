@@ -12,11 +12,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { closedSet } from "../contract/names.mjs";
+import { closedSet } from "@morning-start/dsh-context-forge-contract/names.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const target = path.join(repoRoot, "contract", "closed-set.json");
+const target = path.join(repoRoot, "packages", "contract", "closed-set.json");
 
 const json = `${JSON.stringify(closedSet(), null, 2)}\n`;
 const mode = process.argv[2] ?? "";

@@ -17,9 +17,9 @@
  * 输出里每一项的 `text` 都必须是该 seq 事件文本（normalizeText 后）的子串 ——
  * 由 `verifyDigest` 检查，可被 `algo:compress` 的退出码证明。
  */
-import { classifyDangling } from "../contract/classify.mjs";
-import { estimateTokens } from "../contract/tokens.mjs";
-import { eventText, normalizeText } from "../contract/session-log.mjs";
+import { classifyDangling } from "@morning-start/dsh-context-forge-contract/classify.mjs";
+import { estimateTokens } from "@morning-start/dsh-context-forge-contract/tokens.mjs";
+import { eventText, normalizeText } from "@morning-start/dsh-context-forge-contract/session-log.mjs";
 
 export const name = "failure-first-extractive";
 export const version = 1;

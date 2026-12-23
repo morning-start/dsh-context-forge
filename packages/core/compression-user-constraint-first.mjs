@@ -12,8 +12,8 @@
  *
  * 不变式：每一项的 text 都是该 seq 事件文本（normalizeText 后）的子串 —— 由 verifyDigest 证明。
  */
-import { estimateTokens } from "../contract/tokens.mjs";
-import { eventText, normalizeText } from "../contract/session-log.mjs";
+import { estimateTokens } from "@morning-start/dsh-context-forge-contract/tokens.mjs";
+import { eventText, normalizeText } from "@morning-start/dsh-context-forge-contract/session-log.mjs";
 
 export const name = "user-constraint-first";
 export const version = 1;

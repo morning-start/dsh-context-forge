@@ -12,9 +12,9 @@
  */
 import fs from "node:fs";
 
-import { buildCatalog, effectiveSelection } from "../contract/catalog.mjs";
-import { resolveSelection } from "../contract/selection.mjs";
-import { validate } from "../contract/validate.mjs";
+import { buildCatalog, effectiveSelection } from "@morning-start/dsh-context-forge-contract/catalog.mjs";
+import { resolveSelection } from "@morning-start/dsh-context-forge-contract/selection.mjs";
+import { validate } from "@morning-start/dsh-context-forge-contract/validate.mjs";
 import { extractOnce, readLastExtraction } from "./extract-once.mjs";
 import { readMemoryPolicy } from "./memory-auto.mjs";
 import { readRecallPolicy, readLastRecall } from "./recall-inject.mjs";

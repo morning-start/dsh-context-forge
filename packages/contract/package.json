@@ -1,0 +1,28 @@
+{
+  "name": "@morning-start/dsh-context-forge-contract",
+  "version": "0.1.0",
+  "description": "Context Forge 契约包：封闭集（枚举/错误码）、形状校验与 JSON Schema、作用域可见性、provider 端口、注册表/选择/一致性闸与自动策略纯函数（零依赖）",
+  "author": "morning-start",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morning-start/dsh-context-forge.git",
+    "directory": "packages/contract"
+  },
+  "homepage": "https://github.com/morning-start/dsh-context-forge#readme",
+  "bugs": {
+    "url": "https://github.com/morning-start/dsh-context-forge/issues"
+  },
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.mjs",
+    "./*.mjs": "./*.mjs",
+    "./*.json": "./*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "*.mjs",
+    "*.json",
+    "fixtures"
+  ]
+}

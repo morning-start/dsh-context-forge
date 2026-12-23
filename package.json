@@ -39,19 +39,22 @@
   },
   "license": "MIT",
   "main": "index.js",
+  "dependencies": {
+    "@morning-start/dsh-context-forge-contract": "workspace:*",
+    "@morning-start/dsh-context-forge-core": "workspace:*"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./contract": "./contract/conformance.mjs"
+    "./contract": "./contract-shim.mjs"
   },
   "files": [
     "index.js",
     "client.js",
     "cordis.patch.yml",
-    "algorithms",
-    "contract",
+    "contract-shim.mjs",
     "plugin",
     "scripts",
     "docs",

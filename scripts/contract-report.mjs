@@ -10,10 +10,10 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closedSet, CONTRACT_VERSION, REQUIRED } from "../contract/names.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
-import { defaultSelection } from "../contract/selection.mjs";
-import { buildCatalog } from "../contract/catalog.mjs";
+import { closedSet, CONTRACT_VERSION, REQUIRED } from "@morning-start/dsh-context-forge-contract/names.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-core/index.mjs";
+import { defaultSelection } from "@morning-start/dsh-context-forge-contract/selection.mjs";
+import { buildCatalog } from "@morning-start/dsh-context-forge-contract/catalog.mjs";
 
 export function contractReport() {
   const closed = closedSet();

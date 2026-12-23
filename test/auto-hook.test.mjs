@@ -6,10 +6,10 @@ import path from "node:path";
 
 import { createAutoPreStep, readAutoPolicy, readSelection } from "../plugin/auto-hook.mjs";
 import { loadAutoState, autoStatePath } from "../plugin/auto-state.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
-import { DEFAULT_AUTO_POLICY } from "../contract/auto.mjs";
-import { compressSession } from "../algorithms/compression-failure-first.mjs";
-import { renderDigestMessage, renderDigestText, digestHash } from "../contract/digest-message.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-core/index.mjs";
+import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-contract/auto.mjs";
+import { compressSession } from "@morning-start/dsh-context-forge-core/compression-failure-first.mjs";
+import { renderDigestMessage, renderDigestText, digestHash } from "@morning-start/dsh-context-forge-contract/digest-message.mjs";
 
 const POLICY_ON = { ...DEFAULT_AUTO_POLICY, enabled: true };
 const SID = "session-abcdefgh-1111-2222-3333-444455556666";

@@ -14,11 +14,11 @@ import {
   scanFrames,
   logTextBySeq,
   findSessionLog,
-} from "../contract/session-log.mjs";
+} from "@morning-start/dsh-context-forge-contract/session-log.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const fixtureRoot = path.join(repoRoot, "contract", "fixtures");
+const fixtureRoot = path.join(repoRoot, "packages", "contract", "fixtures");
 const fx3 = "session-cfaf2ba1-034c-44e0-9e14-5e723c6c13cd";
 
 test("归一化：去 ANSI + 空白折叠 + trim（与长记忆仓 clipQuote 同口径）", () => {

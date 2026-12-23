@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm, validateAlgorithmDescriptor, ContractError } from "../contract/provider.mjs";
-import { createRegistry } from "../contract/registry.mjs";
-import { resolveSelection, defaultSelection } from "../contract/selection.mjs";
-import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance, checkExtractionConformance } from "../contract/conformance.mjs";
-import { validate } from "../contract/validate.mjs";
-import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "../algorithms/index.mjs";
+import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm, validateAlgorithmDescriptor, ContractError } from "@morning-start/dsh-context-forge-contract/provider.mjs";
+import { createRegistry } from "@morning-start/dsh-context-forge-contract/registry.mjs";
+import { resolveSelection, defaultSelection } from "@morning-start/dsh-context-forge-contract/selection.mjs";
+import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance, checkExtractionConformance } from "@morning-start/dsh-context-forge-contract/conformance.mjs";
+import { validate } from "@morning-start/dsh-context-forge-contract/validate.mjs";
+import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "@morning-start/dsh-context-forge-core/index.mjs";
 
 const realUser = (seq, text) => ({ type: "user/message", seq, time: seq, data: { content: [{ type: "text", text }], source: { kind: "user" } } });
 const toolResult = (seq, text) => ({ type: "tool/result", seq, time: seq, data: { message: { content: [{ type: "text", text }] } } });

@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 const fixtureGraph = path.join(
   repoRoot,
+  "packages",
   "contract",
   "fixtures",
   "sessions",
