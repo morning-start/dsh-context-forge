@@ -17,7 +17,8 @@
     "claims:from-store": "node scripts/claims-from-store.mjs",
     "algo:compress": "node scripts/algo-compress.mjs",
     "algo:recall": "node scripts/algo-recall.mjs",
-    "contract": "node scripts/contract-report.mjs"
+    "contract": "node scripts/contract-report.mjs",
+    "extract:once": "node scripts/extract-once.mjs"
   },
   "license": "MIT",
   "main": "index.js",

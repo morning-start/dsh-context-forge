@@ -8,6 +8,7 @@
  *   state  → { ok, catalog, selection, defaultSelection, saved }   （读盘）
  *   save   → 先 validate("selection") + resolveSelection，再原子写盘；返回新 state
  *   reset  → 删掉保存的选择（回到默认）
+ *   extract → v1.7-b：「提取一次」→ extractOnce（async；route 需 await）；state 带 lastExtraction
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +16,7 @@ import path from "node:path";
 import { buildCatalog, effectiveSelection } from "../contract/catalog.mjs";
 import { resolveSelection } from "../contract/selection.mjs";
 import { validate } from "../contract/validate.mjs";
+import { extractOnce, readLastExtraction } from "./extract-once.mjs";
 
 export const CONFIG_BASENAME = "compress-memory-container.json";
 
@@ -42,6 +44,7 @@ export function stateResponse({ home, registry }) {
     catalog: buildCatalog(registry, { selection: eff.selection }),
     selection: eff.selection,
     saved: eff.saved,
+    lastExtraction: readLastExtraction(home),
   };
 }
 
@@ -79,6 +82,22 @@ export function handleApi(input, { home, registry }) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
     return { status: 200, body: { ...stateResponse({ home, registry }), saved: true } };
+  }
+
+  if (action === "extract") {
+    // async（其他 action 仍是同步返回）；route 会 await。
+    return extractOnce({
+      home,
+      sessionPrefix: input?.sessionPrefix ?? input?.session ?? "",
+      scope: input?.scope,
+      limit: Number.isInteger(input?.limit) ? input.limit : 12,
+      providerId: typeof input?.provider === "string" && input.provider !== "" ? input.provider : null,
+      registry,
+      saveLast: true,
+    }).then((res) => ({
+      status: res.ok ? 200 : 400,
+      body: { ok: res.ok, extraction: res, ...(res.error ? { error: { code: "extract/failed", message: res.error } } : {}) },
+    }));
   }
 
   if (action === "reset") {

@@ -1,7 +1,7 @@
 /**
  * plugin/route.mjs —— 把 plugin/api.mjs 挂成 DSH 的 HTTP 路由。
  *
- *   POST /compress-memory-container/api   { action: "state" | "save" | "reset", selection? }
+ *   POST /compress-memory-container/api   { action: "state" | "save" | "reset" | "extract", selection?, session? , scope?, limit? }
  *
  * 只接受 POST + application/json；响应永远是 JSON。读请求体的写法照 DSH 的 Node 风格 req/res（与 compact 的
  * `/gokifu/api` 同款：ctx.webServer.register({ kind:"prefix", path, handler(req,res) })）。
@@ -52,7 +52,7 @@ export function createRoute({ home, registry }) {
         } catch (error) {
           return sendJson(res, 400, { ok: false, error: { code: "api/bad-json", message: String(error?.message ?? error) } });
         }
-        const out = handleApi(input, { home, registry });
+        const out = await handleApi(input, { home, registry });
         return sendJson(res, out.status, out.body);
       } catch (error) {
         return sendJson(res, 500, { ok: false, error: { code: "api/internal", message: String(error?.message ?? error) } });

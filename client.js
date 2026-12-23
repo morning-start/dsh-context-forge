@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
       ".cmc-desc{font-size:12px;opacity:.72}",
       ".cmc-empty{font-size:12px;opacity:.75;border:1px dashed rgba(127,127,127,.45);border-radius:8px;padding:8px 10px;line-height:1.5}",
+      ".cmc-last{font-size:12px;opacity:.85}",
       ".cmc-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}",
       ".cmc-btn{font:inherit;padding:6px 16px;border-radius:8px;border:1px solid rgba(127,127,127,.4);cursor:pointer;background:transparent;color:inherit}",
       ".cmc-btn:disabled{opacity:.5;cursor:default}",
@@ -172,6 +173,9 @@ window.__ModuleLoader__.load({
           "div",
           { className: "cmc-panel" },
           h("p", { className: "cmc-lead" }, "下面三组分开选：压缩算法、记忆算法，以及可选的「记忆提取」（写侧：把会话事件变成待写入的 claims；不选就不提取）。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          state.lastExtraction
+            ? h("div", { className: "cmc-last", "data-cmc-last": "extraction" }, "上次提取：" + (state.lastExtraction.provider || "—") + " · accepted " + state.lastExtraction.accepted + "/" + state.lastExtraction.claims + (state.lastExtraction.ok ? "" : " · 未通过") + (state.lastExtraction.errors && state.lastExtraction.errors.length ? " · " + state.lastExtraction.errors[0].code : "") + (state.lastExtraction.error ? " · " + state.lastExtraction.error : "") + " · " + (state.lastExtraction.elapsedMs || 0) + "ms")
+            : null,
           catalog.sections.map(function (section) {
             return h(
               "section",

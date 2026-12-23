@@ -28,9 +28,9 @@
 - [x] 1. Batch 0 · 写侧接线闸：`scripts/wiring.mjs` E 段（扫 `extraction` 的 providers / callers）、`contract/wiring.json` 加 `capability` + todo `extraction-unwired` + `maxTodo 3→4`、测试 | gate: `npm run gate` 出现 `extraction: providers=0 callers=0`；改声明为 1 → 红；`npm test` 绿（entry 1）
 - [x] 2. Batch 1 · extraction 位：`validate/selection/catalog` 支持可选 `selection.extraction`；目录第三段「记忆提取」+ 空态；`plugin/api.mjs` 存/读；`client.js` 第三段 | gate: `sections.length===3`、旧 selection ok、新 selection 可解析、页面空态断言 | deps: 1（entry 2）
 - [x] 3. Batch 2 · 内置 `user-constraint-extractive` v1（deterministic, usesModel:false）注册进 `BUILTIN.extraction` | gate: `REGISTRY.ids("extraction")` 非空、`checkExtractionConformance` 绿 | deps: 1（entry 3）
-- [ ] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3
+- [x] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3（entry 4）
 - [ ] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3
-- [ ] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账；删 `extraction-unwired` todo，`maxTodo 4→3` | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5
+- [ ] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5
 
 ## Entries
 
@@ -56,4 +56,12 @@
 - Decided: 第一个写侧 provider 是**内置**的纯提取器（D-104）：只在真人 `user/message`（`source.kind==='user'` 或缺省）里按句找约束词 —— 硬约束（必须/不要/禁止/只能/永远/never/must…）→ `kind:"rule"`；只命中软约束（记得/注意/最好/避免/remember…）→ `kind:"preference"`；无约束词不产 claim；`quote` 是 `normalizeText(eventText(ev))` 的句子（≤200 码点前缀，逐字）；`id = "x-"+sha256(scopeKey|episode|seq|quote).slice(0,16)`；按 limit 从最新 user 往前装；`scopeKey` 空 → 返回 `[]`（不产无域 claim）。
 - Did: 新 `algorithms/extraction-constraint.mjs`；`algorithms/index.mjs` 加 import + `BUILTIN.extraction`（`defineExtractionAlgorithm({id:"user-constraint-extractive", version:1, deterministic:true, usesModel:false, …})`）；`contract/wiring.json` 的 `capability.extraction.providers 0→1`；`test/algorithms.test.mjs` 加 1 条（规则/偏好分类、注入不算、无约束词不产、逐字、conformance 绿、limit、id 唯一、确定性、空 scopeKey）；`test/wiring.test.mjs` 的 E 段断言改 1/0 与篡改值；`test/catalog.test.mjs` 第三段 algorithms 改为 1 个；`test/plugin-api.test.mjs` 加 save-with-extraction 往返。
 - Evidence: `npm test` → **150 pass / 0 fail**；`npm run gate` → PASS（E 段 `extraction：providers=1 · callers=0`，todo 仍在：callers 0）；node 读 `REGISTRY.ids("extraction") → ['user-constraint-extractive']`；`checkExtractionConformance(...).ok === true`；同 input 两次同 JSON。
+- Outcome: done
+
+## 4. Batch 3 · `extract:once`（提取一次 + 可见结果）
+
+- Saw: 没有任何「跑一次提取」的入口（`package.json` scripts 无 extract；`plugin/api.mjs` 只有 state/save/reset；`plugin/auto-hook.mjs:124` 只 select compression）。`contract/session-log.mjs` 有 `readSessionLog`（能解 zstd 日志），`plugin/auto-hook.mjs` 的 `readSelection` 能读到保存的 `selection.extraction`。
+- Decided: 新 `plugin/extract-once.mjs`：`findSessionsByPrefix(home, prefix)`（`<home>/sessions/<scope>/session-*/session.v4.jsonl.zstd`）→ `readSessionLog` → `readSelection(home, registry).extraction`（或 `--provider` 指定）→ `registry.select("extraction", id)` → `await provider.run({events, episode, scopeKey, limit, now})` → `await checkExtractionConformance(provider, sample)` → 结果 `{ok, provider, sessionId, episode, scopeKey, limit, claims, accepted, errors[], elapsedMs, error?}`；**不写 claim store**，只写最近结果 `<home>/compress-memory-container/extract-last.json`；`stateResponse` 带 `lastExtraction`；设置页顶部显示「上次提取：provider · accepted/count · 首个 code · ms」。CLI `scripts/extract-once.mjs --session <前缀> --scope <scopeKey> [--limit] [--home] [--provider] [--json]` → `npm run extract:once`；`plugin/api.mjs` 加 `action:"extract"`（返回 Promise；`plugin/route.mjs` 改为 `await handleApi(...)`）。
+- Did: 新 `plugin/extract-once.mjs`、`scripts/extract-once.mjs`；改 `plugin/api.mjs`、`plugin/route.mjs`、`client.js`、`package.json`（scripts + extract:once）、`test/extract-once.test.mjs`（+5 用例：好 provider/缺 scope·找不到会话·没选 provider/改字→extract/quote·超限→extract/limit·0 条→ok/CLI --json 退出 0、被拒退出 1/API action extract 与 state.lastExtraction）。
+- Evidence: `npm test` → **155 pass / 0 fail**；`npm run gate` → PASS，E 段 `extraction：providers=1 · callers=1`（`plugin/extract-once.mjs` 里 `registry.select("extraction", id)` 被扫到）；**计划微调（entry 4）**：callers 变 1 后 gate 的 todo 一致性检查要求删 `extraction-unwired` → 本批就删了 todo、`maxTodo 4→3`（原定在条目 6 做，提前；条目 6 剩文档/进度）。
 - Outcome: done
