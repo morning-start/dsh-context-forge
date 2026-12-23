@@ -18,7 +18,8 @@
     "algo:compress": "node scripts/algo-compress.mjs",
     "algo:recall": "node scripts/algo-recall.mjs",
     "contract": "node scripts/contract-report.mjs",
-    "extract:once": "node scripts/extract-once.mjs"
+    "extract:once": "node scripts/extract-once.mjs",
+    "claims:gate": "node scripts/claims-gate.mjs"
   },
   "license": "MIT",
   "main": "index.js",
@@ -26,7 +27,8 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./contract": "./contract/conformance.mjs"
   },
   "files": [
     "index.js",

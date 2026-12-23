@@ -29,7 +29,7 @@
 - [x] 2. Batch 1 · extraction 位：`validate/selection/catalog` 支持可选 `selection.extraction`；目录第三段「记忆提取」+ 空态；`plugin/api.mjs` 存/读；`client.js` 第三段 | gate: `sections.length===3`、旧 selection ok、新 selection 可解析、页面空态断言 | deps: 1（entry 2）
 - [x] 3. Batch 2 · 内置 `user-constraint-extractive` v1（deterministic, usesModel:false）注册进 `BUILTIN.extraction` | gate: `REGISTRY.ids("extraction")` 非空、`checkExtractionConformance` 绿 | deps: 1（entry 3）
 - [x] 4. Batch 3 · `scripts/extract-once.mjs` + `npm run extract:once` + `plugin/api.mjs` `action:"extract"` + 设置页显示结果 | gate: 好 provider `accepted=n`、改字→`extract/quote`、超限→`extract/limit`、0 条→ok | deps: 2,3（entry 4）
-- [ ] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3
+- [x] 5. Batch 4a · 本仓侧写库前闸门：`exports["./contract"]`、`claimsGate(claims, sample)`、`scripts/claims-gate.mjs` CLI、测试（改字 → ok:false + extract/quote） | gate: 单测红/绿各一；`npm test` 绿 | deps: 2,3（entry 5）
 - [ ] 6. 收口：README / `docs/contract.md` / `docs/design/09` 进度表 / 台账 | gate: `npm test && npm run gate` PASS、文档与代码一致 | deps: 4,5
 
 ## Entries
@@ -65,3 +65,11 @@
 - Did: 新 `plugin/extract-once.mjs`、`scripts/extract-once.mjs`；改 `plugin/api.mjs`、`plugin/route.mjs`、`client.js`、`package.json`（scripts + extract:once）、`test/extract-once.test.mjs`（+5 用例：好 provider/缺 scope·找不到会话·没选 provider/改字→extract/quote·超限→extract/limit·0 条→ok/CLI --json 退出 0、被拒退出 1/API action extract 与 state.lastExtraction）。
 - Evidence: `npm test` → **155 pass / 0 fail**；`npm run gate` → PASS，E 段 `extraction：providers=1 · callers=1`（`plugin/extract-once.mjs` 里 `registry.select("extraction", id)` 被扫到）；**计划微调（entry 4）**：callers 变 1 后 gate 的 todo 一致性检查要求删 `extraction-unwired` → 本批就删了 todo、`maxTodo 4→3`（原定在条目 6 做，提前；条目 6 剩文档/进度）。
 - Outcome: done
+
+## 5. Batch 4a · 写库前闸门（本仓侧）：`claimsGate` + `claims:gate` CLI
+
+- Saw: `checkExtractionConformance` 只在提取路径上被调用（`plugin/extract-once.mjs` / 测试）；对「一批已经产出、准备写进 store 的 claims」没有可调用的共用入口，`package.json` 的 `exports` 也只有 `.` / `./client` / `./cordis.patch.yml` / `./package.json` —— 另一个仓的归档流水线想写库前过闸，没有包出口可 import。
+- Decided: 闸门**只判别、不写入**（D-105）：`claimsGate(claims, sample, opts)` 把一批既有 claims 包成一个一次性 provider（`id: opts.id ?? "archive-claims"`, `deterministic:true`, `usesModel:false`, `run: () => claims`）→ 走**同一个** `checkExtractionConformance` → 返回 `{ok, errors, checked}`；不改 `checkExtractionConformance` 本身；给包加出口 `exports["./contract"] = "./contract/conformance.mjs"` 让 longmemory 能按包名 import；CLI `scripts/claims-gate.mjs` 读 `claims.json` + `events.json`（`--episode` 必填，`--scope`/`--limit` 可选），**不写任何文件**，退出 0 = 过检 / 1 = 不过检或读不了。
+- Did: `contract/conformance.mjs` 末尾追加 `claimsGate`；`package.json` 加 `exports["./contract"]` 与 `scripts["claims:gate"]`；新增 `scripts/claims-gate.mjs`；新增 `test/claims-gate.test.mjs` 3 条：① 自引用 `import("dsh-compress-memory-container/contract")` 有 `claimsGate`，内置提取器产出的好 claims → `ok:true`·`errors:[]`·`checked=n`，空批 `ok:true checked:0`；② 改一字 quote → `extract/quote`，换 scopeKey → `extract/scope-leak`，`limit:1` 装 N>1 条 → `extract/limit`，换 episode → `extract/source`，均 `ok:false`；③ CLI 好 claims 退出 0（`--json` 可解析 `ok:true, checked=n`）、改字退出 1（`ok:false` + `extract/quote`）、缺参数退出 1 + stderr「用法」。
+- Evidence: `npm test` → **tests 158 · pass 158 · fail 0**（155 → 158）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；E 段：`compression providers=2 callers=1` / `memory providers=2 callers=0` / `extraction providers=1 callers=1` / `extraction-unwired 的 todo 与现状一致 — 已接 → todo 已删`；`node -e "import('dsh-compress-memory-container/contract')"` → 5 个导出（4 个 checkXxxConformance + `claimsGate`）。
+- Outcome: done（本仓侧闸门齐）；**U1 仍 unverified**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前真的调用 `claimsGate` 的接线在另一仓 `E:/Workplace/providers-aaaa/dsh-GOkifu-longmemory`，不在本 run 可写面内，本批只交本仓侧的 `claimsGate` + 包出口 + CLI。

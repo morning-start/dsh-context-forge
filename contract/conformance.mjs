@@ -227,3 +227,28 @@ export async function checkExtractionConformance(provider, sample) {
   }
   return { ok: errors.length === 0, errors };
 }
+
+/**
+ * 写库前闸门（v1.7-b，本仓侧）：把「一批已经产出的 claims」包装成一个一次性的 extraction provider，
+ * 走同一套 `checkExtractionConformance`。
+ *
+ * 用途：归档流水线在把 claims 写进 store（store.putMany("claims", …)）**之前**，
+ * 对同一批 claims 过这同一个闸门 —— 不绿就不写（由调用方决定；本函数只返回结果）。
+ *
+ * @param {any[]} claims 待写入的 claims（claim 形状）
+ * @param {{events:any[], episode:string, scopeKey?:string|null, limit?:number}} sample
+ * @param {{id?:string}} [opts]
+ * @returns {Promise<{ok:boolean, errors:{code:string,path:string,message:string}[], checked:number}>}
+ */
+export async function claimsGate(claims, sample, opts = {}) {
+  const provider = {
+    id: opts.id ?? "archive-claims",
+    version: 1,
+    title: "archive claims batch",
+    deterministic: true,
+    usesModel: false,
+    run: () => claims,
+  };
+  const result = await checkExtractionConformance(provider, sample);
+  return { ok: result.ok, errors: result.errors, checked: Array.isArray(claims) ? claims.length : 0 };
+}
