@@ -20,8 +20,8 @@
 - [x] 2. Batch 1 · 身份改名：package / cordis / index / client loader+section id / API 路径 / digest source kind / schema $id / 注释 + 测试 | gate: `npm test` 绿；旧值读兼容测试红绿 | deps: 1（entry 2）
 - [x] 3. Batch 2 · `plugin/paths.mjs` + 配置/状态路径改新名 + 旧配置/旧状态一次性回退 + 迁移测试 | gate: 新旧路径测试、save 删旧配置、reset | deps: 2（entry 3）
 - [x] 4. Batch 3 · 客户端 CSS / data 属性 / radio name `cmc-` → `forge-` + 客户端测试 | gate: client-smoke 绿 | deps: 2（entry 4）
-- [ ] 5. Batch 4 · longmemory 跨仓：bare import、注释、node_modules 链接、测试 + 提交 | gate: 相关测试绿 + 串行全量仅既有 1 fail | deps: 2（entry 5）
-- [ ] 6. Batch 5 · README / contract.md + 沙盒重新链接实机 + 终验 + Close | gate: 两仓绿 + 沙盒读数 + gate PASS | deps: 2,3,4,5（entry 6）
+- [x] 5. Batch 4 · longmemory 跨仓：bare import、注释、node_modules 链接、测试 + 提交 | gate: 相关测试绿 + 串行全量仅既有 1 fail | deps: 2（entry 5）
+- [x] 6. Batch 5 · README / contract.md + 沙盒重新链接实机 + 终验 + Close | gate: 两仓绿 + 沙盒读数 + gate PASS | deps: 2,3,4,5（entry 6）
 
 ## Entries
 
@@ -56,3 +56,38 @@
 - Did: `client.js` 全量 `cmc-` → `forge-`（77 处）；`test/client-smoke.test.mjs` 的 needle 改 `forge-empty`。
 - Evidence: `npm test` → **tests 189 · pass 189 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；`grep -rn "cmc-" client.js test/*.mjs`（除临时目录前缀）无输出。
 - Outcome: done
+
+## 5. Batch 4 · longmemory 跨仓对齐（新包名 `@morning-start/dsh-context-forge/contract`）
+
+- Saw: longmemory `src/rooms/extraction-gate.mjs` 的默认 bare import 仍是旧包名 `dsh-compress-memory-container/contract`；`node_modules` 里是指向容器仓的旧名 junction；环境变量覆盖叫 `CMC_CONTRACT_MODULE`（longmemory 自己的接口）。
+- Decided: 默认 bare import 改 `@morning-start/dsh-context-forge/contract`；`CMC_CONTRACT_MODULE` 环境变量名保留不动（不属本次改名范围）；本地 `node_modules` 换成 `@morning-start/dsh-context-forge` junction（gitignored，只为本地能解析）。
+- Did: 改 `src/rooms/extraction-gate.mjs`（头注释 + 默认 target）、`scripts/archive.mjs` 注释、`test/archive-claims-gate.test.mjs` 注释；删旧 junction、建 `node_modules/@morning-start/dsh-context-forge` junction。
+- Evidence: `node --test --test-concurrency=1 test/archive-claims-gate.test.mjs test/walk.test.mjs` → **47 pass · 0 fail · 0 skipped**（真闸分支跑了）；`node scripts/check.mjs` → **PASS**；串行全量 → **tests 1446 · pass 1436 · fail 1（既有 contract-snapshot）· skipped 9**；longmemory commit `999e154`；`git status` 干净。
+- Outcome: done
+
+## 6. Batch 5 · 文档同步 + 沙盒重新链接实机 + 终验 + Close
+
+- Saw: README / `docs/contract.md` 仍写旧包名 / 旧 API / 旧路径；沙盒 `verify` 的 profile 依赖名与 bundles 还是 `dsh-compress-memory-container`（重启后不会加载新包）；实机打开设置页发现 footer 还写着「选择写入 compress-memory-container.json」（`client.js` 里漏改的字符串，单测没断言它）。
+- Decided: README 顶部加改名横幅（旧名只出现在横幅 / 历史记录）+ 全文换新名 + 测试数 189；`docs/contract.md` 标题 / 引用 / 路径 / 说明同步；历史 design 01–10 与 caption 台账不改写（新台账 + design 11 记改名）；`client.js` footer 改 `context-forge.json` 并在 `test/rename.test.mjs` 加「client 不残留旧名」守卫；沙盒用 `dsh plugin --profile sb-verify remove dsh-compress-memory-container` + `add link:<容器仓>` 正规重装（不手改 profile），删掉旧 node_modules 残余 symlink，`dsh_sandbox start` 重启。
+- Did: 改 `README.md`、`docs/contract.md`、`client.js`（footer）、`test/rename.test.mjs`（+1 守卫）；沙盒 profile 重装为新包；本台账。
+- Evidence:
+  - 容器 `npm test` → **tests 189 · pass 189 · fail 0**；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**；longmemory `archive-claims-gate` 6 pass / 0 skipped。
+  - 沙盒重启（pid 39440，port 3100，DSH 0.3.0-rc.4，`verify`）后 `POST /context-forge/api {action:"state"}` → 200：`catalog.contractVersion "1.8"`、sections `compression,memory,extraction`、`selection {FFE,LCR,UCE}`、`saved true`；`memoryAuto = {enabled:true, afterTurns:1, afterSteps:0, afterCompressions:0, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`（**从旧名配置回退读到**）；`lastExtraction {ok:true, sessionId:02cd0466…, accepted:4, written:4}`（**从旧名 extract-last 回退读到**）；旧路径 `POST /compress-memory-container/api` → 405。
+  - 通过新 API `save` 一次 → 沙盒 home 出现 `context-forge.json`（selection + `memoryAuto.afterTurns:1` 保留），旧的 `compress-memory-container.json` 被删；旧状态目录 `compress-memory-container/` 仍在（只读回退）。
+  - 设置页实开（ego 浏览器）：`.forge-panel` 渲染、`.forge-group` 1、`[data-forge-section]` 3（compression/memory/extraction）、checked = FFE/LCR/UCE、`input[type=radio][value=""]`「不提取」存在；自动写入行「自动写入记忆：开 · 距上次记忆写入 1 轮 / 0 步 / 0 次压缩（任一达到即触发）」；「上次提取：user-constraint-extractive · accepted 4/4 · 64ms」；footer「契约 v1.8 · … · 选择写入 context-forge.json」；computed style：`.forge-root` 13px / `.forge-lead` opacity .78 / `.forge-card` radius 10px；`[class*="cmc-"]` 节点 0。
+  - 在会话里发「以后回答都用简体中文，不要用英文。请只回复两个字：明白」→ 模型回复后自动触发（`afterTurns:1` 来自迁移后的新配置）：新 `context-forge/memory-auto/session-7fcf4078-….json` = `{lastSeq:40, sinceLast:{turns:0,steps:0,compressions:0}}`（旧文件仍 lastSeq 28 未被改写）；新 `context-forge/extract-last.json` = `{ok:true, provider:"user-constraint-extractive", episode:"ep-7fcf4078", scopeKey:"w:c:/…/verify/workspace", claims:1, accepted:1, written:1, errors:[], reason:["turns"], auto:true}`；新 claim `memory-context/claims/x-6dd02d9e736cb185.json`（`rule`，text「以后回答都用简体中文，不要用英文。」，support seq 35）；store `verify()` → `{ok:true, files:6, claims:6, errors:[]}`。
+  - 截图：`ego_screenshot` 再次 `Page.captureScreenshot` CDP 超时 → 未拿到新截图，以 DOM 文本 + computed style + 文件读数为证。
+- Outcome: done
+
+**未验证 / 不做（如实记）**
+
+- 真实 desktop profile 安装与运行：仍未做（沙盒 `verify` 独立 home；沙盒 `memoryAuto.afterTurns` 临时为 1 只用于触发验证，产品默认仍 10 轮 / 100 步 / 5 次压缩）。
+- 本仓没有 git remote，也没有 npm 发布：`@morning-start/dsh-context-forge` 只在本地 package.json 与沙盒 profile 生效；发布 / GitHub 改名 / `npm pack` 未做。
+- 历史设计文档（01–10）与历史 caption 台账保留旧名（按设计不改写）；只用 README 横幅 + design 11 + 本台账说明。
+- 沙盒旧状态目录 `compress-memory-container/`（auto / memory-auto / extract-last 旧文件）保留未删；新写入全在 `context-forge/`。真实老用户若有多个会话的旧 `auto` 状态，会在下次写入时自然迁到新目录（读旧写新）。
+- 新截图为空（CDP 超时）；`memoryAuto` 阈值仍只能手改 `context-forge.json`。
+
+## Close
+
+- Plan 6/6 全 `[x]`。容器提交：`c228b2b`（Batch 0 设计+台账）→ `f36fbb8`（Batch 1 身份）→ `0a53818`（Batch 2 路径 + 兼容）→ `29b2664`（Batch 3 前缀）→ 本次（Batch 5 文档 + 实机 + Close）；longmemory 提交：`999e154`（Batch 4）。
+- 读数：容器 `npm test` 189/189、`npm run gate` PASS（unsettled=9 max 9, todo=3）；longmemory 串行全量 1446 / 1436 pass / 1 fail（既有 contract-snapshot）/ 9 skipped；沙盒 `verify` 新 API 200、旧配置/旧状态回退读到、save 迁移删旧、UI 新前缀渲染、自动写入 1 条落新状态目录、store verify 6/6。

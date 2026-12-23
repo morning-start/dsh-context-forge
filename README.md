@@ -1,4 +1,8 @@
-# dsh-compress-memory-container
+# dsh-context-forge
+
+> 2026-12-23 改名：项目 **dsh-context-forge**，npm 包 **`@morning-start/dsh-context-forge`**（原名 `dsh-compress-memory-container`）。
+> 仓库目录名保持 `dsh-compress-memory-container` 不变；历史设计 / 台账里的旧名是当时的记录，不改写。
+> 配置 / 状态 / digest 的旧名只做**一次性兼容读**；映射与兼容规则见 [docs/design/11-改名-context-forge.md](docs/design/11-改名-context-forge.md)。
 
 压缩（`dsh-GOkifu-compact`）与记忆（`dsh-GOkifu-longmemory`）之间的**接线层**：
 一份契约、一个接线闸门、一个只读对账探针。**不改那两个插件**——它们各有自己的仓。
@@ -6,7 +10,7 @@
 ## 常用命令
 
 ```bash
-npm test        # 184 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
+npm test        # 189 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -29,18 +33,18 @@ npm run contract                            # 契约目录：版本、形状、�
 ## 设置页插件（v1.6；v1.8 起两组：压缩 + 记忆）
 
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
-Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
+Host 半边（`index.js`）注册 `POST /context-forge/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
 
 - **页面**：两组 —— 「压缩算法」+ 「记忆」组（组内两个子块：**记忆算法 · 读取（召回）** / **记忆提取 · 写入（提取）**；同一份记忆的两个算法位）。每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees`）与自动触发阀位；「记忆提取」默认选内置 `user-constraint-extractive`（v1.8），另有「不提取（关闭记忆写入）」radio（保存 `extraction:null`）。页面顶部显示「自动写入记忆：开 · 距上次记忆写入 10 轮 / 100 步 / 5 次压缩（任一达到即触发）」与最近一次提取结果（`lastExtraction`）。
 - **推荐**：只有描述符里写了 `pairedWith` 的成套算法才显示「★ 推荐搭配：…」——今天只有 FFE ↔ LCR 这一对；
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
-- **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory, extraction?}}`）；「恢复默认」删掉它。
+- **保存**：选择写入 `<DSH_HOME>/context-forge.json`（`{version:1, selection:{compression, memory, extraction?}}`；旧名 `compress-memory-container.json` 一次性兼容读，保存后迁移并删旧文件）；「恢复默认」删掉它。
   `GET state` / `save` / `reset` / `extract` 全走同一个 POST 接口（只收 POST + application/json）。
-- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/compress-memory-container/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘；**v1.6 增量**：头部之后的 digest 当已折叠边界保护（每段只摘一次），digest 带 `covers`（头里也写 `covers="8-29"`，落进 `source.covers`）：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
+- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/context-forge/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘；**v1.6 增量**：头部之后的 digest 当已折叠边界保护（每段只摘一次），digest 带 `covers`（头里也写 `covers="8-29"`，落进 `source.covers`）：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
-- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 184 条、`npm run gate` PASS。
+- **尚未验证**：未装进用户的真实 desktop profile（沙盒是独立 home，不动本机）；连续多轮自动压缩 / 与已装 `dsh-gokifu-compact` 同水位冲突未实测。`npm test` 189 条、`npm run gate` PASS。
 
 装进 profile（需要重启 DSH 才生效，**本仓本轮没有执行**）：
 
@@ -71,19 +75,19 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 
 - **`extract:once`**（`scripts/extract-once.mjs` + `plugin/extract-once.mjs`）：`--session <sid前缀> [--scope <scopeKey>] [--write] [--limit 12] [--provider <id>] [--home <DSH_HOME>] [--json]`。不给 `--scope` 时从会话 `header.cwd` 推 `w:<规范化 cwd>`（与自动同规则）；默认只读预览不写库，`--write` 走与自动同一条「提取→过检→写 longmemory claim store」；`plugin/api.mjs` 的 `action:"extract"` 返回同结构（也可传 `--provider` 指定）。
   读会话日志 → 取 `selection.extraction`（或 `--provider`）→ `run` → `checkExtractionConformance` → 输出
-  `{provider, claims, accepted, errors[], elapsedMs}`；**只读、不写 claim store**，只把最近一次结果写到 `<DSH_HOME>/compress-memory-container/extract-last.json`。
+  `{provider, claims, accepted, errors[], elapsedMs}`；**只读、不写 claim store**，只把最近一次结果写到 `<DSH_HOME>/context-forge/extract-last.json`。
   `plugin/api.mjs` 的 `action:"extract"` 返回同结构；设置页显示最近一次。**会话查找（v1.7-b 修正）**：`<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 的 `<sid>` 认混合命名 —— 真实 `~/.dsh/sessions` 506 个会话目录里 `session-` 前缀 249、裸 UUID 182、其它 75，旧实现只认 `session-` 前缀会漏掉裸 UUID（如 `02cd0466-…`）；前缀按去掉可选 `session-` 的 id 匹配，episode = `ep-<前8位>`。
-- **写库前闸门**（本仓侧）：`claimsGate(claims, sample)` 从 `dsh-compress-memory-container/contract`（`package.json` 的 `exports["./contract"]`）导出 ——
+- **写库前闸门**（本仓侧）：`claimsGate(claims, sample)` 从 `@morning-start/dsh-context-forge/contract`（`package.json` 的 `exports["./contract"]`）导出 ——
   把一批已经产出的 claims 包成一次性 extraction provider 走同一个 `checkExtractionConformance`，返回 `{ok, errors, checked}`；
   只判别、不写库（不绿就不写由调用方决定）。CLI `npm run claims:gate -- --claims <claims.json> --events <events.json> --episode <ep-…> [--scope <w:...>] [--limit n] [--json]`，退出 0/1。
   **跨仓接线（longmemory 提交 `eddc3fa`）**：longmemory `scripts/archive.mjs` 在 `store.putMany("claims", …)` 之前调 `src/rooms/extraction-gate.mjs`（按 support-episode 投影调 `claimsGate`）→ 不绿 `summary.claimsGate.ok:false` 且本批 claims 不写；容器包解析不到时显式 `skipped`（`available:false`）、claims 照写。
 - **事件原文口径（v1.7-b 修正，`eventTextsBySeq`）**：`tool/call` 的 `arguments`、`assistant/message` 里 `tool-call` 块的 `arguments`、`tool/result` 并入同一 `callId/toolCallId` 那次调用的 `arguments` 都算该事件的原文；否则 longmemory 的 fact（版本字面量）claim 会被误判 `extract/quote`。
 
-- **沙盒实机（2026-12-23，`dsh_sandbox` 的 `verify` 沙盒 · port 3100 · DSH 0.3.0-rc.4）**：设置页第三组「记忆提取」渲染 UCE 卡、可点选（初始不默认选中）、保存后 `compress-memory-container.json` 的 `selection.extraction = "user-constraint-extractive"`；把真实 415 事件会话日志（只读复制）放进沙盒 home 后，`POST /compress-memory-container/api {action:"extract"}` 带/不带 provider 都 `ok:true · claims 4 · accepted 4 · errors:[]`（42–44ms）；刷新后设置页 `[data-cmc-last]` 显示「上次提取：user-constraint-extractive · accepted 4/4 · 42ms」；沙盒 home 没有 `memory-context/`（不写 claim store）。**沙盒没有长会话不是限制**：`extract` 的输入只是 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件 —— 复制真实会话进去或合成同格式 log 即可（沙盒聊天不参与写侧）。
+- **沙盒实机（2026-12-23，`dsh_sandbox` 的 `verify` 沙盒 · port 3100 · DSH 0.3.0-rc.4）**：设置页第三组「记忆提取」渲染 UCE 卡、可点选（初始不默认选中）、保存后 `context-forge.json` 的 `selection.extraction = "user-constraint-extractive"`；把真实 415 事件会话日志（只读复制）放进沙盒 home 后，`POST /context-forge/api {action:"extract"}` 带/不带 provider 都 `ok:true · claims 4 · accepted 4 · errors:[]`（42–44ms）；刷新后设置页 `[data-cmc-last]` 显示「上次提取：user-constraint-extractive · accepted 4/4 · 42ms」；沙盒 home 没有 `memory-context/`（不写 claim store）。**沙盒没有长会话不是限制**：`extract` 的输入只是 `<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 日志文件 —— 复制真实会话进去或合成同格式 log 即可（沙盒聊天不参与写侧）。
 
 ### v1.8 · 记忆自动写入与作用域（设计 10）
 
-- **自动触发**：`index.js` 把 `plugin/memory-auto.mjs` 挂到 `agent/turn-stopping`（轮次收尾执行）/ `agent/pre-step`（只给步数 +1）/ `agent/disposed`（`onSessionEnd` 兜底）；自动压缩成功时压缩计数 +1（`auto-hook.mjs` 的 `onCompressed`）；host 工具 `memory_extract_now`（agent 主动调用）。策略在 `compress-memory-container.json` 的 `memoryAuto`：默认 `{enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；**按「距上次成功记忆写入」的累计量 OR 触发**，只处理 `seq > lastSeq` 的新事件（游标状态 `<home>/compress-memory-container/memory-auto/<sid>.json`）；成功（含 0 条）清零计数并前移游标，失败不清零/不前移；任何异常吞掉，不弄坏会话。
+- **自动触发**：`index.js` 把 `plugin/memory-auto.mjs` 挂到 `agent/turn-stopping`（轮次收尾执行）/ `agent/pre-step`（只给步数 +1）/ `agent/disposed`（`onSessionEnd` 兜底）；自动压缩成功时压缩计数 +1（`auto-hook.mjs` 的 `onCompressed`）；host 工具 `memory_extract_now`（agent 主动调用）。策略在 `context-forge.json` 的 `memoryAuto`：默认 `{enabled:true, afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true}`；**按「距上次成功记忆写入」的累计量 OR 触发**，只处理 `seq > lastSeq` 的新事件（游标状态 `<home>/context-forge/memory-auto/<sid>.json`）；成功（含 0 条）清零计数并前移游标，失败不清零/不前移；任何异常吞掉，不弄坏会话。
 - **作用域（v1.8 契约）**：`contract/scope.mjs` 是唯一实现 —— `w:<规范化 cwd>`（工作区，默认写层）与 `u:<user>`（用户/全局，默认 `u:owner`）；**同一份 claim store**（`<DSH_HOME>/memory-context`，不在工作区建 `.memory/` 文件夹，scope 是 `claim.scopeKey` 字段）；`s:` 会话层不落长期库。可见性：同 scope / `u:` 对任何 `w:` / `w:` 祖先对子路径；反向、跨域、未知哨兵不可见。`checkMemoryConformance` 与 LCR/RPR 按可见性；`checkExtractionConformance` 支持 `allowedScopes`（`w:` + longmemory 跨工作区晋升的 `u:`）。`SCOPE_KINDS` 进闭集（12 组枚举）、`scope/format` 码（75）；longmemory 的 `extraction-gate` 传 `allowedScopes:[u:<user>]`；`walk.isScopeVisible` 与 `inject-gate` 统一到同一条规则。
 - **一个写路径**：提取 → `checkExtractionConformance` → `plugin/memory-store.mjs` 的 `writeClaimsToStore`：经 longmemory `"./store"` 导出（`dsh-gokifu-longmemory/store` → `src/rooms/persist.mjs`；`LONGMEMORY_STORE_MODULE` 可覆盖）的 `createStore().ensureDirs() → putMany("claims") → writeManifest() → verify()`。UCE 的 id 是内容 hash（`x-…`）→ 重跑 `unchanged`、不重复写；解析不到 → 显式 skipped（`available:false`）。
 - **手动命令**：`npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write]`；默认预览不写库，`--write` 与自动同一条写库路径。

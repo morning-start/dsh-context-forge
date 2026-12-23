@@ -1,4 +1,6 @@
-# 契约 v1.8（dsh-compress-memory-container）
+# 契约 v1.8（dsh-context-forge）
+
+> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本仍 1.8（形状 / 枚举 / 错误码不变）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -110,7 +112,7 @@ extraction provider（`id: opts.id ?? "archive-claims"`、`deterministic:true`�
 返回 `{ ok, errors, checked }`。只判别、不写库：
 
 ```js
-import { claimsGate } from "dsh-compress-memory-container/contract";   // package.json exports["./contract"]
+import { claimsGate } from "@morning-start/dsh-context-forge/contract";   // package.json exports["./contract"]
 const gate = await claimsGate(claims, { events, episode, scopeKey, limit });
 if (!gate.ok) throw new Error(`${gate.errors.map((e) => e.code).join(", ")}`);   // 不绿就不写
 ```
@@ -118,7 +120,7 @@ if (!gate.ok) throw new Error(`${gate.errors.map((e) => e.code).join(", ")}`);  
 CLI 同口径：`npm run claims:gate -- --claims <claims.json> --events <events.json> --episode <ep-…> [--scope <scopeKey>] [--limit n] [--json]`，
 只读两个 JSON、不写任何文件；退出 0 = 过检 / 1 = 不过检或读不了。
 手动提取一次：`npm run extract:once -- --session <sid前缀> [--scope <scopeKey>] [--write] [--limit n] [--home <DSH_HOME>] [--provider <id>] [--json]`；`--scope` 省略从 `header.cwd` 推；`--write` 才写 longmemory claim store（默认只读预览）
-（`plugin/extract-once.mjs`；**只读会话日志、只写 `<home>/compress-memory-container/extract-last.json`，不写 claim store**；设置页显示最近一次）。
+（`plugin/extract-once.mjs`；**只读会话日志、只写 `<home>/context-forge/extract-last.json`，不写 claim store**；设置页显示最近一次）。
 会话查找（v1.7-b 修正）：`<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 的 `<sid>` 认混合命名 —— `session-…` 前缀与**裸 UUID** 都认（真实 `~/.dsh/sessions` 506 个会话目录：`session-` 249 / 裸 UUID 182 / 其它 75）；前缀按去掉可选 `session-` 的 id 匹配，`episode = ep-<前8位>`。实测：真实会话 `02cd0466-…`（415 events）+ `--provider user-constraint-extractive --limit 12` → `ok:true, claims:4, accepted:4, errors:[]`（临时 home 跑，未写真实 `~/.dsh`）。
 
 `checkMemoryConformance(provider, sample)`：
@@ -145,10 +147,10 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 - 晋升 `u:` 沿用 longmemory 证据制（同一 text 在 ≥2 个独立工作区印证；`crossScopePromotion`）；提取器默认只写 `w:`。
 
 **自动触发**（`contract/memory-auto.mjs` + `plugin/memory-auto.mjs`）：
-- 策略在 `compress-memory-container.json` 的 `memoryAuto`；默认 `afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true, enabled:true`。
+- 策略在 `context-forge.json` 的 `memoryAuto`；默认 `afterTurns:10, afterSteps:100, afterCompressions:5, afterMinutes:0, onSessionEnd:true, onAgentCall:true, enabled:true`。
 - 计数是**距上次成功记忆写入（ok:true，含 0 条）的累计**：轮在 `agent/turn-stopping`、步在 `agent/pre-step`（enter）、压缩在自动压缩成功时；任一 ≥ 阈值（OR）→ 在**轮次收尾**执行（pre-step 时本轮新 user 消息还没 append、没有 seq）。
 - 只处理 `seq > lastSeq` 的新事件；`episode = ep-<sid8>`、`scopeKey = workspaceScopeKey(session.header.cwd)`；跑选中 `selection.extraction` → `checkExtractionConformance` → 写 claim store（`plugin/memory-store.mjs`：longmemory `createStore().ensureDirs() → putMany("claims") → writeManifest() → verify()`，`LONGMEMORY_STORE_MODULE` 可覆盖；解析不到 → 显式 skipped）。
-- 成功（含 0 条）清零计数 + 前移游标（`lastSeq` 取 max）+ 记 `lastRunAt`；失败不清零、不前移（下一轮再试）；任何异常吞掉，不弄坏会话。状态：`<home>/compress-memory-container/memory-auto/<sid>.json`；最近结果：`extract-last.json`（`auto:true, reason, written`）。
+- 成功（含 0 条）清零计数 + 前移游标（`lastSeq` 取 max）+ 记 `lastRunAt`；失败不清零、不前移（下一轮再试）；任何异常吞掉，不弄坏会话。状态：`<home>/context-forge/memory-auto/<sid>.json`；最近结果：`extract-last.json`（`auto:true, reason, written`）。
 - 触发还包括 `agent/disposed`（`onSessionEnd` 兜底）与 host 工具 `memory_extract_now`（`onAgentCall`；`execute(args, exec)` 用 `exec.agent.session`）。手动：`npm run extract:once -- --session <前缀> [--write]`。
 
 ## 7. 版本政策

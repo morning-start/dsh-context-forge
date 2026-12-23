@@ -33,6 +33,7 @@ test("rename：包名 / 行 id / API 路径 / schema $id 都是新名 dsh-contex
   assert.ok(client.includes('id: "@morning-start/dsh-context-forge"'));
   assert.ok(client.includes('const API = "/context-forge/api";'));
   assert.ok(client.includes('id: "context-forge"'));
+  assert.equal(client.includes('compress-memory-container'), false, 'client 不残留旧名');
 });
 
 test("rename：digest 新写 source.kind = dsh-context-forge；旧值 compress-memory-container 仍按 digest 认", () => {
