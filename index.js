@@ -1,7 +1,7 @@
 /**
  * Host 半边（DSH bundle 入口）：注册设置页要用的 HTTP 接口 + 自动压缩钩子 + v1.8 记忆写侧自动触发。
- *   POST /compress-memory-container/api  { action: "state" | "save" | "reset" | "extract", selection? }
- * 只读写 <DSH_HOME>/compress-memory-container.json；算法与契约全部来自本包的 algorithms/ 与 contract/。
+ *   POST /context-forge/api  { action: "state" | "save" | "reset" | "extract", selection? }
+ * 只读写 <DSH_HOME>/context-forge.json（旧名 compress-memory-container.json 一次性兼容读）；算法与契约全部来自本包的 algorithms/ 与 contract/。
  *
  * v1.8：除 `agent/pre-step` 的自动压缩外：
  *   · `agent/pre-step` 的第二监听器只给记忆自动触发的步数 +1（enter 时）
@@ -18,14 +18,14 @@ import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
 
-export const name = "dsh-compress-memory-container";
+export const name = "dsh-context-forge";
 export const inject = ["webServer"];
 
 export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
   const route = createRoute({ home, registry: REGISTRY });
   const register = () => ctx.webServer.register(route);
-  if (typeof ctx.effect === "function") ctx.effect(register, "compress-memory-container: api route");
+  if (typeof ctx.effect === "function") ctx.effect(register, "context-forge: api route");
   else register();
 
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
@@ -61,6 +61,6 @@ export function apply(ctx) {
       }
     };
   };
-  if (typeof ctx.effect === "function") ctx.effect(registerHook, "compress-memory-container: auto hooks (compression + memory)");
+  if (typeof ctx.effect === "function") ctx.effect(registerHook, "context-forge: auto hooks (compression + memory)");
   else registerHook();
 }

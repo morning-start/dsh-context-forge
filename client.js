@@ -14,16 +14,16 @@
  *   [保存] [恢复默认]  状态行
  *
  * 推荐规则：只有算法描述符里写了 pairedWith（成套匹配）的才显示「★ 推荐搭配」；
- * 普通算法不显示推荐，只显示「擅长：…」。数据全部来自 Host 的 /compress-memory-container/api。
+ * 普通算法不显示推荐，只显示「擅长：…」。数据全部来自 Host 的 /context-forge/api。
  *
  * 只用浏览器模块表里的 react（require('react')），不引第三方库；颜色继承宿主主题（不写死背景）。
  */
 window.__ModuleLoader__.load({
-  id: "dsh-compress-memory-container",
+  id: "@morning-start/dsh-context-forge",
   factory(require) {
     const React = require("react");
     const h = React.createElement;
-    const API = "/compress-memory-container/api";
+    const API = "/context-forge/api";
     const ROLE_LABELS = { goal: "目标", constraint: "约束", failure: "失败教训", unverified: "未验证", decision: "已定结论", user: "用户原话" };
 
     const CSS = [
@@ -240,7 +240,7 @@ window.__ModuleLoader__.load({
           return ctx.slots.register(
             {
               name: "settings.section",
-              id: "compress-memory-container",
+              id: "context-forge",
               order: 60,
               label: function () {
                 return "压缩与记忆";

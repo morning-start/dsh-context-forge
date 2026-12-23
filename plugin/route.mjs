@@ -1,14 +1,14 @@
 /**
  * plugin/route.mjs —— 把 plugin/api.mjs 挂成 DSH 的 HTTP 路由。
  *
- *   POST /compress-memory-container/api   { action: "state" | "save" | "reset" | "extract", selection?, session? , scope?, limit? }
+ *   POST /context-forge/api   { action: "state" | "save" | "reset" | "extract", selection?, session? , scope?, limit? }
  *
  * 只接受 POST + application/json；响应永远是 JSON。读请求体的写法照 DSH 的 Node 风格 req/res（与 compact 的
  * `/gokifu/api` 同款：ctx.webServer.register({ kind:"prefix", path, handler(req,res) })）。
  */
 import { handleApi } from "./api.mjs";
 
-export const API_PATH = "/compress-memory-container/api";
+export const API_PATH = "/context-forge/api";
 
 /** @param {any} res @param {number} status @param {any} body */
 function sendJson(res, status, body) {

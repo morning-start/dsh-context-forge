@@ -37,7 +37,7 @@ function fakeReact() {
 
 test("client 模块：注册 id = 包名，factory 返回 inject/apply", () => {
   const captured = loadClient();
-  assert.equal(captured.id, "dsh-compress-memory-container");
+  assert.equal(captured.id, "@morning-start/dsh-context-forge");
   assert.equal(typeof captured.factory, "function");
   const mod = captured.factory((name) => {
     assert.equal(name, "react");
@@ -68,7 +68,7 @@ test("apply：往 settings.section 注册一节「压缩与记忆」，组件是
   assert.deepEqual(calls[0], ["inject", "settings.section"]);
   const [, opts, compType] = calls[1];
   assert.equal(opts.name, "settings.section");
-  assert.equal(opts.id, "compress-memory-container");
+  assert.equal(opts.id, "context-forge");
   assert.equal(typeof opts.order, "number");
   assert.equal(typeof opts.label, "function");
   assert.equal(opts.label(), "压缩与记忆");

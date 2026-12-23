@@ -1,8 +1,8 @@
 {
-  "name": "dsh-compress-memory-container",
+  "name": "@morning-start/dsh-context-forge",
   "version": "0.1.0",
   "private": true,
-  "description": "压缩与记忆之间的接线层：契约、接线闸门、对账探针（不改两个插件，只做可复算的检查）",
+  "description": "DSH 上下文层（Context Forge）：上下文压缩（会话内）与记忆（跨会话写入/召回）的契约、内置算法、自动触发、接线闸门与设置页",
   "type": "module",
   "engines": {
     "node": ">=20"

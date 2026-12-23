@@ -1,4 +1,5 @@
 # DSH bundle patch：往 profile 里插入本插件的一行（bundle 合并时生效）。
+# 2026-12-23 改名：行 id = 项目名 dsh-context-forge；name = npm 包名 @morning-start/dsh-context-forge。
 - insert:
-    - id: dsh-compress-memory-container
-      name: dsh-compress-memory-container
+    - id: dsh-context-forge
+      name: '@morning-start/dsh-context-forge'

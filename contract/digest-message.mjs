@@ -14,7 +14,15 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 
-export const DIGEST_SOURCE_KIND = "compress-memory-container";
+/** digest 消息 source.kind 的当前值（2026-12-23 项目改名：dsh-compress-memory-container → dsh-context-forge）。 */
+export const DIGEST_SOURCE_KIND = "dsh-context-forge";
+/** 改名前的 source.kind：已落盘的旧 digest 仍按 digest 认（只读兼容，不再新写）。 */
+export const LEGACY_DIGEST_SOURCE_KINDS = Object.freeze(["compress-memory-container"]);
+
+/** @param {any} kind */
+function isOwnDigestKind(kind) {
+  return kind === DIGEST_SOURCE_KIND || LEGACY_DIGEST_SOURCE_KINDS.includes(kind);
+}
 
 /** @param {string} text */
 export function digestHash(text) {
@@ -66,7 +74,7 @@ export function renderDigestMessage(digest, { id } = {}) {
  * @param {any} message
  */
 export function isDigestMessage(message) {
-  return !!(message && typeof message === "object" && message.source && message.source.kind === DIGEST_SOURCE_KIND && message.source.form === "digest");
+  return !!(message && typeof message === "object" && message.source && isOwnDigestKind(message.source.kind) && message.source.form === "digest");
 }
 
 /**
@@ -76,5 +84,5 @@ export function isDigestMessage(message) {
  */
 export function hasDigestMessage(messages, hash) {
   if (!Array.isArray(messages)) return false;
-  return messages.some((m) => m && typeof m === "object" && m.source && m.source.kind === DIGEST_SOURCE_KIND && m.source.form === "digest" && m.source.digestHash === hash);
+  return messages.some((m) => m && typeof m === "object" && m.source && isOwnDigestKind(m.source.kind) && m.source.form === "digest" && m.source.digestHash === hash);
 }

@@ -27,7 +27,7 @@ function runCli(args) {
 }
 
 test("claimsGate：自引用导出存在；内置提取器产出的好 claims → ok:true · checked=n · errors 空", async () => {
-  const mod = await import("dsh-compress-memory-container/contract");
+  const mod = await import("@morning-start/dsh-context-forge/contract");
   assert.equal(typeof mod.claimsGate, "function");
   const claims = goodClaims();
   assert.ok(claims.length >= 2, JSON.stringify(claims));

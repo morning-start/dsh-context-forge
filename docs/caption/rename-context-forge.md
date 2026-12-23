@@ -17,7 +17,7 @@
 ## Plan
 
 - [x] 1. Batch 0 · 设计 11 + 本台账 | gate: 文档提交（entry 1）
-- [ ] 2. Batch 1 · 身份改名：package / cordis / index / client loader+section id / API 路径 / digest source kind / schema $id / 注释 + 测试 | gate: `npm test` 绿；旧值读兼容测试红绿 | deps: 1（entry 2）
+- [x] 2. Batch 1 · 身份改名：package / cordis / index / client loader+section id / API 路径 / digest source kind / schema $id / 注释 + 测试 | gate: `npm test` 绿；旧值读兼容测试红绿 | deps: 1（entry 2）
 - [ ] 3. Batch 2 · `plugin/paths.mjs` + 配置/状态路径改新名 + 旧配置/旧状态一次性回退 + 迁移测试 | gate: 新旧路径测试、save 删旧配置、reset | deps: 2（entry 3）
 - [ ] 4. Batch 3 · 客户端 CSS / data 属性 / radio name `cmc-` → `forge-` + 客户端测试 | gate: client-smoke 绿 | deps: 2（entry 4）
 - [ ] 5. Batch 4 · longmemory 跨仓：bare import、注释、node_modules 链接、测试 + 提交 | gate: 相关测试绿 + 串行全量仅既有 1 fail | deps: 2（entry 5）
@@ -31,4 +31,12 @@
 - Decided: 写 `docs/design/11-改名-context-forge.md`：映射表 + 一次性兼容（配置文件 / 状态目录读回退、digest source.kind 双读、save 迁移删旧）+ 不动清单（文件夹、历史文档、memory-context、契约版本 1.8、设置页标题「压缩与记忆」）；6 批（0 文档 → 1 身份 → 2 路径 → 3 CSS → 4 longmemory → 5 文档+沙盒+Close）。
 - Did: 新 `docs/design/11-改名-context-forge.md`；新台账 `docs/caption/rename-context-forge.md`。
 - Evidence: 文件落盘（`wc -l` 见提交）；`git status --short` 只有这两个新文件。
+- Outcome: done
+
+## 2. Batch 1 · 身份改名（package / cordis / index / client / API 路径 / digest source.kind / schema）
+
+- Saw: 兄弟插件约定：scoped 包名、行 id 去 scope 前缀、Host name = 行 id、客户端 loader id = 完整包名、设置页 section id 用短 id（`context-enhance`）；digest 的 `source.kind` 已落进真实会话日志（旧值 `compress-memory-container`）。
+- Decided: 包名 `@morning-start/dsh-context-forge`；行 id / Host name `dsh-context-forge`；客户端 loader id = 包名、section id = `context-forge`；`API_PATH = /context-forge/api`；digest 新写 `DIGEST_SOURCE_KIND = dsh-context-forge`，新增 `LEGACY_DIGEST_SOURCE_KINDS = [compress-memory-container]`，`isDigestMessage` / `hasDigestMessage` 同时认旧值；`schema.json $id` 改新仓名。配置文件 / 状态目录留到 Batch 2。
+- Did: 改 `package.json`（name + description）、`cordis.patch.yml`、`index.js`（name、effect 标签、注释）、`client.js`（loader id / API / section id）、`plugin/route.mjs`、`contract/digest-message.mjs`、`contract/schema.json`；改测试 `claims-gate`（自引用 `@morning-start/dsh-context-forge/contract`）、`client-smoke`、`host-entry`、`surface-range`；新 `test/rename.test.mjs`（2 条：身份常量 + digest 新旧值双读）。
+- Evidence: `npm test` → **tests 186 · pass 186 · fail 0**（184→186）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。
 - Outcome: done

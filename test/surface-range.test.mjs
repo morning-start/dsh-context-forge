@@ -112,7 +112,7 @@ test("surfaceEntries：跳过内容为空的 assistant 节点；空节点不在 
 });
 
 test("planSurfaceReplacement v1.6 增量：紧跟头部的 digest 当已折叠边界保护（不进中段/不进 shadowedSeqs）；只剩 digest → nothing-to-compress", () => {
-  const D = { role: "user", id: "d1", content: [{ type: "text", text: "<auto-digest>…</auto-digest>" }], source: { kind: "compress-memory-container", form: "digest" } };
+  const D = { role: "user", id: "d1", content: [{ type: "text", text: "<auto-digest>…</auto-digest>" }], source: { kind: "dsh-context-forge", form: "digest" } };
   const { session } = fakeSession([sys, D, u(1), a(1), u(2), a(2), u(3), a(3), u(4), a(4)]);
   const p = planSurfaceReplacement(session, { keepRecentTurns: 2 });
   assert.equal(p.ok, true);
