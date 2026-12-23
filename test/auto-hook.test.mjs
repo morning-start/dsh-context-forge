@@ -120,17 +120,18 @@ function makeHandler({ home, usage, messages = baseMessages(), registry = REGIST
   return { handler, run, session: s, appends: fake?.appends ?? [], setUsage: (u) => { current = u; } };
 }
 
-test("readAutoPolicy / readSelection：没有配置 → 默认关闭、默认选择", () => {
+test("readAutoPolicy / readSelection：没有配置 → 默认开启（2026-12-23）、默认选择", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-nocfg-"));
-  assert.equal(readAutoPolicy(home).enabled, false);
+  assert.equal(readAutoPolicy(home).enabled, true);
   assert.deepEqual(readSelection(home, REGISTRY), { ...DEFAULT_SELECTION });
   fs.writeFileSync(path.join(home, "compress-memory-container.json"), "{broken");
-  assert.equal(readAutoPolicy(home).enabled, false);
+  assert.equal(readAutoPolicy(home).enabled, true, "坏配置也回落默认（开启）");
   assert.deepEqual(readSelection(home, REGISTRY), { ...DEFAULT_SELECTION });
 });
 
-test("策略关（默认）→ 返回同一个 decision、不 append、不写状态文件", async () => {
+test("策略显式关（autoPolicy.enabled=false）→ 返回同一个 decision、不 append、不写状态文件", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-off-"));
+  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: { ...DEFAULT_AUTO_POLICY, enabled: false } }));
   const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
   const before = session.deriveMessages();
   const { out, decision } = await run();
@@ -138,6 +139,19 @@ test("策略关（默认）→ 返回同一个 decision、不 append、不写状
   assert.equal(appends.length, 0);
   assert.deepEqual(session.deriveMessages(), before);
   assert.equal(fs.existsSync(autoStatePath(home, SID)), false, "关着不记账");
+});
+
+test("没写 autoPolicy（只保存了 selection）→ 按默认开启走：0.35 命中就压", async () => {
+  const home = homeWith(undefined); // 只有 version + selection（设置页保存后就是这个形状）
+  assert.equal(readAutoPolicy(home).enabled, true);
+  const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 } });
+  const { out, decision } = await run();
+  assert.equal(out, decision);
+  assert.equal(appends.length, 1, "默认开启后不需要显式写 autoPolicy 也会触发");
+  assert.equal(session.deriveMessages()[1].source.form, "digest");
+  const st = loadAutoState(home, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastOutcome.benefit, true);
 });
 
 test("usage 读不到（contextPressure 返回 {}）→ 不压、不猜、不 append、不写状态", async () => {

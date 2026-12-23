@@ -13,7 +13,7 @@
  *   让路（天花板）  usageRatio ≥ yieldWatermark (0.80)  → 让给原生 compaction，自动压缩不碰
  *
  * 其它守门（沿用上一版，顺序见 shouldAutoCompress）：
- *   · enabled 默认 false；usesModel=true 的算法默认不进自动通道；
+ *   · enabled 默认 true（2026-12-23 用户要求：默认开启；enabled=false 才走 disabled）；usesModel=true 的算法默认不进自动通道；
  *   · 每会话最多 maxPerSession 次；两次之间至少 minStepsBetween 步；
  *   · 连续两次无收益 → 本会话自动压缩挂起（suspended-no-benefit）；
  *   · 目标保留比 targetRetention = 0.30（压完回落到 30% 附近，留在 30–50% 带内）。
@@ -30,9 +30,9 @@
 /** 用户给的默认阀位：35%。 */
 export const DEFAULT_PRESSURE_THRESHOLD = 0.35;
 
-/** 默认策略：关；阀位 35%；带 30–50% 的水位纪律。 */
+/** 默认策略：开（2026-12-23 用户要求默认开启）；阀位 35%；带 30–50% 的水位纪律。 */
 export const DEFAULT_AUTO_POLICY = Object.freeze({
-  enabled: false,
+  enabled: true,
   defaultPressureThreshold: DEFAULT_PRESSURE_THRESHOLD,
   targetRetention: 0.30,
   ceilingRatio: 0.50,

@@ -14,8 +14,8 @@ import {
 
 const std = { ...DEFAULT_AUTO_POLICY, enabled: true };
 
-test("默认：关；阀位 35%；目标 30%；硬顶 50%；让路 80%；增长闸 40K 或窗口 5%（取小）", () => {
-  assert.equal(DEFAULT_AUTO_POLICY.enabled, false);
+test("默认：开（2026-12-23 改为默认开启）；阀位 35%；目标 30%；硬顶 50%；让路 80%；增长闸 40K 或窗口 5%（取小）", () => {
+  assert.equal(DEFAULT_AUTO_POLICY.enabled, true);
   assert.equal(DEFAULT_PRESSURE_THRESHOLD, 0.35);
   assert.equal(DEFAULT_AUTO_POLICY.defaultPressureThreshold, 0.35);
   assert.equal(DEFAULT_AUTO_POLICY.targetRetention, 0.3);
@@ -24,6 +24,7 @@ test("默认：关；阀位 35%；目标 30%；硬顶 50%；让路 80%；增长�
   assert.equal(validateAutoPolicy(DEFAULT_AUTO_POLICY).ok, true, JSON.stringify(validateAutoPolicy(DEFAULT_AUTO_POLICY).errors));
   for (const name of Object.keys(AUTO_PRESETS)) {
     assert.equal(validateAutoPolicy(AUTO_PRESETS[name]).ok, true, `${name}: ${JSON.stringify(validateAutoPolicy(AUTO_PRESETS[name]).errors)}`);
+    assert.equal(AUTO_PRESETS[name].enabled, true, `${name} 三档都继承默认开启`);
   }
   // 越保守阀位越高、增长闸越大；越激进越早
   assert.ok(AUTO_PRESETS.conservative.defaultPressureThreshold > AUTO_PRESETS.standard.defaultPressureThreshold);
@@ -68,7 +69,8 @@ test("有效增长闸：min(growthFloorTokens, ceil(window × ratio))", () => {
 
 test("shouldAutoCompress：关 / 模型算法 / 未知 usage / ≥80% 让路 / <35% 不触发 / =35% 触发", () => {
   const base = { usageRatio: 0.4, autoRuns: 0, windowTokens: 1_000_000 };
-  assert.equal(shouldAutoCompress(DEFAULT_AUTO_POLICY, base).reason, "disabled");
+  assert.equal(shouldAutoCompress({ ...DEFAULT_AUTO_POLICY, enabled: false }, base).reason, "disabled", "enabled=false 才走 disabled");
+  assert.equal(shouldAutoCompress(DEFAULT_AUTO_POLICY, base).run, true, "默认开启：0.4 ≥ 0.35 直接可压");
   assert.equal(shouldAutoCompress(std, { ...base, algorithmUsesModel: true }).reason, "model-algorithm-not-allowed");
   assert.equal(shouldAutoCompress({ ...std, modelAlgorithmsAllowed: true }, { ...base, algorithmUsesModel: true }).reason, "ok");
   assert.equal(shouldAutoCompress(std, { ...base, usageRatio: NaN }).reason, "usage-unknown");

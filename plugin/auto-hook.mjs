@@ -41,7 +41,7 @@ import {
   initialState, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, safeSessionId,
 } from "./auto-state.mjs";
 
-/** 配置文件里的自动策略；没写/不合法 → 默认（关闭）。 @param {string} home */
+/** 配置文件里的自动策略；没写/不合法 → 默认（开启，即 DEFAULT_AUTO_POLICY）。 @param {string} home */
 export function readAutoPolicy(home) {
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(home, "compress-memory-container.json"), "utf8"));

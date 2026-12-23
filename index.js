@@ -20,7 +20,7 @@ export function apply(ctx) {
   if (typeof ctx.effect === "function") ctx.effect(register, "compress-memory-container: api route");
   else register();
 
-  // agent/pre-step：一步自动压缩（默认关：策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
+  // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
   const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx });
   const registerHook = () => {
     if (typeof ctx.on === "function") {
