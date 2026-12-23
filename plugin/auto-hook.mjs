@@ -25,6 +25,8 @@
  *   shouldAutoCompress → 跑所选压缩算法 → validateDigest/verifyDigest → planSurfaceReplacement（surface 上选区间、
  *   工具配对平衡）→ 净省判定 → renderDigestMessage → session.append(replace) 原位替换 → 记账（sidecar）→
  *   原样返回 decision（本步新消息照常被宿主追加）。
+ * v1.6（每段只摘一次）：`planSurfaceReplacement` 把头部之后的 digest 当已折叠边界 → 只压新增部分；
+ *   digest 带 `covers:{startSeq,endSeq}`（= 本次替换区间）：算法给了就要等于 plan 的边界，没给由宿主补上。
  * 任何异常 → 原样返回 next() 的 decision（自动压缩永远不许弄坏会话）。
  */
 import fs from "node:fs";
@@ -176,18 +178,28 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         budgetTokens: digestBudgetTokens(usage.windowTokens),
         now: now(),
       });
-      if (!digest || !validateDigest(digest).ok || !verifyDigest(digest, { events: scopedEvents }).ok) {
+      if (!digest || typeof digest !== "object") {
         state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-invalid" } });
         persist(home, sessionId, state);
         return decision;
       }
-      if (!Array.isArray(digest.items) || digest.items.length === 0) {
+      // v1.6 covers：算法声明了就必须恰好等于我们要替换的边界；没声明（旧提供方）由宿主补上。
+      const covers = digest.covers === undefined ? { startSeq: plan.startSeq, endSeq: plan.endSeq } : digest.covers;
+      const coversOk = covers && covers.startSeq === plan.startSeq && covers.endSeq === plan.endSeq
+        && plan.shadowedSeqs.every((seq) => seq >= covers.startSeq && seq <= covers.endSeq);
+      const digestWithCovers = coversOk && digest.covers === undefined ? { ...digest, covers } : digest;
+      if (!coversOk || !validateDigest(digestWithCovers).ok || !verifyDigest(digestWithCovers, { events: scopedEvents }).ok) {
+        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: coversOk ? "digest-invalid" : "covers-mismatch" } });
+        persist(home, sessionId, state);
+        return decision;
+      }
+      if (!Array.isArray(digestWithCovers.items) || digestWithCovers.items.length === 0) {
         // 中段里没有任何值得留下的东西（没有真人 user、没有 failure）→ 不换：只剩一个空头 digest 的"压缩"只会丢信息
         state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-empty" } });
         persist(home, sessionId, state);
         return decision;
       }
-      const digestMessage = renderDigestMessage(digest);
+      const digestMessage = renderDigestMessage(digestWithCovers);
       if (hasDigestMessage(plan.messages, digestMessage.source.digestHash)) {
         persist(home, sessionId, state);
         return decision;
@@ -195,7 +207,7 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
 
       // 8) 净省判定（不净省 → 不改 surface）
       const removedTokens = middleTokens(plan.middle);
-      const digestTokens = estimateTokens(renderDigestText(digest));
+      const digestTokens = estimateTokens(renderDigestText(digestWithCovers));
       const saved = netSaving({ removedTokens, digestTokens, windowTokens: usage.windowTokens });
       if (!saved.ok) {
         state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "not-enough-net-saving", droppedTokens: saved.droppedTokens } });
@@ -234,7 +246,7 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         promptTokens: usage.promptTokens,
         now: now(),
         digestHash: digestMessage.source.digestHash,
-        outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons, replacedSeqs: plan.shadowedSeqs },
+        outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons, replacedSeqs: plan.shadowedSeqs, covers: digestWithCovers.covers ?? null },
       });
       persist(home, sessionId, state);
       return decision;

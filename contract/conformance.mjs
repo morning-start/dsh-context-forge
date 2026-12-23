@@ -5,7 +5,8 @@
  *   1. run(sample) 跑两次，结果必须逐字节相同（deterministic 声明的兑现）；
  *   2. 输出过 validateDigest（形状）；
  *   3. 输出过 verifyDigest(…, {events})（每一项都是事件原文的逐字子串）；
- *   4. 抛错 = conformance/throw。
+ *   4. 抛错 = conformance/throw；
+ *   5. digest.covers 给了就必须落在 sample.events 的 seq 范围里（conformance/covers-out-of-range）。
  *
  * 记忆端口（checkMemoryConformance(provider, sample)）：
  *   1. 同上两次一致；
@@ -42,6 +43,15 @@ export function checkCompressionConformance(provider, sample) {
   }
   errors.push(...validateDigest(a).errors);
   errors.push(...verifyDigest(a, { events: sample.events ?? [] }).errors);
+  const covers = a?.covers;
+  if (covers && Number.isInteger(covers.startSeq) && Number.isInteger(covers.endSeq)) {
+    const seqs = (sample.events ?? []).map((e) => e?.seq).filter((n) => Number.isInteger(n));
+    const lo = seqs.length > 0 ? Math.min(...seqs) : null;
+    const hi = seqs.length > 0 ? Math.max(...seqs) : null;
+    if (lo === null || covers.startSeq < lo || covers.endSeq > hi) {
+      errors.push({ code: "conformance/covers-out-of-range", path: "covers", message: `digest.covers [${covers.startSeq}, ${covers.endSeq}] is outside sample.events seq range [${lo}, ${hi}]` });
+    }
+  }
   return { ok: errors.length === 0, errors };
 }
 

@@ -1,5 +1,5 @@
 {
-  "version": 1.5,
+  "version": 1.6,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -174,6 +174,8 @@
     "digest/budget",
     "digest/quote",
     "digest/source",
+    "digest/coverage",
+    "digest/ref",
     "recall/query",
     "recall/hits",
     "recall/hit",
@@ -189,6 +191,7 @@
     "conformance/nondeterministic",
     "conformance/scope-leak",
     "conformance/cite-unknown",
+    "conformance/covers-out-of-range",
     "auto/policy",
     "provider/pair-unresolved",
     "storage/write-failed",

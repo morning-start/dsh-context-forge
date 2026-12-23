@@ -148,3 +148,19 @@ test("provider：压缩算法可带 autoTrigger；非法阀位 → provider/inva
   assert.throws(() => defineCompressionAlgorithm({ ...base, autoTrigger: { growthFloorTokens: -5 } }), (e) => e.path === "autoTrigger.growthFloorTokens");
   assert.throws(() => defineCompressionAlgorithm({ ...base, autoTrigger: "0.4" }), (e) => e.path === "autoTrigger");
 });
+
+test("一致性 v1.6：内置 digest 的 covers 落在 sample.events 内；covers 超出事件 seq 范围 → conformance/covers-out-of-range", () => {
+  const base = REGISTRY.select("compression", "failure-first-extractive");
+  const sample = compSample();
+  const good = base.run(sample);
+  assert.deepEqual(good.covers, { startSeq: 1, endSeq: 2 }, "内置 FFE 给 covers");
+  const ok = checkCompressionConformance(base, sample);
+  assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+
+  const outOfRange = { ...base, run: (s) => ({ ...base.run(s), covers: { startSeq: 0, endSeq: 99999 } }) };
+  const r = checkCompressionConformance(outOfRange, sample);
+  assert.ok(r.errors.some((e) => e.code === "conformance/covers-out-of-range"), JSON.stringify(r.errors));
+
+  const wrongItem = { ...base, run: (s) => { const d = structuredClone(base.run(s)); d.covers = { startSeq: 1, endSeq: 1 }; return d; } };
+  assert.ok(checkCompressionConformance(wrongItem, sample).errors.some((e) => e.code === "digest/coverage"), "item.seq=2 不在 covers [1,1] 里");
+});

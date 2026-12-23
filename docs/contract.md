@@ -1,4 +1,4 @@
-# 契约 v1.5（dsh-compress-memory-container）
+# 契约 v1.6（dsh-compress-memory-container）
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -8,9 +8,9 @@
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、59 个错误码（全部只从 `names.mjs` 出） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、9 组枚举、62 个错误码（全部只从 `names.mjs` 出） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的） |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
 | 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |
@@ -24,7 +24,7 @@
 | `graph` / `node` / `edge` | 一局棋谱 | 边 `from` 可为 `null`（根边）；`result ∈ {success,failure,unverified,untested}` |
 | `claim` / `support` | 记忆条目 | 必填 `id,kind,scopeKey,support[]`；可选 `text,state,preconditions,validity`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId` |
 | `roots` / `settled` / `budget` | 跨插件的三个小协议 | `roots`（图根坐标）、`settled`（结算标记）、`budget`（注入预算） |
-| `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason` |
+| `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason`；**v1.6 可选**：`digest.covers = {startSeq,endSeq}`（这次替换的 seq 区间，item.seq 必须落在里面 → `digest/coverage`）、`digestItem.ref = {edgeId?,nodeId?}`（图上出处，至少一个非空字符串 → `digest/ref`） |
 | `recall` / `recallHit` / `cite` | 记忆召回输出 | `query, hits[], budgetTokens, tokensEstimate, dropped`；每命中 `claimId, kind, score, text, cite{episode,seq,quote}` |
 | `selection` | 用户选择 | `{compression, memory}` 两个 kebab-case id |
 
@@ -86,7 +86,7 @@ chosen.compression.run(sample);             // → digest（已被一致性检�
 
 ## 7. 版本政策
 
-- `CONTRACT_VERSION = 1.5`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶）；
+- `CONTRACT_VERSION = 1.6`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`）；
 - **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
 - 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
 

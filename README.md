@@ -16,15 +16,15 @@ npm run algo:recall -- --store <记忆库根> --query "<问题>" [--scope w:...]
 npm run contract                            # 契约目录：版本、形状、枚举、已注册算法、默认选择（--json 机读）
 ```
 
-契约总纲在 [docs/contract.md](docs/contract.md)（v1.5）。三步走的进度：
+契约总纲在 [docs/contract.md](docs/contract.md)（v1.6）。三步走的进度：
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.5 | 14 形状 / 9 枚举 / 59 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs` |
+| ① 完成契约 | ✅ v1.6 | 14 形状 / 9 枚举 / 62 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`（覆盖区间）与 `digestItem.ref`（图出处） |
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
 
-## 设置页插件（v1.5）
+## 设置页插件（v1.6）
 
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
 Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
@@ -34,7 +34,7 @@ Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory}}`）；「恢复默认」删掉它。
   `GET state` / `save` / `reset` 全走同一个 POST 接口（只收 POST + application/json）。
-- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/compress-memory-container/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
+- **自动压缩生效（已定）**：**替换式**——历史中段（头保护 system/developer、尾保护最近 N 轮、工具配对整对）换成一条 `digest` 清单消息；幂等键 `source.digestHash`；每会话状态（autoRuns/基线/增长/连败）存 `<DSH_HOME>/compress-memory-container/auto/<sid>.json`。纯函数在 `contract/digest-message.mjs`、`contract/auto-range.mjs`、`plugin/auto-state.mjs`；设计见 [docs/design/05-自动压缩生效设计.md](docs/design/05-自动压缩生效设计.md)。**已接宿主 `agent/pre-step`**（`plugin/auto-hook.mjs`，经 `index.js` 用 `ctx.on` 注册；`autoPolicy.enabled` 默认开（2026-12-23 改），显式 `enabled:false` 时只透传、不写状态）；**已在沙盒 DSH 0.3.0-rc.4 实机验证**：真实 usage 触发 → 压缩算法 → `session.append("user/message", digest, {surfaceOp:{op:"replace",startSeq,endSeq}, sourceEventSeqs})` 原位替换 surface 并落盘；**v1.6 增量**：头部之后的 digest 当已折叠边界保护（每段只摘一次），digest 带 `covers`（头里也写 `covers="8-29"`，落进 `source.covers`）：surface 15 个节点 → 8 个，下一个请求 prompt 16092（不压约 18670；净丢 2578、新注入 2590）（2026-12-23，`docs/caption/sandbox-live-verify.md`）。
   实机修正了一条设计假设：`agent/pre-step` 的 `decision.messages` **只是本步新认领的消息**，不是完整历史 —— 替换走 `plugin/surface-range.mjs` 在 `session.surface.nodes` 上选区间、再用 `surfaceOp replace` 追加。
 - **自动压缩边界**：设计见 [docs/design/04-自动压缩限制.md](docs/design/04-自动压缩限制.md)，可执行策略在 `contract/auto.mjs`：**默认开**（2026-12-23 起；`enabled:false` 可显式关）；**压力阀默认 35%（每个压缩算法可自带 `autoTrigger.pressureThreshold` 覆盖）→ 增长闸 `min(绝对上限, 窗口×5%)`（绝对上限默认 40000，算法可自带 `autoTrigger.growthFloorTokens` 覆盖）→ 硬顶 50% 不等增长 → 80% 让路原生压缩**；目标压回 30%。设置页每个压缩算法卡上显示它的有效阀位。
 - **已验证（沙盒 DSH 0.3.0-rc.4，独立 DSH_HOME）**：设置页「压缩与记忆」真实 GUI 渲染；单选 UCF → 保存 → 配置文件落盘；自动压缩真实触发一次并落盘 replace 事件；下一轮步数冷却拦住重复压缩，会话正常。
@@ -50,7 +50,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 记忆 = `lexical-claim-recall`（LCR，与 FFE 成套）/ `rule-recency-recall`（RPR：规则·偏好 + 时间衰减，独立）。
 默认选择仍是 FFE + LCR（每类按 id 排序第一个）。
 
-## 内置算法（v1.5：按端口定义并注册）
+## 内置算法（v1.6：按端口定义并注册）
 
 本仓自带两个可用的算法实现（`algorithms/`，零依赖、确定性、不调模型），注册表唯一一份在 `algorithms/index.mjs`：
 

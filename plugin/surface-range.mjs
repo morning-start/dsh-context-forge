@@ -18,9 +18,13 @@
  *   约束：node 0 若为 system/message 不能用 user/message 覆盖；range 必须连续且都在当前 surface 上；
  *   不能拆开 assistant(tool-call)/tool-result 配对；sourceEventSeqs 必须晚于自身之外的全部被遮节点。
  *
+ * v1.6 增量（每段只摘一次）：紧跟在受保护头部之后的 **digest 节点 = 已经折叠过的边界**，不纳入中段；
+ * 中段只从第一条非 digest 开始 → 上一轮的 digest 会被当作已折叠成果保留，不会被重新摘要/覆盖。
+ *
  * 本文件只做「读 surface → 选区间 → 返回 seq 边界」，不写、不抛：任何异常 → `{ok:false}`。
  */
 import { selectReplaceRange } from "../contract/auto-range.mjs";
+import { isDigestMessage } from "../contract/digest-message.mjs";
 
 /** 从一条 session 事件导出它模型可见的消息（与 host 的 deriveEventMessage 同口径的兜底）。 */
 function rawMessageOfEvent(event) {
@@ -131,6 +135,9 @@ export function planSurfaceReplacement(session, { keepRecentTurns = 2, tailProte
 
     let s = range.headLen;
     let e = range.tailStart - 1;
+    // v1.6 增量 fold：跳过头部之后连续的 digest（已经折叠过的区间），每段只摘一次。
+    while (s <= e && isDigestMessage(entries[s].message)) s += 1;
+    if (s > e) return { ok: false, reason: "nothing-to-compress" };
     // 起止切口都必须工具配对平衡：把起点往后挪到下一个平衡切口，把终点往前挪到上一个平衡切口。
     while (s <= e && cuts[entryNodeIndex[s]] !== true) s += 1;
     while (e >= s && cuts[entryNodeIndex[e] + 1] !== true) e -= 1;

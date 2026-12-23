@@ -24,8 +24,11 @@ export function digestHash(text) {
 /** @param {any} digest */
 export function renderDigestText(digest) {
   const items = Array.isArray(digest?.items) ? digest.items : [];
+  const c = digest?.covers;
+  // v1.6：有 covers 就在头里给模型一句「我摘了哪段 seq」（可回查）；没有就不写（旧 digest 文本不变）。
+  const coversAttr = c && Number.isInteger(c.startSeq) && Number.isInteger(c.endSeq) ? ` covers="${c.startSeq}-${c.endSeq}"` : "";
   const lines = [
-    `<auto-digest alg="${digest?.algorithm ?? "?"}" v="${digest?.version ?? "?"}" episode="${digest?.episode ?? ""}" kept="${items.length}" dropped="${digest?.dropped?.count ?? 0}">`,
+    `<auto-digest alg="${digest?.algorithm ?? "?"}" v="${digest?.version ?? "?"}" episode="${digest?.episode ?? ""}" kept="${items.length}" dropped="${digest?.dropped?.count ?? 0}"${coversAttr}>`,
   ];
   for (const it of items) lines.push(`[seq ${it.seq} · ${it.role}] ${it.text}`);
   lines.push("</auto-digest>");
@@ -53,8 +56,17 @@ export function renderDigestMessage(digest, { id } = {}) {
       digestHash: hash,
       kept: Array.isArray(digest?.items) ? digest.items.length : 0,
       dropped: digest?.dropped?.count ?? 0,
+      ...(digest?.covers && Number.isInteger(digest.covers.startSeq) && Number.isInteger(digest.covers.endSeq) ? { covers: { startSeq: digest.covers.startSeq, endSeq: digest.covers.endSeq } } : {}),
     },
   };
+}
+
+/**
+ * 这一条是不是我们容器产出的 digest 消息（增量 fold 时把头部连续的 digest 当「已折叠边界」保护）。
+ * @param {any} message
+ */
+export function isDigestMessage(message) {
+  return !!(message && typeof message === "object" && message.source && message.source.kind === DIGEST_SOURCE_KIND && message.source.form === "digest");
 }
 
 /**

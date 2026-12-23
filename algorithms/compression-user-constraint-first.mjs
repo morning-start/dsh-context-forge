@@ -28,6 +28,9 @@ function clipChars(text, max) {
  */
 export function compressUserConstraintFirst({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = 200, now = Date.now() } = {}) {
   const list = Array.isArray(events) ? events : [];
+  // v1.6：digest.covers = 本次输入事件覆盖的 seq 区间（首尾）。
+  const seqs = list.map((ev) => ev?.seq).filter((n) => Number.isInteger(n));
+  const covers = seqs.length > 0 ? { startSeq: Math.min(...seqs), endSeq: Math.max(...seqs) } : undefined;
   const isRealUser = (ev) => ev?.type === "user/message" && (ev?.data?.source?.kind ?? "user") === "user";
   const users = list
     .filter(isRealUser)
@@ -56,5 +59,6 @@ export function compressUserConstraintFirst({ events = [], graph = null, episode
     items: kept,
     dropped: { failures: [], users: droppedUsers, count: droppedUsers.length },
     stats: { failureCandidates: 0, userCandidates: users.length, kept: kept.length },
+    ...(covers ? { covers } : {}),
   };
 }

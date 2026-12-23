@@ -308,6 +308,12 @@ export function validateBudget(budget) {
 
 /**
  * 压缩输出（digest）的形状。逐字不变式另见 verifyDigest。
+ *
+ * v1.6（可选字段，只加不改）：
+ *   · digest.covers = { startSeq, endSeq } —— 这次替换掉的 surface 区间（首尾 event seq，含端点）。
+ *     给了 covers：要 startSeq <= endSeq，且每个 item.seq 必须落在 [startSeq, endSeq] 内（digest/coverage）。
+ *     不给：照旧通过（旧提供方兼容；宿主会按自己将要替换的区间补上）。
+ *   · digestItem.ref = { edgeId?, nodeId? } —— 图上的出处（可选，至少一个非空字符串；digest/ref）。
  * @param {unknown} digest @returns {ValidationResult}
  */
 export function validateDigest(digest) {
@@ -329,6 +335,15 @@ export function validateDigest(digest) {
   if (!isObject(digest.dropped) || !Array.isArray(digest.dropped.failures) || !Array.isArray(digest.dropped.users)) {
     errors.push({ path: "dropped", code: "digest/items", message: "digest.dropped must have failures[] and users[]" });
   }
+  let covers = null;
+  if (digest.covers !== undefined) {
+    const c = digest.covers;
+    if (!isObject(c) || !Number.isInteger(c.startSeq) || !Number.isInteger(c.endSeq) || c.startSeq < 0 || c.endSeq < c.startSeq) {
+      errors.push({ path: "covers", code: "digest/coverage", message: "digest.covers must be {startSeq,endSeq}: non-negative integers with startSeq <= endSeq" });
+    } else {
+      covers = c;
+    }
+  }
   if (!Array.isArray(digest.items)) {
     errors.push({ path: "items", code: "digest/items", message: "digest.items must be an array" });
   } else {
@@ -340,9 +355,19 @@ export function validateDigest(digest) {
       }
       requiredFields(errors, item, "digestItem", at);
       if (!Number.isInteger(item.seq) || item.seq < 0) errors.push({ path: `${at}.seq`, code: "digest/item", message: "item.seq must be a non-negative integer" });
+      else if (covers && (item.seq < covers.startSeq || item.seq > covers.endSeq)) errors.push({ path: `${at}.seq`, code: "digest/coverage", message: `item.seq ${item.seq} is outside digest.covers [${covers.startSeq}, ${covers.endSeq}]` });
       if (item.role !== "failure" && item.role !== "user") errors.push({ path: `${at}.role`, code: "digest/item", message: "item.role must be failure|user" });
       if (typeof item.text !== "string" || item.text.trim() === "") errors.push({ path: `${at}.text`, code: "digest/item", message: "item.text must be non-empty" });
       if (typeof item.reason !== "string" || item.reason.trim() === "") errors.push({ path: `${at}.reason`, code: "digest/item", message: "item.reason must be non-empty" });
+      if (item.ref !== undefined) {
+        const ref = item.ref;
+        const okRef = isObject(ref)
+          && Object.keys(ref).every((k) => k === "edgeId" || k === "nodeId")
+          && (ref.edgeId !== undefined || ref.nodeId !== undefined)
+          && (ref.edgeId === undefined || (typeof ref.edgeId === "string" && ref.edgeId.trim() !== ""))
+          && (ref.nodeId === undefined || (typeof ref.nodeId === "string" && ref.nodeId.trim() !== ""));
+        if (!okRef) errors.push({ path: `${at}.ref`, code: "digest/ref", message: "item.ref must be {edgeId?,nodeId?} with non-empty string ids (at least one)" });
+      }
     });
   }
   return result(errors);

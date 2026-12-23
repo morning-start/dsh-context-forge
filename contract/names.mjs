@@ -13,7 +13,7 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 1.5; // v1.5: 自动触发阀位(算法自带/默认35%) + 增长闸 + 硬顶保险丝 // v1.0 → v1.1(claim 可选字段) → v1.2(digest/recall) → v1.3(provider/registry/selection/conformance)
+export const CONTRACT_VERSION = 1.6; // v1.5: 自动触发阀位+增长闸+硬顶保险丝；v1.6: digest.covers(覆盖区间，可选) + digestItem.ref(图引用，可选) // v1.0 → v1.1(claim 可选字段) → v1.2(digest/recall) → v1.3(provider/registry/selection/conformance) → v1.4(目录/推荐)
 
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;
@@ -93,6 +93,8 @@ export const ERROR_CODES = Object.freeze([
   "digest/budget",
   "digest/quote",
   "digest/source",
+  "digest/coverage",
+  "digest/ref",
   "recall/query",
   "recall/hits",
   "recall/hit",
@@ -108,6 +110,7 @@ export const ERROR_CODES = Object.freeze([
   "conformance/nondeterministic",
   "conformance/scope-leak",
   "conformance/cite-unknown",
+  "conformance/covers-out-of-range",
   "auto/policy",
   "provider/pair-unresolved",
   "storage/write-failed",

@@ -265,10 +265,19 @@ test("增长闸：第一次之后同水位只涨 100 tokens → 不压；步数�
   const second = appends[1];
   assert.equal(second.data.source.form, "digest");
   assert.equal(second.opts.surfaceOp.op, "replace");
-  assert.ok(second.opts.surfaceOp.startSeq < second.opts.surfaceOp.endSeq);
+  assert.deepEqual(second.opts.surfaceOp, { op: "replace", startSeq: 3, endSeq: 9 }, "中段从 u2(seq3) 到 a4(seq9)");
+  assert.deepEqual(second.data.source.covers, { startSeq: 3, endSeq: 9 }, "digest.covers 落进 digest 消息的 source.covers");
+  assert.match(second.data.content[0].text, /covers="3-9"/, "digest 头里也写了覆盖区间（模型可回查）");
+  assert.equal(second.opts.sourceEventSeqs.includes(7), false, "上一条 digest(seq7) 被当已折叠边界保护，不再纳入中段");
+  assert.deepEqual(second.opts.sourceEventSeqs, [3, 4, 5, 6, 8, 9]);
+  assert.equal(st.lastOutcome.covers.startSeq, 3);
+  assert.equal(st.lastOutcome.covers.endSeq, 9);
   const surface2 = session.deriveMessages();
+  assert.equal(surface2.length, 7, "sys + 旧 digest + 新 digest + 4 条尾部");
   assert.equal(surface2[0], sys);
-  assert.equal(surface2[1], second.data, "新 digest 在原位替换旧中段");
+  assert.equal(surface2[1], appends[0].data, "第一条 digest 原位保留（每段只摘一次）");
+  assert.equal(surface2[2], second.data, "新 digest 紧跟在旧 digest 之后");
+  assert.deepEqual(surface2.slice(3).map((m) => m.id), ["m-u5", "m-a5", "m-u6", "m-a6"]);
   assert.equal(surface2[surface2.length - 1], a6);
 });
 
@@ -381,6 +390,16 @@ test("每压缩算法的增长闸接进钩子：autoTrigger.growthFloorTokens=50
   await a.run(); // 第 1 次：autoRuns 1，baseline 8000
   assert.equal(a.appends.length, 1);
   a.setUsage({ pressureTokens: 7900, contextWindow: 20000 }); // grown 900（基线 7000）
+  // 推 3 轮新内容：增量 fold 之后中段（digest 之后）才有东西可压
+  const LONG2 = "第二轮追加的背景资料：接口要幂等，不要改 examples/。".repeat(200);
+  const LONG3 = "第二轮补充的说明：先写失败用例再修。".repeat(200);
+  const u4 = { role: "user", id: "m-u4", content: [{ type: "text", text: LONG2 }], source: { kind: "user" } };
+  const a4 = { role: "assistant", id: "m-a4", content: [{ type: "text", text: LONG3 }], source: { kind: "model" } };
+  const u5 = { role: "user", id: "m-u5", content: [{ type: "text", text: "第四轮：继续。" }], source: { kind: "user" } };
+  const a5 = { role: "assistant", id: "m-a5", content: [{ type: "text", text: "好。" }], source: { kind: "model" } };
+  const u6 = { role: "user", id: "m-u6", content: [{ type: "text", text: "第五轮：收尾。" }], source: { kind: "user" } };
+  const a6 = { role: "assistant", id: "m-a6", content: [{ type: "text", text: "收到。" }], source: { kind: "model" } };
+  for (const m of [u4, a4, u5, a5, u6, a6]) a.session.push(m);
   for (let i = 0; i < 5; i += 1) await a.run(); // 步数 1..5：前 4 步冷却，第 5 步看增长闸
   let st = loadAutoState(homeA, SID);
   assert.equal(st.autoRuns, 1, "策略闸 1000：900 不够，不压");
@@ -396,11 +415,41 @@ test("每压缩算法的增长闸接进钩子：autoTrigger.growthFloorTokens=50
   await b.run();
   assert.equal(b.appends.length, 1);
   b.setUsage({ pressureTokens: 7900, contextWindow: 20000 }); // grown 900
+  // 与 (a) 同一批新内容（同一个 session 形状）：增量 fold 之后中段 = [u2,a2,u3,a3,u4,a4]
+  for (const m of [u4, a4, u5, a5, u6, a6]) b.session.push(m);
   for (let i = 0; i < 5; i += 1) await b.run();
   st = loadAutoState(homeB, SID);
-  assert.equal(st.autoRuns, 2, "算法自带 500：grown 900 ≥ 500 → 过了增长闸，真的去跑了算法");
-  // 此时中段只剩上一轮那条 digest → scope 里没有真人 user → digest 为空 → 不换、记 digest-empty
-  assert.equal(st.lastOutcome.reason, "digest-empty");
+  assert.equal(st.autoRuns, 2, "算法自带 500：grown 900 ≥ 500 → 过了增长闸，真的压了第二次");
+  assert.equal(b.appends.length, 2, "第二次 replace 落盘");
+  assert.equal(st.consecutiveNoBenefit, 0);
+  assert.equal(st.lastOutcome.benefit, true);
+  assert.deepEqual(b.appends[1].data.source.covers, { startSeq: 3, endSeq: 9 });
+  assert.equal(b.appends[1].opts.sourceEventSeqs.includes(7), false, "第一条 digest 不进第二次中段");
+});
+
+test("v1.6 兼容：旧提供方不返回 covers → 宿主按将要替换的区间补上；covers 与区间不符 → 不压、记 covers-mismatch", async () => {
+  const home = homeWith(POLICY_ON);
+  const ffe = REGISTRY.select("compression", "failure-first-extractive");
+  const legacyRun = (s) => { const d = ffe.run(s); delete d.covers; return d; };
+  const regNo = { select: (kind, id) => (kind === "compression" ? { ...ffe, run: legacyRun } : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
+  const a = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: regNo });
+  const r = await a.run();
+  assert.equal(r.out, r.decision);
+  assert.equal(a.appends.length, 1);
+  assert.deepEqual(a.appends[0].data.source.covers, { startSeq: 1, endSeq: 2 }, "宿主补 covers = plan 的边界");
+  assert.match(a.appends[0].data.content[0].text, /covers="1-2"/);
+  assert.equal(loadAutoState(home, SID).lastOutcome.benefit, true);
+
+  const home2 = homeWith(POLICY_ON);
+  const wrong = { ...ffe, run: (s) => ({ ...ffe.run(s), covers: { startSeq: 1, endSeq: 99 } }) };
+  const regBad = { select: (kind, id) => (kind === "compression" ? wrong : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
+  const b = makeHandler({ home: home2, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: regBad });
+  const r2 = await b.run();
+  assert.equal(r2.out, r2.decision);
+  assert.equal(b.appends.length, 0, "covers 不符不改 surface");
+  const st = loadAutoState(home2, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastOutcome.reason, "covers-mismatch");
+  assert.equal(st.lastOutcome.benefit, false);
   assert.equal(st.consecutiveNoBenefit, 1);
-  assert.equal(b.appends.length, 1, "没有新的 replace（空 digest 不换）");
 });

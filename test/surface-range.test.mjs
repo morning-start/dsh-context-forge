@@ -110,3 +110,20 @@ test("surfaceEntries：跳过内容为空的 assistant 节点；空节点不在 
   assert.deepEqual(p.middle.map((m) => m.id), ["u1", "a1"]);
   assert.deepEqual(p.shadowedSeqs, [1, 2, 3], "seq2 是空 assistant 节点：不在 entries 里，但被区间遮掉时 sourceEventSeqs 必须带上它");
 });
+
+test("planSurfaceReplacement v1.6 增量：紧跟头部的 digest 当已折叠边界保护（不进中段/不进 shadowedSeqs）；只剩 digest → nothing-to-compress", () => {
+  const D = { role: "user", id: "d1", content: [{ type: "text", text: "<auto-digest>…</auto-digest>" }], source: { kind: "compress-memory-container", form: "digest" } };
+  const { session } = fakeSession([sys, D, u(1), a(1), u(2), a(2), u(3), a(3), u(4), a(4)]);
+  const p = planSurfaceReplacement(session, { keepRecentTurns: 2 });
+  assert.equal(p.ok, true);
+  assert.deepEqual(p.middle.map((m) => m.id), ["u1", "a1", "u2", "a2"], "digest 不再进中段");
+  assert.equal(p.startSeq, 2);
+  assert.deepEqual(p.shadowedSeqs, [2, 3, 4, 5], "shadowedSeqs 不含 digest 的 seq 1");
+  assert.equal(p.head[1], D, "digest 归入受保护前缀");
+  assert.deepEqual(p.tail.map((m) => m.id), ["u3", "a3", "u4", "a4"]);
+
+  const only = fakeSession([sys, D, u(1), a(1), u(2), a(2)]);
+  const p2 = planSurfaceReplacement(only.session, { keepRecentTurns: 2 });
+  assert.equal(p2.ok, false);
+  assert.equal(p2.reason, "nothing-to-compress", "只剩 digest + 尾部 → 没有新的可压中段");
+});

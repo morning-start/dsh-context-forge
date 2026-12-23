@@ -224,3 +224,13 @@ test("selectReplaceRange：turn 起点只认真 user —— 宿主注入的 user
   assert.deepEqual(r.middle, [u1, i1, i2, i3, a1], "注入上下文留在可压中段里，不会被当成轮次保护");
   assert.equal(r.head[0], sys);
 });
+
+test("digest 消息 v1.6：有 covers 时文本头写 covers=\"14-104\"、source.covers 同步；没有 covers 时文本不变", () => {
+  const withCovers = { ...digest, covers: { startSeq: 14, endSeq: 104 } };
+  const text = renderDigestText(withCovers);
+  assert.match(text.split("\n")[0], /covers="14-104">$/);
+  const m = renderDigestMessage(withCovers);
+  assert.deepEqual(m.source.covers, { startSeq: 14, endSeq: 104 });
+  assert.equal(renderDigestText(digest).includes("covers="), false, "旧 digest 文本不变");
+  assert.equal(renderDigestMessage(digest).source.covers, undefined);
+});

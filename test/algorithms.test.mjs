@@ -133,3 +133,42 @@ test("validateRecall 拒绝坏 cite / 坏 kind", () => {
   badCite.hits[0].cite.episode = "not-episode";
   assert.ok(validateRecall(badCite).errors.some((e) => e.code === "recall/cite"));
 });
+test("v1.6 digest：covers = 输入事件 seq 区间；failure 项带 ref.edgeId；user 项不带 ref", async () => {
+  const { compressUserConstraintFirst } = await import("../algorithms/compression-user-constraint-first.mjs");
+  const events = [
+    ev(3, "user/message", "真实用户的目标约束：不要动 app/"),
+    ev(10, "tool/result", "boom\nerror: real failure\n[exit code: 1]"),
+  ];
+  const graph = graphWith([{ seq: 10 }]);
+  const d = compressSession({ events, graph, episode: "ep-abcdefgh", budgetTokens: 500 });
+  assert.deepEqual(d.covers, { startSeq: 3, endSeq: 10 });
+  assert.equal(validateDigest(d).ok, true, JSON.stringify(validateDigest(d).errors));
+  assert.equal(verifyDigest(d, { events }).ok, true);
+  const failure = d.items.find((i) => i.role === "failure");
+  assert.deepEqual(failure.ref, { edgeId: "e1" }, "失败项指回图上的边");
+  assert.equal(d.items.find((i) => i.role === "user").ref, undefined, "user 项没有图引用");
+  const u = compressUserConstraintFirst({ events, graph: null, episode: "ep-abcdefgh", budgetTokens: 500 });
+  assert.deepEqual(u.covers, { startSeq: 3, endSeq: 10 }, "UCF 也声明 covers");
+  assert.equal(validateDigest(u).ok, true);
+  assert.equal(compressSession({ events: [], graph: graphWith([]), episode: "ep-abcdefgh" }).covers, undefined, "空输入不硬造 covers");
+});
+
+test("validateDigest v1.6：covers 形状/范围；item.seq 出界 → digest/coverage；ref 坏形状 → digest/ref", () => {
+  const base = {
+    algorithm: "failure-first-extractive", version: 1, episode: "ep-abcdefgh", budgetTokens: 100, tokensEstimate: 10,
+    items: [{ seq: 5, role: "user", text: "x", reason: "r" }],
+    dropped: { failures: [], users: [], count: 0 },
+  };
+  assert.equal(validateDigest(base).ok, true, "没 covers 照旧通过（可选字段，旧提供方兼容）");
+  assert.equal(validateDigest({ ...base, covers: { startSeq: 1, endSeq: 9 } }).ok, true);
+  assert.ok(validateDigest({ ...base, covers: { startSeq: 9, endSeq: 1 } }).errors.some((e) => e.code === "digest/coverage"), "start>end");
+  assert.ok(validateDigest({ ...base, covers: { startSeq: 6, endSeq: 9 } }).errors.some((e) => e.code === "digest/coverage" && /outside/.test(e.message)), "item.seq 在 covers 之外");
+  assert.equal(validateDigest({ ...base, covers: { startSeq: 1.5, endSeq: 9 } }).errors[0].code, "digest/coverage");
+  assert.equal(validateDigest({ ...base, covers: [1, 9] }).errors[0].code, "digest/coverage");
+  for (const ref of [{ edgeId: "e1" }, { nodeId: "n1" }, { edgeId: "e1", nodeId: "n1" }]) {
+    assert.equal(validateDigest({ ...base, items: [{ ...base.items[0], ref }] }).ok, true, JSON.stringify(ref));
+  }
+  for (const ref of [{}, { edgeId: "" }, { edgeId: 5 }, { nodeId: "  " }, { foo: "x" }, { edgeId: "e1", nodeId: 2 }]) {
+    assert.ok(validateDigest({ ...base, items: [{ ...base.items[0], ref }] }).errors.some((e) => e.code === "digest/ref"), JSON.stringify(ref));
+  }
+});

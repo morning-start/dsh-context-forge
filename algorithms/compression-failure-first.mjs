@@ -58,6 +58,9 @@ export function pickQuoteLine(rawText, max = 200) {
  */
 export function compressSession({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = 200, now = Date.now() } = {}) {
   const list = Array.isArray(events) ? events : [];
+  // v1.6：digest.covers = 本次输入事件覆盖的 seq 区间（首尾）。增量 fold 用它声明「我摘了哪一段」。
+  const seqs = list.map((ev) => ev?.seq).filter((n) => Number.isInteger(n));
+  const covers = seqs.length > 0 ? { startSeq: Math.min(...seqs), endSeq: Math.max(...seqs) } : undefined;
   /** @type {Map<number, any>} */
   const bySeq = new Map();
   for (const ev of list) if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, ev);
@@ -85,7 +88,11 @@ export function compressSession({ events = [], graph = null, episode = "", budge
     const text = pickQuoteLine(raw, maxQuoteChars);
     if (!text) continue;
     seen.add(seq);
-    failures.push({ seq, role: "failure", reason: isFailure ? `failure:${edge.id ?? "?"}` : `dangling:${kind}:${edge.id ?? "?"}`, text });
+    failures.push({
+      seq, role: "failure", reason: isFailure ? `failure:${edge.id ?? "?"}` : `dangling:${kind}:${edge.id ?? "?"}`, text,
+      // v1.6：图上的出处（可选）—— 这条失败来自哪条边
+      ...(edge.id !== undefined && edge.id !== null && String(edge.id) !== "" ? { ref: { edgeId: String(edge.id) } } : {}),
+    });
   }
   failures.sort((a, b) => a.seq - b.seq);
 
@@ -126,5 +133,6 @@ export function compressSession({ events = [], graph = null, episode = "", budge
     items: kept,
     dropped: { failures: droppedFailures, users: droppedUsers, count: droppedFailures.length + droppedUsers.length },
     stats: { failureCandidates: failures.length, userCandidates: users.length, kept: kept.length },
+    ...(covers ? { covers } : {}),
   };
 }
