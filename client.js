@@ -84,7 +84,7 @@ window.__ModuleLoader__.load({
           h("input", { type: "radio", name: "cmc-" + kind, value: algo.id, checked: checked, onChange: function () { onPick(kind, algo.id); } }),
           h("span", { className: "cmc-title" }, algo.title),
           h("span", { className: "cmc-id" }, algo.id),
-          h("span", { className: "cmc-badges" }, (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型")),
+          h("span", { className: "cmc-badges" }, (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式")),
         ),
         h("div", { className: "cmc-summary" }, algo.summary),
         algo.bestFor && algo.bestFor.length ? h("div", { className: "cmc-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,

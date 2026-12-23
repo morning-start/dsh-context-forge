@@ -62,6 +62,10 @@
       "unverified",
       "decision",
       "user"
+    ],
+    "digestModes": [
+      "extractive",
+      "generative"
     ]
   },
   "required": {
@@ -185,6 +189,7 @@
     "digest/coverage",
     "digest/ref",
     "digest/retention",
+    "digest/mode",
     "recall/query",
     "recall/hits",
     "recall/hit",
@@ -202,6 +207,8 @@
     "conformance/cite-unknown",
     "conformance/covers-out-of-range",
     "conformance/retention-missing",
+    "conformance/async-unsupported",
+    "conformance/mode-mismatch",
     "auto/policy",
     "provider/pair-unresolved",
     "storage/write-failed",

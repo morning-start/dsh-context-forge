@@ -8,9 +8,9 @@
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、10 组枚举（多一组 `digestRoles`）、64 个错误码（全部只从 `names.mjs` 出） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、11 组枚举（多 `digestRoles`、`digestModes`）、67 个错误码（全部只从 `names.mjs` 出） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention` |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm`：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字） |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>"}` → 描述符；默认 = 每类按 id 排序第一个 |
 | 一致性检查 | `conformance.mjs` | 任何提供方都要过的：确定性、形状、逐字/出处/作用域 |
@@ -24,7 +24,7 @@
 | `graph` / `node` / `edge` | 一局棋谱 | 边 `from` 可为 `null`（根边）；`result ∈ {success,failure,unverified,untested}` |
 | `claim` / `support` | 记忆条目 | 必填 `id,kind,scopeKey,support[]`；可选 `text,state,preconditions,validity`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId` |
 | `roots` / `settled` / `budget` | 跨插件的三个小协议 | `roots`（图根坐标）、`settled`（结算标记）、`budget`（注入预算） |
-| `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason`；**v1.6 可选**：`digest.covers = {startSeq,endSeq}`（这次替换的 seq 区间，item.seq 必须落在里面 → `digest/coverage`）、`digestItem.ref = {edgeId?,nodeId?}`（图上出处，至少一个非空字符串 → `digest/ref`）；**v1.6-b**：`role` ∈ `goal|constraint|failure|unverified|decision|user`（六类封闭集 `digestRoles`）、`digest.retention = {required:[role], counts:{role:n}}`（required 里每类 counts≥1，counts 必须与 items 实际计数完全一致 → `digest/retention`） |
+| `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason`；**v1.6 可选**：`digest.covers = {startSeq,endSeq}`（这次替换的 seq 区间，item.seq 必须落在里面 → `digest/coverage`）、`digestItem.ref = {edgeId?,nodeId?}`（图上出处，至少一个非空字符串 → `digest/ref`）；**v1.6-b**：`role` ∈ `goal|constraint|failure|unverified|decision|user`（六类封闭集 `digestRoles`）、`digest.retention = {required:[role], counts:{role:n}}`（required 里每类 counts≥1，counts 必须与 items 实际计数完全一致 → `digest/retention`）；**v1.6-c**：`digest.mode? ∈ extractive|generative`（`digest/mode`）、`digestItem.quoted?: boolean`（extractive 禁 `quoted:false`） |
 | `recall` / `recallHit` / `cite` | 记忆召回输出 | `query, hits[], budgetTokens, tokensEstimate, dropped`；每命中 `claimId, kind, score, text, cite{episode,seq,quote}` |
 | `selection` | 用户选择 | `{compression, memory}` 两个 kebab-case id |
 
@@ -36,8 +36,9 @@
 ```js
 // 压缩
 { id, version, title, description?, deterministic, usesModel, lossless?,
+  mode?: "extractive"|"generative",                                               // v1.6-c，缺省 extractive
   guarantees?: ["goal"|"constraint"|"failure"|"unverified"|"decision"|"user"],   // v1.6-b：至少保一条的下限
-  run({events, graph, episode, budgetTokens}) → digest }
+  run({events, graph, episode, budgetTokens}) → digest }   // generative 可 async
 
 // 记忆
 { id, version, title, description?, deterministic, usesModel,
@@ -67,14 +68,16 @@ chosen.compression.run(sample);             // → digest（已被一致性检�
 
 ## 5. 一致性（宿主验收一个提供方时的判据）
 
-`checkCompressionConformance(provider, sample)`：
-1. 同一输入连跑两次结果必须逐字节一致 → 否则 `conformance/nondeterministic`；
-2. 输出过 `validateDigest`（形状 + `tokensEstimate ≤ budgetTokens` + covers/ref/retention）；
-3. 输出过 `verifyDigest(digest, {events})`：每一项 `text` 都是该 seq 事件文本（去 ANSI + 空白折叠）的**逐字子串** → `digest/quote` / `digest/source`；
-4. 抛错 → `conformance/throw`；
-5. 给了 `digest.covers` 就必须落在 `sample.events` 的 seq 范围里 → `conformance/covers-out-of-range`。
+`await checkCompressionConformance(provider, sample)`（**async**，v1.6-c 起按 `provider.mode` 双轨）：
 
-`checkRetentionConformance(provider, sample, expectations?)`（v1.6-b）：provider 声明的 `guarantees` 是「**至少保一条**」的下限；`expectations = {role: n}` 表示样本里确实存在该类（n>0）。
+- **extractive（缺省）**：`run` 必须**同步**（返回 Promise → `conformance/async-unsupported`）；同一输入连跑两次结果逐字节相同 → 否则 `conformance/nondeterministic`；
+  `verifyDigest` 检查**每一项**都是该 seq 事件原文的逐字子串；
+- **generative**：`run` 可以 async、可以调模型、**不要求确定性**（只跑一次）；`digest.mode` 必须写 `"generative"`（与 `provider.mode` 一致，否则 `conformance/mode-mismatch`）；
+  `verifyDigest` 只查 `item.quoted === true` 的项逐字，其余概括句只要求 `seq` 是存在的事件（`digest/source`）；
+- 两轨都要：输出过 `validateDigest`（形状 + `tokensEstimate ≤ budgetTokens` + covers/ref/retention）；抛错 → `conformance/throw`；
+  给了 `digest.covers` 就必须落在 `sample.events` 的 seq 范围里 → `conformance/covers-out-of-range`。
+
+`await checkRetentionConformance(provider, sample, expectations?)`（v1.6-b，**async**）：provider 声明的 `guarantees` 是「**至少保一条**」的下限；`expectations = {role: n}` 表示样本里确实存在该类（n>0）。
 对每个 guarantee：样本存在但 `digest.items` 里没有该 role 的项 → `conformance/retention-missing`（返回值带 `missing` 列表）。省略 expectations → 每个 guarantee 都当作存在。
 
 `checkMemoryConformance(provider, sample)`：
@@ -93,7 +96,7 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 ## 7. 版本政策
 
-- `CONTRACT_VERSION = 1.6`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`）；
+- `CONTRACT_VERSION = 1.6`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`；v1.6-c：`digestModes`（extractive|generative）、`digestItem.quoted`、conformance 双轨（async））；
 - **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
 - 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
 
@@ -107,4 +110,4 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 1. 写 `run(input)`，按 §2 的 `digest` / `recall` 返回（先看 `algorithms/*.mjs` 的例子）；
 2. `reg.register(kind, { id, version, title, deterministic, usesModel, run })`；
-3. 在测试里对它跑 `checkCompressionConformance` / `checkMemoryConformance`——绿了，用户就能通过 `selection` 选它。
+3. 在测试里对它跑 `await checkCompressionConformance`（async）/ `checkMemoryConformance`——绿了，用户就能通过 `selection` 选它。

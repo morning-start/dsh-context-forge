@@ -1,12 +1,11 @@
 /**
  * contract/conformance.mjs —— 任何注册进注册表的算法都应通过的一致性检查（宿主用它验收）。
  *
- * 压缩端口（checkCompressionConformance(provider, sample)）：
- *   1. run(sample) 跑两次，结果必须逐字节相同（deterministic 声明的兑现）；
- *   2. 输出过 validateDigest（形状）；
- *   3. 输出过 verifyDigest(…, {events})（每一项都是事件原文的逐字子串）；
- *   4. 抛错 = conformance/throw；
- *   5. digest.covers 给了就必须落在 sample.events 的 seq 范围里（conformance/covers-out-of-range）。
+ * 压缩端口（checkCompressionConformance(provider, sample)，**async**）：
+ *   · extractive（缺省）：run 必须同步；跑两次结果必须逐字节相同（deterministic 声明的兑现）；
+ *   · generative：可 async、不要求确定性（只跑一次）；digest.mode 必须写 "generative"（与 provider.mode 一致）；
+ *   · 两轨都要：过 validateDigest（形状）、过 verifyDigest（extractive 全项逐字；generative 只有 quoted:true 的项逐字）；
+ *   · 抛错 = conformance/throw；digest.covers 给了就必须落在 sample.events 的 seq 范围里（conformance/covers-out-of-range）。
  *
  * 记忆端口（checkMemoryConformance(provider, sample)）：
  *   1. 同上两次一致；
@@ -20,26 +19,47 @@
 import { validateDigest, verifyDigest, validateRecall } from "./validate.mjs";
 
 /**
+ * 压缩端口一致性（v1.6-c：async，双轨）。
+ *   · provider.mode 缺省 "extractive"：run 必须同步（返回 Promise → conformance/async-unsupported）；连跑两次结果逐字节相同；
+ *   · provider.mode === "generative"：可 async / 可调模型；不要求确定性（只跑一次）；
+ *   · 两轨都要：digest.mode 必须等于 provider.mode（否则 conformance/mode-mismatch）、validateDigest、verifyDigest（按 mode 分轨）、covers 在 sample.events 范围内。
  * @param {any} provider
  * @param {{events:any[], graph?:any, episode:string, budgetTokens?:number}} sample
- * @returns {{ok:boolean, errors:{code:string,path:string,message:string}[]}}
+ * @returns {Promise<{ok:boolean, errors:{code:string,path:string,message:string}[]}>}
  */
-export function checkCompressionConformance(provider, sample) {
+export async function checkCompressionConformance(provider, sample) {
   /** @type {{code:string,path:string,message:string}[]} */
   const errors = [];
   if (!provider || typeof provider.run !== "function") {
     return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider.run must be a function" }] };
   }
+  const mode = provider.mode === "generative" ? "generative" : "extractive";
   let a;
-  let b;
   try {
-    a = provider.run(sample);
-    b = provider.run(sample);
+    const first = provider.run(sample);
+    if (first && typeof first.then === "function") {
+      if (mode !== "generative") {
+        return { ok: false, errors: [{ code: "conformance/async-unsupported", path: "", message: "extractive provider.run must be synchronous (returned a Promise); declare mode:\"generative\" to go async" }] };
+      }
+      a = await first;
+    } else {
+      a = first;
+    }
+    if (mode === "extractive") {
+      const second = provider.run(sample);
+      if (second && typeof second.then === "function") {
+        return { ok: false, errors: [{ code: "conformance/async-unsupported", path: "", message: "extractive provider.run must be synchronous (returned a Promise)" }] };
+      }
+      if (JSON.stringify(a) !== JSON.stringify(second)) {
+        errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
+      }
+    }
   } catch (error) {
     return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
   }
-  if (JSON.stringify(a) !== JSON.stringify(b)) {
-    errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
+  const digestMode = a?.mode === undefined ? "extractive" : a.mode;
+  if (digestMode !== mode) {
+    errors.push({ code: "conformance/mode-mismatch", path: "mode", message: `provider.mode="${mode}" but digest.mode="${String(a?.mode)}"` });
   }
   errors.push(...validateDigest(a).errors);
   errors.push(...verifyDigest(a, { events: sample.events ?? [] }).errors);
@@ -109,14 +129,14 @@ export function checkMemoryConformance(provider, sample) {
  * @param {any} provider
  * @param {{events:any[], graph?:any, episode:string, budgetTokens?:number}} sample
  * @param {{[role:string]:number}|null} [expectations]
- * @returns {{ok:boolean, errors:{code:string,path:string,message:string}[], guaranteed:string[], missing:string[]}}
+ * @returns {Promise<{ok:boolean, errors:{code:string,path:string,message:string}[], guaranteed:string[], missing:string[]}>}
  */
-export function checkRetentionConformance(provider, sample, expectations = null) {
+export async function checkRetentionConformance(provider, sample, expectations = null) {
   const errors = [];
   const guarantees = Array.isArray(provider?.guarantees) ? provider.guarantees : [];
   let digest;
   try {
-    digest = provider.run(sample);
+    digest = await provider.run(sample); // v1.6-c：generative 提供方的 run 可能是 async
   } catch (error) {
     return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }], guaranteed: guarantees, missing: [] };
   }

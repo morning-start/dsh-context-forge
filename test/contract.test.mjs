@@ -85,24 +85,24 @@ test("selection：形状校验 → 解析出描述符；未知 id 是 selection/
   assert.deepEqual({ ...defaultSelection(REGISTRY) }, { ...DEFAULT_SELECTION });
 });
 
-test("一致性子集：内置压缩/记忆提供方在自己的样本上全过", () => {
-  const c = checkCompressionConformance(REGISTRY.select("compression", "failure-first-extractive"), compSample());
+test("一致性子集：内置压缩/记忆提供方在自己的样本上全过", async () => {
+  const c = await checkCompressionConformance(REGISTRY.select("compression", "failure-first-extractive"), compSample());
   assert.equal(c.ok, true, JSON.stringify(c.errors));
   const m = checkMemoryConformance(REGISTRY.select("memory", "lexical-claim-recall"), memSample());
   assert.equal(m.ok, true, JSON.stringify(m.errors));
 });
 
-test("一致性会红：不确定 / 抛错 / 篡改引文 / 跨作用域泄漏 / 引用不存在的 claim", () => {
+test("一致性会红：不确定 / 抛错 / 篡改引文 / 跨作用域泄漏 / 引用不存在的 claim", async () => {
   const base = REGISTRY.select("compression", "failure-first-extractive");
   let tick = 0;
   const flaky = { ...base, run: (s) => ({ ...base.run(s), tokensEstimate: ++tick }) };
-  assert.ok(checkCompressionConformance(flaky, compSample()).errors.some((e) => e.code === "conformance/nondeterministic"));
+  assert.ok((await checkCompressionConformance(flaky, compSample())).errors.some((e) => e.code === "conformance/nondeterministic"));
 
   const thrower = { ...base, run: () => { throw new Error("boom"); } };
-  assert.ok(checkCompressionConformance(thrower, compSample()).errors.some((e) => e.code === "conformance/throw"));
+  assert.ok((await checkCompressionConformance(thrower, compSample())).errors.some((e) => e.code === "conformance/throw"));
 
   const tamper = { ...base, run: (s) => { const d = structuredClone(base.run(s)); d.items[0].text = "改过的字"; return d; } };
-  assert.ok(checkCompressionConformance(tamper, compSample()).errors.some((e) => e.code === "digest/quote"));
+  assert.ok((await checkCompressionConformance(tamper, compSample())).errors.some((e) => e.code === "digest/quote"));
 
   const mem = REGISTRY.select("memory", "lexical-claim-recall");
   const leaky = { ...mem, run: (s) => ({ ...mem.run(s), hits: [{ rank: 1, claimId: "c2", kind: "preference", score: 1, text: "x", cite: { episode: "ep-bbbbbbbb", seq: 14, quote: "download failed 时不要重试" } }] }) };
@@ -149,20 +149,20 @@ test("provider：压缩算法可带 autoTrigger；非法阀位 → provider/inva
   assert.throws(() => defineCompressionAlgorithm({ ...base, autoTrigger: "0.4" }), (e) => e.path === "autoTrigger");
 });
 
-test("一致性 v1.6：内置 digest 的 covers 落在 sample.events 内；covers 超出事件 seq 范围 → conformance/covers-out-of-range", () => {
+test("一致性 v1.6：内置 digest 的 covers 落在 sample.events 内；covers 超出事件 seq 范围 → conformance/covers-out-of-range", async () => {
   const base = REGISTRY.select("compression", "failure-first-extractive");
   const sample = compSample();
   const good = base.run(sample);
   assert.deepEqual(good.covers, { startSeq: 1, endSeq: 2 }, "内置 FFE 给 covers");
-  const ok = checkCompressionConformance(base, sample);
+  const ok = await checkCompressionConformance(base, sample);
   assert.equal(ok.ok, true, JSON.stringify(ok.errors));
 
   const outOfRange = { ...base, run: (s) => ({ ...base.run(s), covers: { startSeq: 0, endSeq: 99999 } }) };
-  const r = checkCompressionConformance(outOfRange, sample);
+  const r = await checkCompressionConformance(outOfRange, sample);
   assert.ok(r.errors.some((e) => e.code === "conformance/covers-out-of-range"), JSON.stringify(r.errors));
 
   const wrongItem = { ...base, run: (s) => { const d = structuredClone(base.run(s)); d.covers = { startSeq: 1, endSeq: 1 }; return d; } };
-  assert.ok(checkCompressionConformance(wrongItem, sample).errors.some((e) => e.code === "digest/coverage"), "item.seq=2 不在 covers [1,1] 里");
+  assert.ok((await checkCompressionConformance(wrongItem, sample)).errors.some((e) => e.code === "digest/coverage"), "item.seq=2 不在 covers [1,1] 里");
 });
 
 test("provider v1.6-b：guarantees 必须是 DIGEST_ROLES 的互异子集（仅压缩）", () => {
@@ -176,20 +176,66 @@ test("provider v1.6-b：guarantees 必须是 DIGEST_ROLES 的互异子集（仅�
   }
 });
 
-test("保真一致性 v1.6-b：声明的 guarantees 在样本存在时必须至少有一条对应 role 的项；缺失 → conformance/retention-missing", () => {
+test("保真一致性 v1.6-b：声明的 guarantees 在样本存在时必须至少有一条对应 role 的项；缺失 → conformance/retention-missing", async () => {
   const ffe = REGISTRY.select("compression", "failure-first-extractive");
   const sample = compSample();
-  const ok = checkRetentionConformance(ffe, sample, { failure: 1, user: 1 });
+  const ok = await checkRetentionConformance(ffe, sample, { failure: 1, user: 1 });
   assert.equal(ok.ok, true, JSON.stringify(ok.errors));
   const ucf = REGISTRY.select("compression", "user-constraint-first");
-  assert.equal(checkRetentionConformance(ucf, sample, { user: 1 }).ok, true);
+  assert.equal((await checkRetentionConformance(ucf, sample, { user: 1 })).ok, true);
   const liar = { ...ffe, guarantees: ["constraint"], run: (s) => ffe.run(s) };
-  const r = checkRetentionConformance(liar, sample, { constraint: 2 });
+  const r = await checkRetentionConformance(liar, sample, { constraint: 2 });
   assert.equal(r.ok, false);
   assert.deepEqual(r.missing, ["constraint"]);
   assert.equal(r.errors[0].code, "conformance/retention-missing");
-  assert.equal(checkRetentionConformance(liar, sample, { constraint: 0 }).ok, true, "期望为 0（样本没有该类）不红");
-  assert.equal(checkRetentionConformance(liar, sample).ok, false, "不传 expectations → 每个 guarantee 当作存在");
+  assert.equal((await checkRetentionConformance(liar, sample, { constraint: 0 })).ok, true, "期望为 0（样本没有该类）不红");
+  assert.equal((await checkRetentionConformance(liar, sample)).ok, false, "不传 expectations → 每个 guarantee 当作存在");
   const thrower = { ...ffe, guarantees: ["user"], run: () => { throw new Error("boom"); } };
-  assert.ok(checkRetentionConformance(thrower, sample, { user: 1 }).errors.some((e) => e.code === "conformance/throw"));
+  assert.ok((await checkRetentionConformance(thrower, sample, { user: 1 })).errors.some((e) => e.code === "conformance/throw"));
+});
+
+test("provider v1.6-c：mode 只能是 extractive|generative（缺省 extractive）", () => {
+  const base = { id: "m-test", version: 1, title: "x", run: () => ({}), deterministic: true, usesModel: false };
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, mode: "extractive" }).ok, true);
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, mode: "generative" }).ok, true);
+  const r = validateAlgorithmDescriptor("compression", { ...base, mode: "hybrid" });
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.path === "mode"), JSON.stringify(r.errors));
+});
+
+test("一致性 v1.6-c：generative（async、可非确定、概括句不查逐字）双轨过检；extractive 异步 → async-unsupported；mode 不一致 → mode-mismatch", async () => {
+  const base = REGISTRY.select("compression", "failure-first-extractive");
+  const sample = compSample();
+
+  const asyncExtractive = { ...base, run: async (s) => base.run(s) };
+  const rAsync = await checkCompressionConformance(asyncExtractive, sample);
+  assert.ok(rAsync.errors.some((e) => e.code === "conformance/async-unsupported"), JSON.stringify(rAsync.errors));
+
+  let n = 0;
+  const gen = {
+    ...base, mode: "generative", deterministic: false, usesModel: true, guarantees: ["user"],
+    run: async (s) => {
+      n += 1;
+      return {
+        algorithm: "m-gen", version: 1, episode: s.episode, budgetTokens: s.budgetTokens, tokensEstimate: 30, mode: "generative",
+        covers: { startSeq: 1, endSeq: 2 },
+        items: [
+          { seq: 1, role: "user", text: "用户要求不要动 app 目录（n=" + n + "）", reason: "paraphrase" },
+          { seq: 1, role: "user", text: "真实用户目标", reason: "quoted", quoted: true },
+        ],
+        dropped: { failures: [], users: [], count: 0 },
+      };
+    },
+  };
+  const rGen = await checkCompressionConformance(gen, sample);
+  assert.equal(rGen.ok, true, JSON.stringify(rGen.errors));
+
+  const genBadQuote = { ...gen, run: async (s) => { const d = await gen.run(s); d.items[1].text = "捏造的逐字"; return d; } };
+  assert.ok((await checkCompressionConformance(genBadQuote, sample)).errors.some((e) => e.code === "digest/quote"));
+
+  const genNoMode = { ...gen, run: async (s) => { const d = await gen.run(s); delete d.mode; return d; } };
+  assert.ok((await checkCompressionConformance(genNoMode, sample)).errors.some((e) => e.code === "conformance/mode-mismatch"));
+
+  const extGen = { ...base, run: (s) => ({ ...base.run(s), mode: "generative" }) };
+  assert.ok((await checkCompressionConformance(extGen, sample)).errors.some((e) => e.code === "conformance/mode-mismatch"));
 });

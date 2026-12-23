@@ -67,7 +67,7 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
 });
 import { checkCompressionConformance, checkMemoryConformance } from "../contract/conformance.mjs";
 
-test("四个内置算法都过一致性检查（新加的两个也一样）", () => {
+test("四个内置算法都过一致性检查（新加的两个也一样）", async () => {
   const events = [
     { type: "user/message", seq: 1, time: 1, data: { content: [{ type: "text", text: "真实用户目标：不要动 app/" }], source: { kind: "user" } } },
     { type: "tool/result", seq: 2, time: 2, data: { message: { content: [{ type: "text", text: "boom\nerror: real failure\n[exit code: 1]" }] } } },
@@ -79,7 +79,7 @@ test("四个内置算法都过一致性检查（新加的两个也一样）", ()
   };
   const compSample = { events, graph, episode: "ep-abcdefgh", budgetTokens: 500, now: 1_800_000_000_000 };
   for (const id of REGISTRY.ids("compression")) {
-    const r = checkCompressionConformance(REGISTRY.select("compression", id), compSample);
+    const r = await checkCompressionConformance(REGISTRY.select("compression", id), compSample);
     assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
   }
   const claims = [
@@ -116,4 +116,13 @@ test("目录 v1.6-b：压缩算法带 guarantees（FFE=[failure,user]、UCF=[use
   assert.deepEqual(ffe.guarantees, ["failure", "user"]);
   assert.deepEqual(cat.sections[0].algorithms.find((a) => a.id === "user-constraint-first").guarantees, ["user"]);
   for (const a of cat.sections[1].algorithms) assert.equal(a.guarantees, undefined);
+});
+
+test("目录 v1.6-c：压缩算法条目带 mode（缺省 extractive，generative 如实标）；记忆算法没有该字段", () => {
+  const cat = buildCatalog(REGISTRY);
+  for (const a of cat.sections[0].algorithms) assert.equal(a.mode, "extractive");
+  for (const a of cat.sections[1].algorithms) assert.equal(a.mode, undefined);
+  const reg = createRegistry({ compression: [{ id: "gen-x", version: 1, title: "x", deterministic: false, usesModel: true, mode: "generative", run: () => ({}) }], memory: [] });
+  const c2 = buildCatalog(reg);
+  assert.equal(c2.sections[0].algorithms[0].mode, "generative");
 });

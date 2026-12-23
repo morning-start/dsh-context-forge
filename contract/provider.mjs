@@ -15,7 +15,7 @@
  *
  * 校验失败一律抛 ContractError（code: provider/invalid，path 指到字段）。
  */
-import { DIGEST_ROLES } from "./names.mjs";
+import { DIGEST_ROLES, DIGEST_MODES } from "./names.mjs";
 
 export const PROVIDER_KINDS = Object.freeze(["compression", "memory"]);
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -88,6 +88,10 @@ export function validateAlgorithmDescriptor(kind, def) {
         bad("autoTrigger.growthFloorTokens", "autoTrigger.growthFloorTokens must be a non-negative integer when present");
       }
     }
+  }
+  // v1.6-c：压缩算法的输出形态（缺省 extractive）。
+  if (kind === "compression" && d.mode !== undefined && !DIGEST_MODES.includes(d.mode)) {
+    bad("mode", `mode must be one of ${DIGEST_MODES.join("|")} when present`);
   }
   // v1.6-b：压缩算法可以声明它保证「至少保一条」的 digest 角色（重注入契约的机读版）。
   if (kind === "compression" && d.guarantees !== undefined) {

@@ -66,6 +66,13 @@ export const BUDGET_OWNERS = Object.freeze(["compact", "memory"]);
  */
 export const DIGEST_ROLES = Object.freeze(["goal", "constraint", "failure", "unverified", "decision", "user"]);
 
+/**
+ * 压缩输出的两种形态（v1.6-c）。
+ *   extractive（默认）：确定性、同步的纯函数；每一项都是事件原文的逐字子串（verifyDigest 全查）。
+ *   generative：允许 async / 调模型；digest.mode 必须写 "generative"；只有标了 `quoted:true` 的项要逐字，其余是概括句（seq 仍须指向存在的真实事件）。
+ */
+export const DIGEST_MODES = Object.freeze(["extractive", "generative"]);
+
 /** 校验错误码。每个都对应一条能红的用例。 */
 export const ERROR_CODES = Object.freeze([
   "graph/version",
@@ -107,6 +114,7 @@ export const ERROR_CODES = Object.freeze([
   "digest/coverage",
   "digest/ref",
   "digest/retention",
+  "digest/mode",
   "recall/query",
   "recall/hits",
   "recall/hit",
@@ -124,6 +132,8 @@ export const ERROR_CODES = Object.freeze([
   "conformance/cite-unknown",
   "conformance/covers-out-of-range",
   "conformance/retention-missing",
+  "conformance/async-unsupported",
+  "conformance/mode-mismatch",
   "auto/policy",
   "provider/pair-unresolved",
   "storage/write-failed",
@@ -172,6 +182,7 @@ export function closedSet() {
       settledBy: [...SETTLED_BY],
       budgetOwners: [...BUDGET_OWNERS],
       digestRoles: [...DIGEST_ROLES],
+      digestModes: [...DIGEST_MODES],
     },
     required: Object.fromEntries(
       Object.entries(REQUIRED).map(([shape, fields]) => [shape, [...fields]]),

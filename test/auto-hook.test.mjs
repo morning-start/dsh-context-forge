@@ -453,3 +453,28 @@ test("v1.6 兼容：旧提供方不返回 covers → 宿主按将要替换的区
   assert.equal(st.lastOutcome.benefit, false);
   assert.equal(st.consecutiveNoBenefit, 1);
 });
+
+test("v1.6-c：auto-hook 会 await generative 的 async run；概括句（非 quoted）的 digest 能落地", async () => {
+  const home = homeWith(POLICY_ON);
+  const ffe = REGISTRY.select("compression", "failure-first-extractive");
+  const gen = {
+    ...ffe, mode: "generative", deterministic: false, guarantees: ["user"],
+    run: async (s) => ({
+      algorithm: "m-gen", version: 1, episode: s.episode, budgetTokens: s.budgetTokens, tokensEstimate: 20, mode: "generative",
+      covers: { startSeq: 1, endSeq: 2 },
+      items: [{ seq: 1, role: "user", text: "概括：第一轮要求不动 app/ 与 examples/", reason: "paraphrase" }],
+      dropped: { failures: [], users: [], count: 0 },
+    }),
+  };
+  const reg = { select: (kind, id) => (kind === "compression" ? gen : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
+  const { run, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg });
+  const r = await run();
+  assert.equal(r.out, r.decision);
+  assert.equal(appends.length, 1, "async generative digest 被 await 后落盘");
+  assert.equal(appends[0].data.source.form, "digest");
+  assert.match(appends[0].data.content[0].text, /概括：第一轮要求不动/);
+  assert.deepEqual(appends[0].data.source.covers, { startSeq: 1, endSeq: 2 });
+  const st = loadAutoState(home, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastOutcome.benefit, true);
+});

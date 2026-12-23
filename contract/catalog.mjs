@@ -63,6 +63,8 @@ export function buildCatalog(registry, { selection = null } = {}) {
       entry.autoTrigger = { pressureThreshold: eff.pressureThreshold, source: eff.source };
       // v1.6-b：保证保留的角色类（没有就是空数组）
       entry.guarantees = Array.isArray(d.guarantees) ? [...d.guarantees] : [];
+      // v1.6-c：输出形态（缺省 extractive）
+      entry.mode = d.mode === "generative" ? "generative" : "extractive";
     }
     return entry;
   };

@@ -27,6 +27,7 @@
  *   原样返回 decision（本步新消息照常被宿主追加）。
  * v1.6（每段只摘一次）：`planSurfaceReplacement` 把头部之后的 digest 当已折叠边界 → 只压新增部分；
  *   digest 带 `covers:{startSeq,endSeq}`（= 本次替换区间）：算法给了就要等于 plan 的边界，没给由宿主补上。
+ * v1.6-c：`algorithm.run` 的结果被 await（generative 的 run 允许 async）；verifyDigest 按 digest.mode 分轨。
  * 任何异常 → 原样返回 next() 的 decision（自动压缩永远不许弄坏会话）。
  */
 import fs from "node:fs";
@@ -171,7 +172,8 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
       }
       const graph = readGraph(home, sessionId);
       const episode = `ep-${String(sessionId).replace(/^session-/, "").slice(0, 8)}`;
-      const digest = algorithm.run({
+      // v1.6-c：generative 的 run 可以返回 Promise → await 一次（extractive 的同步返回值 await 也无害）
+      const digest = await algorithm.run({
         events: scopedEvents,
         graph,
         episode,

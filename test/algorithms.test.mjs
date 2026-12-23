@@ -194,3 +194,19 @@ test("validateDigest v1.6-b：role 扩成六类；retention 形状/计数对账/
   assert.ok(validateDigest({ ...base, retention: { required: ["nope"], counts: {} } }).errors.some((e) => e.code === "digest/retention"));
   assert.ok(validateDigest({ ...base, retention: { required: ["goal"], counts: { goal: 1, bogus: 0 } } }).errors.some((e) => e.code === "digest/retention"));
 });
+
+test("validateDigest v1.6-c：digest.mode 枚举；extractive 禁 quoted:false；verifyDigest 对 generative 只查 quoted:true", () => {
+  const events = [ev(1, "user/message", "真实用户目标：不要动 app/"), ev(2, "tool/result", "boom\nerror: real failure\n[exit code: 1]")];
+  const base = { algorithm: "x", version: 1, episode: "ep-abcdefgh", budgetTokens: 100, tokensEstimate: 10, items: [{ seq: 1, role: "user", text: "真实用户目标", reason: "r" }], dropped: { failures: [], users: [], count: 0 } };
+  assert.equal(validateDigest({ ...base, mode: "extractive" }).ok, true);
+  assert.equal(validateDigest({ ...base, mode: "generative" }).ok, true);
+  assert.ok(validateDigest({ ...base, mode: "hybrid" }).errors.some((e) => e.code === "digest/mode"));
+  assert.ok(validateDigest({ ...base, items: [{ ...base.items[0], quoted: "yes" }] }).errors.some((e) => e.code === "digest/item"));
+  assert.ok(validateDigest({ ...base, items: [{ ...base.items[0], quoted: false }] }).errors.some((e) => e.code === "digest/item"), "extractive 不允许 quoted:false");
+  const gen = { ...base, mode: "generative", items: [{ seq: 1, role: "user", text: "概括句：用户要求别动 app", reason: "summary", quoted: false }] };
+  assert.equal(validateDigest(gen).ok, true, JSON.stringify(validateDigest(gen).errors));
+  assert.equal(verifyDigest(gen, { events }).ok, true, "generative 概括句不要求逐字（seq 存在即可）");
+  assert.ok(verifyDigest({ ...gen, items: [{ ...gen.items[0], quoted: true }] }, { events }).errors.some((e) => e.code === "digest/quote"), "标了 quoted:true 就必须逐字");
+  assert.ok(verifyDigest({ ...gen, items: [{ ...gen.items[0], seq: 999 }] }, { events }).errors.some((e) => e.code === "digest/source"), "seq 必须存在");
+  assert.ok(verifyDigest({ ...base, items: [{ ...base.items[0], quoted: true }] }, { events }).ok, "extractive 的引文照旧逐字通过");
+});

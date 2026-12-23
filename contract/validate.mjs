@@ -18,6 +18,7 @@ import {
   SETTLED_BY,
   BUDGET_OWNERS,
   DIGEST_ROLES,
+  DIGEST_MODES,
   REQUIRED,
 } from "./names.mjs";
 import { eventText, normalizeText } from "./session-log.mjs";
@@ -325,6 +326,11 @@ export function validateDigest(digest) {
   if (typeof digest.episode !== "string" || !digest.episode.startsWith("ep-")) {
     errors.push({ path: "episode", code: "digest/episode", message: "digest.episode must be ep-<sid8>" });
   }
+  // v1.6-c：digest.mode 可选（缺省 extractive）。
+  const generativeDigest = digest.mode === "generative";
+  if (digest.mode !== undefined && !DIGEST_MODES.includes(digest.mode)) {
+    errors.push({ path: "mode", code: "digest/mode", message: `digest.mode must be one of ${DIGEST_MODES.join("|")} when present` });
+  }
   if (!Number.isInteger(digest.budgetTokens) || digest.budgetTokens <= 0) {
     errors.push({ path: "budgetTokens", code: "digest/budget", message: "digest.budgetTokens must be a positive integer" });
   }
@@ -358,6 +364,10 @@ export function validateDigest(digest) {
       if (!Number.isInteger(item.seq) || item.seq < 0) errors.push({ path: `${at}.seq`, code: "digest/item", message: "item.seq must be a non-negative integer" });
       else if (covers && (item.seq < covers.startSeq || item.seq > covers.endSeq)) errors.push({ path: `${at}.seq`, code: "digest/coverage", message: `item.seq ${item.seq} is outside digest.covers [${covers.startSeq}, ${covers.endSeq}]` });
       if (typeof item.role !== "string" || !DIGEST_ROLES.includes(item.role)) errors.push({ path: `${at}.role`, code: "digest/item", message: `item.role must be one of ${DIGEST_ROLES.join("|")}` });
+      if (item.quoted !== undefined) {
+        if (typeof item.quoted !== "boolean") errors.push({ path: `${at}.quoted`, code: "digest/item", message: "item.quoted must be a boolean when present" });
+        else if (item.quoted === false && !generativeDigest) errors.push({ path: `${at}.quoted`, code: "digest/item", message: "item.quoted:false is only valid on generative digests (extractive items are always verbatim quotes)" });
+      }
       if (typeof item.text !== "string" || item.text.trim() === "") errors.push({ path: `${at}.text`, code: "digest/item", message: "item.text must be non-empty" });
       if (typeof item.reason !== "string" || item.reason.trim() === "") errors.push({ path: `${at}.reason`, code: "digest/item", message: "item.reason must be non-empty" });
       if (item.ref !== undefined) {
@@ -437,7 +447,8 @@ export function validateRecall(recall) {
 }
 
 /**
- * digest 的逐字不变式：每一项 text 必须是该 seq 事件文本（normalizeText 后）的子串，且 seq 必须存在。
+ * digest 的逐字不变式（v1.6-c 起按 digest.mode 分轨）：seq 必须存在；extractive 每一项 text 都必须是该 seq 事件文本
+ * （normalizeText 后）的子串；generative 只有 `item.quoted === true` 的项要逐字（概括句只查 seq 存在）。
  * @param {any} digest
  * @param {{events:any[]}} opts
  * @returns {ValidationResult}
@@ -451,12 +462,15 @@ export function verifyDigest(digest, { events = [] } = {}) {
     if (Number.isInteger(ev?.seq)) bySeq.set(ev.seq, normalizeText(eventText(ev)));
   }
   const items = Array.isArray(digest?.items) ? digest.items : [];
+  const generative = digest?.mode === "generative";
   items.forEach((item, index) => {
     const at = `items.${index}`;
     if (!Number.isInteger(item?.seq) || !bySeq.has(item.seq)) {
       errors.push({ path: `${at}.seq`, code: "digest/source", message: `item.seq=${item?.seq} 不是该会话的事件 seq` });
       return;
     }
+    // generative 的概括句（没标 quoted:true）不要求逐字；extractive 全部要求逐字。
+    if (generative && item.quoted !== true) return;
     const want = normalizeText(item.text);
     if (want === "" || !bySeq.get(item.seq).includes(want)) {
       errors.push({ path: `${at}.text`, code: "digest/quote", message: `item.text 不是 seq ${item.seq} 原文的逐字子串：${JSON.stringify(String(item.text).slice(0, 50))}` });
