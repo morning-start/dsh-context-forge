@@ -18,6 +18,8 @@ import path from "node:path";
 import { readSessionLog } from "../contract/session-log.mjs";
 import { readSelection } from "./auto-hook.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
+import { workspaceScopeKey } from "../contract/scope.mjs";
+import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
 
 /** @param {string} home */
 export function lastExtractionPath(home) {
@@ -71,9 +73,11 @@ export function findSessionsByPrefix(home, prefix) {
 }
 
 /**
- * @param {{home?:string, sessionPrefix:string, scope:string, limit?:number, providerId?:string|null, registry:any, saveLast?:boolean, now?:number}} input
+ * v1.8：`scope` 可省略（从会话日志 header.cwd 推 `w:<规范化 cwd>`，与自动触发同规则）；
+ * `write`（CLI `--write`）→ 过检后再经 longmemory store 写库（与自动触发同一条写路径）；默认只读预览。
+ * @param {{home?:string, sessionPrefix:string, scope?:string, limit?:number, providerId?:string|null, registry:any, saveLast?:boolean, now?:number, write?:boolean, createStore?:Function|null}} input
  */
-export async function extractOnce({ home, sessionPrefix, scope, limit = 12, providerId = null, registry, saveLast = true, now = Date.now() } = {}) {
+export async function extractOnce({ home, sessionPrefix, scope, limit = 12, providerId = null, registry, saveLast = true, now = Date.now(), write = false, createStore = null } = {}) {
   const started = Date.now();
   const dshHome = path.resolve(home || process.env.DSH_HOME || path.join(os.homedir(), ".dsh"));
   /** @type {any} */
@@ -93,7 +97,6 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   };
 
   if (!registry || typeof registry.select !== "function") return finish({ ...base, error: "没有 registry" });
-  if (typeof scope !== "string" || scope.trim() === "") return finish({ ...base, error: "缺少 --scope：extraction 需要 scopeKey（例如 w:e:/your/workspace）" });
   if (typeof sessionPrefix !== "string" || sessionPrefix.trim() === "") return finish({ ...base, error: "缺少 --session：给会话 id 的前缀" });
 
   const found = findSessionsByPrefix(dshHome, sessionPrefix);
@@ -105,6 +108,9 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   const hit = found.hits[0];
   const log = readSessionLog(hit.logFile);
   if (!log) return finish({ ...base, error: `日志解不开：${hit.logFile}` });
+  // v1.8：不给 --scope 时从会话 header.cwd 推（与自动触发同规则）；空 cwd → 明确报缺
+  const scopeKey = typeof scope === "string" && scope.trim() !== "" ? scope.trim() : workspaceScopeKey(log.header?.cwd);
+  if (!scopeKey) return finish({ ...base, error: "缺少 --scope：会话 header.cwd 为空，推不出工作区 scopeKey（给 --scope w:e:/your/workspace）" });
 
   let id = providerId;
   if (!id) {
@@ -113,16 +119,31 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   }
   if (!id) return finish({ ...base, error: "没有选中 extraction provider（设置页「记忆提取」里选一个，或加 --provider <id>）" });
   const episode = episodeIdForSession(hit.sid);
-  const core = await runExtractionCore({ events: log.events, episode, scopeKey: scope, limit, providerId: id, registry, now });
-  if (core.error) return finish({ ...base, provider: id, sessionId: hit.sid, episode, error: core.error });
+  const core = await runExtractionCore({ events: log.events, episode, scopeKey, limit, providerId: id, registry, now });
+  if (core.error) return finish({ ...base, provider: id, sessionId: hit.sid, episode, scopeKey, error: core.error });
+  let written = 0;
+  let writeOk = true;
+  let writeError = null;
+  let storeAvailable = true;
+  if (write && core.ok && core.claims.length > 0) {
+    const wr = await writeClaimsToStore({ storeRoot: memoryStoreRoot(dshHome), claims: core.claims, at: now, createStore });
+    written = Number(wr.written ?? 0);
+    writeOk = wr.ok !== false;
+    if (!writeOk) writeError = wr.error ?? "写库失败";
+    if (wr.available === false) storeAvailable = false;
+  }
   return finish({
     ...base,
-    ok: core.ok,
+    ok: core.ok && writeOk,
     provider: id,
     sessionId: hit.sid,
     episode,
+    scopeKey,
     claims: core.claims.length,
     accepted: core.accepted,
     errors: core.errors,
+    ...(write ? { written } : {}),
+    ...(writeError ? { error: writeError } : {}),
+    ...(write && storeAvailable === false ? { storeAvailable: false } : {}),
   });
 }

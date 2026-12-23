@@ -55,15 +55,15 @@ test("save：合法的非默认组合写入 <home>/compress-memory-container.jso
   const out = handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
   assert.equal(out.status, 200);
   assert.equal(out.body.saved, true);
-  assert.deepEqual(out.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.deepEqual(out.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall", extraction: "user-constraint-extractive" });
   assert.ok(fs.existsSync(selectionPath(home)));
   const onDisk = readSavedSelection(home);
   assert.deepEqual(onDisk, { compression: "user-constraint-first", memory: "rule-recency-recall" });
-  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall" }, "保存不改默认");
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }, "保存不改默认");
 
   const again = handleApi({ action: "state" }, { home, registry: REGISTRY });
   assert.equal(again.body.saved, true);
-  assert.deepEqual(again.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.deepEqual(again.body.selection, { compression: "user-constraint-first", memory: "rule-recency-recall", extraction: "user-constraint-extractive" });
 });
 
 test("save：未知 id / 坏形状 → 400 报错码且不落盘", () => {
@@ -126,4 +126,27 @@ test("save v1.7-b：带 extraction 的选择写入/读回；state 带回；不�
   const home2 = tmpHome();
   handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home: home2, registry: REGISTRY });
   assert.equal("extraction" in readSavedSelection(home2), false);
+});
+
+test("save v1.8：保留 autoPolicy/memoryAuto；extraction:null 显式关闭；老配置（缺字段）→ 默认 UCE；state 带 memoryAuto", () => {
+  const home = tmpHome();
+  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({
+    version: 1,
+    selection: { compression: "user-constraint-first", memory: "rule-recency-recall" },
+    autoPolicy: { enabled: false },
+    memoryAuto: { afterTurns: 3 },
+  }));
+  const st = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal(st.body.selection.extraction, "user-constraint-extractive", "老配置缺 extraction 字段 → 补默认 UCE");
+  assert.equal(st.body.memoryAuto.afterTurns, 3, "state 带 memoryAuto（partial 与默认合并）");
+  assert.equal(st.body.memoryAuto.afterSteps, 100);
+  const off = handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall", extraction: null } }, { home, registry: REGISTRY });
+  assert.equal(off.status, 200);
+  assert.equal("extraction" in off.body.selection, false, "显式 null → selection 里没有 extraction");
+  const disk = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
+  assert.equal(disk.selection.extraction, null, "磁盘保留显式 extraction:null");
+  assert.deepEqual(disk.autoPolicy, { enabled: false }, "save 不清掉 autoPolicy");
+  assert.deepEqual(disk.memoryAuto, { afterTurns: 3 }, "save 不清掉 memoryAuto");
+  const st2 = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal("extraction" in st2.body.selection, false, "关闭后 state 不再补默认");
 });

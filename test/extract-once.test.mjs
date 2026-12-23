@@ -34,7 +34,11 @@ const ev = (seq, text, kind = "user") => ({
 const goodEvents = () => [ev(1, "提交前必须跑测试，真实用户目标：不要动 app/"), ev(2, "记得先备份再改配置"), ev(3, "今天天气不错")];
 
 const configWith = (home, extraction) => {
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { compression: "failure-first-extractive", memory: "lexical-claim-recall", ...(extraction ? { extraction } : {}) } }));
+  // extraction: null = 明确「不提取」（v1.8：缺省字段 = 用默认的 UCE）
+  const sel = { compression: "failure-first-extractive", memory: "lexical-claim-recall" };
+  if (extraction === null) sel.extraction = null;
+  else if (extraction) sel.extraction = extraction;
+  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: sel }));
 };
 
 test("extractOnce：好 provider → ok:true · accepted=n · 不写 store；lastExtraction 落盘；state 能读到", async () => {
@@ -150,4 +154,34 @@ test("findSessionsByPrefix：真实 home 的裸 UUID 会话目录也命中（混
   assert.equal(res.sessionId, bareSid);
   assert.equal(res.episode, "ep-02cd0466");
   assert.ok(res.accepted >= 1);
+});
+
+test("extractOnce v1.8：不给 --scope 时从 header.cwd 推；--write 经注入 createStore 写库（默认预览不写）", async () => {
+  const home = tmpHome();
+  const sid = SID;
+  const dir = path.join(home, "sessions", "--D-work-demo--", sid);
+  fs.mkdirSync(dir, { recursive: true });
+  const header = { type: "session", version: 4, id: sid, cwd: "D:\\work\\demo" };
+  const lines = [JSON.stringify(header), ...goodEvents().map((e) => JSON.stringify(e))].join("\n") + "\n";
+  fs.writeFileSync(path.join(dir, "session.v4.jsonl.zstd"), zlib.zstdCompressSync(Buffer.from(lines, "utf8")));
+  configWith(home, "user-constraint-extractive");
+  const calls = [];
+  const fakeStore = {
+    ensureDirs: () => calls.push("ensureDirs"),
+    putMany: (kind, claims) => { calls.push(`putMany:${kind}:${claims.length}`); return { total: claims.length, written: claims.length, unchanged: 0 }; },
+    writeManifest: () => calls.push("writeManifest"),
+    verify: () => { calls.push("verify"); return { ok: true, errors: [] }; },
+  };
+  const createStore = (o) => { calls.push(`createStore:${o.root}`); return fakeStore; };
+  const preview = await extractOnce({ home, sessionPrefix: "abcdefgh", registry: REGISTRY, createStore, saveLast: false });
+  assert.equal(preview.ok, true, JSON.stringify(preview.errors));
+  assert.equal(preview.scopeKey, "w:d:/work/demo", "scope 从 header.cwd 推");
+  assert.ok(preview.accepted >= 1);
+  assert.equal(calls.length, 0, "默认只读预览，不写库");
+  assert.equal("written" in preview, false);
+  const res = await extractOnce({ home, sessionPrefix: "abcdefgh", registry: REGISTRY, createStore, saveLast: false, write: true });
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  assert.equal(res.written, res.accepted);
+  assert.equal(calls[0], `createStore:${path.join(home, "memory-context")}`);
+  assert.ok(calls.includes("ensureDirs") && calls.includes("writeManifest") && calls.includes("verify"), JSON.stringify(calls));
 });

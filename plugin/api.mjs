@@ -17,6 +17,7 @@ import { buildCatalog, effectiveSelection } from "../contract/catalog.mjs";
 import { resolveSelection } from "../contract/selection.mjs";
 import { validate } from "../contract/validate.mjs";
 import { extractOnce, readLastExtraction } from "./extract-once.mjs";
+import { readMemoryPolicy } from "./memory-auto.mjs";
 
 export const CONFIG_BASENAME = "compress-memory-container.json";
 
@@ -45,6 +46,8 @@ export function stateResponse({ home, registry }) {
     selection: eff.selection,
     saved: eff.saved,
     lastExtraction: readLastExtraction(home),
+    // v1.8：自动记忆策略（默认 10 轮 / 100 步 / 5 次压缩；配置里 memoryAuto 可改）
+    memoryAuto: readMemoryPolicy(home),
   };
 }
 
@@ -74,9 +77,16 @@ export function handleApi(input, { home, registry }) {
       fs.mkdirSync(home, { recursive: true });
       const file = selectionPath(home);
       const tmp = `${file}.tmp-${process.pid}`;
+      // v1.8：读旧配置、保留其它顶层字段（autoPolicy / memoryAuto …）—— 只换 selection 这一块
+      let prev = {};
+      try {
+        const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) prev = raw;
+      } catch { /* 没旧文件 / 坏 JSON → 从空开始 */ }
       const savedSelection = { compression: selection.compression, memory: selection.memory };
       if (typeof selection.extraction === "string" && selection.extraction !== "") savedSelection.extraction = selection.extraction;
-      fs.writeFileSync(tmp, `${JSON.stringify({ version: 1, selection: savedSelection }, null, 2)}\n`, "utf8");
+      else if (selection.extraction === null || selection.extraction === "") savedSelection.extraction = null; // 显式「不提取（关闭）」
+      fs.writeFileSync(tmp, `${JSON.stringify({ ...prev, version: 1, selection: savedSelection }, null, 2)}\n`, "utf8");
       fs.renameSync(tmp, file);
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };

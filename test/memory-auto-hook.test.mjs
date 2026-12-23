@@ -23,7 +23,8 @@ const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmc-memory-auto-"))
 
 function cfg(home, { extraction = "user-constraint-extractive", memoryAuto } = {}) {
   const selection = { compression: "failure-first-extractive", memory: "lexical-claim-recall" };
-  if (extraction) selection.extraction = extraction;
+  if (extraction === null) selection.extraction = null; // 明确「不提取」
+  else if (extraction) selection.extraction = extraction;
   const obj = { version: 1, selection };
   if (memoryAuto !== undefined) obj.memoryAuto = memoryAuto;
   fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify(obj));

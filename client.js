@@ -31,6 +31,9 @@ window.__ModuleLoader__.load({
       ".cmc-panel{display:flex;flex-direction:column;gap:18px;padding:4px 2px 18px}",
       ".cmc-lead{margin:0;opacity:.78}",
       ".cmc-section{display:flex;flex-direction:column;gap:10px}",
+      ".cmc-group{display:flex;flex-direction:column;gap:12px;padding-top:6px;border-top:1px solid rgba(127,127,127,.2)}",
+      ".cmc-group-title{font-size:16px;font-weight:700;margin:0}",
+      ".cmc-group-lead{margin:0;opacity:.78}",
       ".cmc-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
       ".cmc-section-sub{font-size:12px;font-weight:400;opacity:.62}",
       ".cmc-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid rgba(127,127,127,.3);border-radius:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}",
@@ -172,22 +175,52 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "cmc-panel" },
-          h("p", { className: "cmc-lead" }, "下面三组分开选：压缩算法、记忆算法，以及可选的「记忆提取」（写侧：把会话事件变成待写入的 claims；不选就不提取）。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          h("p", { className: "cmc-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成待写入的 claims，读取（召回器）按关键词把记下的找回来；不想自动写记忆就在「记忆提取」里选「不提取」。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。"),
+          state.memoryAuto ? h("div", { className: "cmc-last", "data-cmc-memory-auto": "1" }, state.memoryAuto.enabled ? "自动写入记忆：开 · 距上次记忆写入 " + state.memoryAuto.afterTurns + " 轮 / " + state.memoryAuto.afterSteps + " 步 / " + state.memoryAuto.afterCompressions + " 次压缩（任一达到即触发）" : "自动写入记忆：关") : null,
           state.lastExtraction
             ? h("div", { className: "cmc-last", "data-cmc-last": "extraction" }, "上次提取：" + (state.lastExtraction.provider || "—") + " · accepted " + state.lastExtraction.accepted + "/" + state.lastExtraction.claims + (state.lastExtraction.ok ? "" : " · 未通过") + (state.lastExtraction.errors && state.lastExtraction.errors.length ? " · " + state.lastExtraction.errors[0].code : "") + (state.lastExtraction.error ? " · " + state.lastExtraction.error : "") + " · " + (state.lastExtraction.elapsedMs || 0) + "ms")
             : null,
-          catalog.sections.map(function (section) {
-            return h(
-              "section",
-              { className: "cmc-section", key: section.kind, "data-cmc-section": section.kind },
-              h("h4", { className: "cmc-section-title" }, section.title, h("span", { className: "cmc-section-sub" }, sectionHint[section.kind] || "")),
-              section.algorithms.length === 0
-                ? h("div", { className: "cmc-empty", "data-cmc-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
-                : section.algorithms.map(function (algo) {
-                    return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
-                  }),
-            );
-          }),
+          (function () {
+            const byKind = {};
+            (catalog.sections || []).forEach(function (s) { byKind[s.kind] = s; });
+            const renderSection = function (section, titleOverride) {
+              if (!section) return null;
+              return h(
+                "section",
+                { className: "cmc-section", key: section.kind, "data-cmc-section": section.kind },
+                h("h4", { className: "cmc-section-title" }, titleOverride || section.title, h("span", { className: "cmc-section-sub" }, sectionHint[section.kind] || "")),
+                section.kind === "extraction"
+                  ? h(
+                      "label",
+                      { className: "cmc-card" + (!picked || !picked.extraction ? " cmc-card-on" : ""), key: "cmc-extraction-off" },
+                      h(
+                        "div",
+                        { className: "cmc-card-head" },
+                        h("input", { type: "radio", name: "cmc-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
+                        h("span", { className: "cmc-title" }, "不提取（关闭记忆写入）"),
+                        h("span", { className: "cmc-badges" }, "显式关闭 = 不自动写入"),
+                      ),
+                    )
+                  : null,
+                section.algorithms.length === 0
+                  ? h("div", { className: "cmc-empty", "data-cmc-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
+                  : section.algorithms.map(function (algo) {
+                      return h(AlgorithmCard, { key: algo.id, kind: section.kind, algo: algo, checked: Boolean(picked && picked[section.kind] === algo.id), onPick: onPick });
+                    }),
+              );
+            };
+            return [
+              renderSection(byKind.compression, "压缩算法"),
+              h(
+                "div",
+                { className: "cmc-group", key: "cmc-memory-group" },
+                h("h3", { className: "cmc-group-title" }, "记忆"),
+                h("p", { className: "cmc-group-lead" }, "同一份记忆的两个算法位：写入（提取器）决定从会话事件里记什么，读取（召回器）决定以后怎么找回来。两个算法位仍是契约里的两个 kind（extraction / memory），可各选各的。"),
+                renderSection(byKind.memory, "记忆算法 · 读取（召回）"),
+                renderSection(byKind.extraction, "记忆提取 · 写入（提取）"),
+              ),
+            ];
+          })(),
           h(
             "div",
             { className: "cmc-actions" },
@@ -195,7 +228,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", className: "cmc-btn", disabled: busy, onClick: reset }, "恢复默认"),
             h("span", { className: "cmc-status", role: "status" }, status),
           ),
-          h("div", { className: "cmc-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " · 选择写入 compress-memory-container.json"),
+          h("div", { className: "cmc-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择写入 compress-memory-container.json"),
         ),
       );
     }

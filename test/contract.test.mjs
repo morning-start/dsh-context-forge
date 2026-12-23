@@ -32,7 +32,7 @@ const memSample = () => ({ claims: claims(), query: "download failed", scopeKey:
 test("内置算法已按 v1.3 契约注册：描述符冻结、声明 deterministic/usesModel、默认选择就是它", () => {
   assert.deepEqual(REGISTRY.ids("compression"), ["failure-first-extractive", "user-constraint-first"]);
   assert.deepEqual(REGISTRY.ids("memory"), ["lexical-claim-recall", "rule-recency-recall"]);
-  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall" });
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }); // v1.8 默认选内置 UCE
   assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "failure-first-extractive"));
   assert.equal(DEFAULT_MEMORY.deterministic, true);
   assert.equal(DEFAULT_MEMORY.usesModel, false);

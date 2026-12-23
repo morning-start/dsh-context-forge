@@ -39,8 +39,10 @@ export function resolveSelection(selection, registry) {
 /**
  * 不指定时用的默认选择：每类取 list() 里按 id 排序的第一个。
  * 一个实现都没有时抛 selection/unknown（并说清"none registered"）。
+ * v1.8：extraction 也参与默认（有 provider 就取第一个 —— 默认选中内置 user-constraint-extractive，
+ * 与压缩默认选 FFE 同理；这样"记忆写侧自动触发"开箱即用）。没有 extraction provider 时不加字段（不抛）。
  * @param {{list:(kind:string)=>any[]}} registry
- * @returns {{compression:string, memory:string}}
+ * @returns {{compression:string, memory:string, extraction?:string}}
  */
 export function defaultSelection(registry) {
   const pick = (kind) => {
@@ -48,5 +50,12 @@ export function defaultSelection(registry) {
     if (list.length === 0) throw new ContractError("selection/unknown", `no ${kind} algorithm registered`, kind);
     return list[0].id;
   };
-  return { compression: pick("compression"), memory: pick("memory") };
+  const out = { compression: pick("compression"), memory: pick("memory") };
+  try {
+    const list = registry.list("extraction");
+    if (Array.isArray(list) && list.length > 0) out.extraction = list[0].id;
+  } catch {
+    /* 注册表没有 extraction 类（部分注册的宿主）→ 不默认提取 */
+  }
+  return out;
 }

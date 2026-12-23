@@ -102,7 +102,13 @@ export function effectiveSelection(registry, selection) {
   try {
     resolveSelection(selection, registry);
     const out = { compression: selection.compression, memory: selection.memory };
-    if (typeof selection.extraction === "string" && selection.extraction !== "") out.extraction = selection.extraction;
+    if (Object.prototype.hasOwnProperty.call(selection, "extraction")) {
+      // v1.8：显式写了 extraction —— 有 id 用它；null / "" = 用户明确选「不提取（关闭记忆写入）」
+      if (typeof selection.extraction === "string" && selection.extraction !== "") out.extraction = selection.extraction;
+    } else if (typeof fallback.extraction === "string") {
+      // 老配置只有两字段（v1.7 之前保存的）→ 补默认的提取器（默认 UCE，自动写入开箱即用）
+      out.extraction = fallback.extraction;
+    }
     return { selection: out, saved: true };
   } catch {
     return { selection: fallback, saved: false };

@@ -59,7 +59,10 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
   assert.equal(d.saved, false);
   const ok = effectiveSelection(REGISTRY, { compression: "user-constraint-first", memory: "rule-recency-recall" });
   assert.equal(ok.saved, true);
-  assert.deepEqual(ok.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" });
+  assert.deepEqual(ok.selection, { compression: "user-constraint-first", memory: "rule-recency-recall", extraction: "user-constraint-extractive" }, "v1.8：老配置（没写 extraction）补默认 UCE");
+  const off = effectiveSelection(REGISTRY, { compression: "user-constraint-first", memory: "rule-recency-recall", extraction: null });
+  assert.equal(off.saved, true);
+  assert.deepEqual(off.selection, { compression: "user-constraint-first", memory: "rule-recency-recall" }, "显式 extraction:null = 关闭记忆写入");
   const ghost = effectiveSelection(REGISTRY, { compression: "ghost", memory: "lexical-claim-recall" });
   assert.equal(ghost.saved, false);
   assert.deepEqual(ghost.selection, { ...DEFAULT_SELECTION });
