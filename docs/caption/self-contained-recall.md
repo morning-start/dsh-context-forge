@@ -49,3 +49,19 @@
 
 - Did: README 新增 v1.9 一节（自包含 store + 召回注入 + wiring memory callers 1）并把测试数改 198；`docs/design/12-自包含与召回注入.md`（真机读数、为什么不能装 longmemory、D-120/121/122、分批、不做）；package.json version 0.1.0 → 0.1.1；本台账。
 - Outcome: done（文档）；发布见 entry 5。
+
+## 5. 发布 0.1.1 → 真实 desktop profile 升级 → **自动写库在真机成功**
+
+- Did: `npm publish --registry=https://registry.npmjs.org --access public --provenance=false --json` → EOTP；用 error.authUrl 在默认浏览器打开授权页（用户安全密钥确认）→ 轮询 doneUrl 9 次拿到 16 位 OTP 票据 → 带 `--otp` 重发 publish → exit 0（PUT 202）。await registry 版本端点（约 36s 后 200）：`0.1.1`，tarball `dsh-context-forge-0.1.1.tgz`，shasum `65f709a6e6b6ae0bf2c9e217634c8542f0ddb373`。desktop profile：`plugin_manager install_bundle @morning-start/dsh-context-forge@0.1.1` → `already-installed`（同包旧版本）→ `remove_bundle @morning-start/dsh-context-forge`（applied）→ 再 `install_bundle …@0.1.1` → `application:"applied"`、version 0.1.1、warnings []。profile `node_modules/@morning-start/dsh-context-forge/package.json` = 0.1.1，`plugin/claim-store.mjs`、`plugin/recall-inject.mjs` 存在。
+- Evidence（升级后、真机）：
+  - ego 页面（已登录 desktop host）`POST /context-forge/api {action:"state"}` → 200：`version 1.8`、`recall:{enabled:true,budgetTokens:300,limit:5,perClaimOnce:true}`、`memoryAuto` 默认 10/100/5；`lastRecall` 已有一条真机记录：`{ok:false, skipped:"no-store", query:"参考这个文档…", scopeKey:"w:e:/Workplace/extension/dsh/dsh-factory", sessionId:"session-02540b00-…", hits:0, elapsedMs:1}` —— **召回钩子已在真宿主跑了**（另一个 dsh-factory 会话），当时库还没建 → no-store（也证明「lastRecall 是全局最后一条」）。
+  - 测试会话 `session-fc5d77df…`（之前 turns=10、lastSeq=null）：升级后再发「请只回复一个字：好」→ turn-stopping 触发 → `~/.dsh/context-forge/extract-last.json` = `{ok:true, provider:"user-constraint-extractive", episode:"ep-fc5d77df", scopeKey:"w:e:/Workplace/extension/dsh/dsh-compress-memory-container", claims:1, accepted:1, written:1, errors:[], reason:["turns"], auto:true, elapsedMs:32}`；`memory-auto/session-fc5d77df….json` = `{lastSeq:114, sinceLast:{0,0,0}, lastRunAt:1798032240943}`（成功：清零+前移）；`~/.dsh/memory-context/claims/x-cb895b2b97aef070.json` = `{kind:"rule", scopeKey:"w:e:/Workplace/extension/dsh/dsh-compress-memory-container", state:"observed", text:"提交前必须跑测试。", support:[{episode:"ep-fc5d77df", quote:"提交前必须跑测试。", seq:9}]}`；`manifest.json` = `{version:1, schemaVersion:1, schema:"dsh-kifuin/memory-store@1", user:"owner", counts.claims:1, files:1, bytes:398, checksums:{"claims/x-cb895b2b97aef070.json":"4cfcb90f…"}, createdAt/updatedAt:1798032240918}` —— **A+B 的写路径在真实 profile 成立**（不再依赖 longmemory 包）。
+- Outcome: 写库真机打通；**召回注入的真机「命中→模型看见」还在验**（下一句新会话）；设置页 UI 被用户纠偏见 entry 6。
+
+## 6. 用户纠正（D-123）：设置页不要状态面板；信息归属
+
+- Saw: 用户截图设置页顶部（lead 改文案 + 自动写入记忆 + 自动召回 + 上次召回 + 上次提取），说「你怎么开始把 UI 面板也做上去了？这个信息展示面板不要放在设置上面。你这个信息是全局性质的信息，还是某个会话或者某个工作区的信息呢？」
+- Decided/承认：UI 变更是我未要求的自加（可观测目的）；且把全局策略与会话级结果混着放。回退：`client.js` 移除顶部**整块**状态行（自动写入记忆 / 自动召回 / 上次召回 / 上次提取）并恢复 v1.8 原 lead 文案——设置页只留设置；`state` API 的 `recall`/`lastRecall`/`memoryAuto`/`lastExtraction` 保留供诊断。归属写进 design 12 §6 + README：policy 全局（`context-forge.json`）；计数/游标/已注入 = 每会话（`memory-auto/<sid>` / `recall/<sid>` / `auto/<sid>`）；claim 库全局一份、scopeKey 是工作区/全局归属；`extract-last.json` / `recall-last.json` 是全局 last-writer-wins 的"上次运行结果"（谁最后跑谁覆盖），不代表某会话/工作区，不展示。
+- Did: 改 `client.js`、`README.md`、`docs/design/12-自包含与召回注入.md`（§6 D-123）；版本 0.1.2（发布/升级验证见下）。
+- Evidence: `npm test` → tests 198 pass / fail 0。
+- Outcome: 代码回退完成；发布/升级后 DOM 复核待补。
