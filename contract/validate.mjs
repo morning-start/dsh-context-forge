@@ -17,6 +17,7 @@ import {
   PRECONDITION_CHECKS,
   SETTLED_BY,
   BUDGET_OWNERS,
+  DIGEST_ROLES,
   REQUIRED,
 } from "./names.mjs";
 import { eventText, normalizeText } from "./session-log.mjs";
@@ -356,7 +357,7 @@ export function validateDigest(digest) {
       requiredFields(errors, item, "digestItem", at);
       if (!Number.isInteger(item.seq) || item.seq < 0) errors.push({ path: `${at}.seq`, code: "digest/item", message: "item.seq must be a non-negative integer" });
       else if (covers && (item.seq < covers.startSeq || item.seq > covers.endSeq)) errors.push({ path: `${at}.seq`, code: "digest/coverage", message: `item.seq ${item.seq} is outside digest.covers [${covers.startSeq}, ${covers.endSeq}]` });
-      if (item.role !== "failure" && item.role !== "user") errors.push({ path: `${at}.role`, code: "digest/item", message: "item.role must be failure|user" });
+      if (typeof item.role !== "string" || !DIGEST_ROLES.includes(item.role)) errors.push({ path: `${at}.role`, code: "digest/item", message: `item.role must be one of ${DIGEST_ROLES.join("|")}` });
       if (typeof item.text !== "string" || item.text.trim() === "") errors.push({ path: `${at}.text`, code: "digest/item", message: "item.text must be non-empty" });
       if (typeof item.reason !== "string" || item.reason.trim() === "") errors.push({ path: `${at}.reason`, code: "digest/item", message: "item.reason must be non-empty" });
       if (item.ref !== undefined) {
@@ -369,6 +370,28 @@ export function validateDigest(digest) {
         if (!okRef) errors.push({ path: `${at}.ref`, code: "digest/ref", message: "item.ref must be {edgeId?,nodeId?} with non-empty string ids (at least one)" });
       }
     });
+  }
+  // v1.6-b retention（可选）：这次声明「必须保留哪些类」+ 一份和 items 对得上的计数账。
+  if (digest.retention !== undefined) {
+    const ret = digest.retention;
+    const isRole = (x) => typeof x === "string" && DIGEST_ROLES.includes(x);
+    const reqOk = isObject(ret) && Array.isArray(ret.required) && ret.required.every(isRole) && new Set(ret.required).size === ret.required.length;
+    if (!reqOk) errors.push({ path: "retention.required", code: "digest/retention", message: `retention.required must be an array of distinct roles from ${DIGEST_ROLES.join("|")}` });
+    const countsOk = isObject(ret) && isObject(ret.counts) && Object.keys(ret.counts).every(isRole) && Object.values(ret.counts).every((v) => Number.isInteger(v) && v >= 0);
+    if (!countsOk) {
+      errors.push({ path: "retention.counts", code: "digest/retention", message: "retention.counts must be an object mapping roles to non-negative integers" });
+    } else if (Array.isArray(digest.items)) {
+      const actual = {};
+      for (const it of digest.items) if (isObject(it) && typeof it.role === "string" && DIGEST_ROLES.includes(it.role)) actual[it.role] = (actual[it.role] ?? 0) + 1;
+      for (const role of DIGEST_ROLES) {
+        const claimed = ret.counts[role] ?? 0;
+        const got = actual[role] ?? 0;
+        if (claimed !== got) errors.push({ path: `retention.counts.${role}`, code: "digest/retention", message: `retention.counts.${role}=${claimed} does not match the actual items count ${got}` });
+      }
+      if (reqOk) for (const role of ret.required) {
+        if ((ret.counts[role] ?? 0) < 1) errors.push({ path: "retention.required", code: "digest/retention", message: `required role "${role}" has count 0` });
+      }
+    }
   }
   return result(errors);
 }

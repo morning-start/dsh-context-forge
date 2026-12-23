@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { defineCompressionAlgorithm, defineMemoryAlgorithm, validateAlgorithmDescriptor, ContractError } from "../contract/provider.mjs";
 import { createRegistry } from "../contract/registry.mjs";
 import { resolveSelection, defaultSelection } from "../contract/selection.mjs";
-import { checkCompressionConformance, checkMemoryConformance } from "../contract/conformance.mjs";
+import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance } from "../contract/conformance.mjs";
 import { validate } from "../contract/validate.mjs";
 import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "../algorithms/index.mjs";
 
@@ -163,4 +163,33 @@ test("一致性 v1.6：内置 digest 的 covers 落在 sample.events 内；cover
 
   const wrongItem = { ...base, run: (s) => { const d = structuredClone(base.run(s)); d.covers = { startSeq: 1, endSeq: 1 }; return d; } };
   assert.ok(checkCompressionConformance(wrongItem, sample).errors.some((e) => e.code === "digest/coverage"), "item.seq=2 不在 covers [1,1] 里");
+});
+
+test("provider v1.6-b：guarantees 必须是 DIGEST_ROLES 的互异子集（仅压缩）", () => {
+  const base = { id: "g-test", version: 1, title: "x", run: () => ({}), deterministic: true, usesModel: false };
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, guarantees: ["failure", "user"] }).ok, true);
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, guarantees: [] }).ok, true);
+  for (const bad of [["nope"], ["failure", "failure"], "failure", [1]]) {
+    const r = validateAlgorithmDescriptor("compression", { ...base, guarantees: bad });
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.ok(r.errors.some((e) => e.path === "guarantees"), JSON.stringify(r.errors));
+  }
+});
+
+test("保真一致性 v1.6-b：声明的 guarantees 在样本存在时必须至少有一条对应 role 的项；缺失 → conformance/retention-missing", () => {
+  const ffe = REGISTRY.select("compression", "failure-first-extractive");
+  const sample = compSample();
+  const ok = checkRetentionConformance(ffe, sample, { failure: 1, user: 1 });
+  assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+  const ucf = REGISTRY.select("compression", "user-constraint-first");
+  assert.equal(checkRetentionConformance(ucf, sample, { user: 1 }).ok, true);
+  const liar = { ...ffe, guarantees: ["constraint"], run: (s) => ffe.run(s) };
+  const r = checkRetentionConformance(liar, sample, { constraint: 2 });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.missing, ["constraint"]);
+  assert.equal(r.errors[0].code, "conformance/retention-missing");
+  assert.equal(checkRetentionConformance(liar, sample, { constraint: 0 }).ok, true, "期望为 0（样本没有该类）不红");
+  assert.equal(checkRetentionConformance(liar, sample).ok, false, "不传 expectations → 每个 guarantee 当作存在");
+  const thrower = { ...ffe, guarantees: ["user"], run: () => { throw new Error("boom"); } };
+  assert.ok(checkRetentionConformance(thrower, sample, { user: 1 }).errors.some((e) => e.code === "conformance/throw"));
 });

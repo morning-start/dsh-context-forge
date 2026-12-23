@@ -20,7 +20,7 @@ npm run contract                            # 契约目录：版本、形状、�
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
-| ① 完成契约 | ✅ v1.6 | 14 形状 / 9 枚举 / 62 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`（覆盖区间）与 `digestItem.ref`（图出处） |
+| ① 完成契约 | ✅ v1.6 | 14 形状 / 10 枚举 / 64 码；端口 `provider.mjs`、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`（覆盖区间）+ `digestItem.ref`（图出处）+ `digestItem.role` 六类 + `guarantees`/`retention` 重注入契约 |
 | ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）与 LCR（记忆）已按端口定义并注册进 `REGISTRY`；默认选择 = 各取排序第一个 |
 | ③ 多个算法、用户自选 | 🟡 机制就绪、还没有第三方实现 | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory}, reg)`；验收用 `conformance.mjs` |
 
@@ -29,7 +29,7 @@ npm run contract                            # 契约目录：版本、形状、�
 本仓现在同时是一个 DSH bundle：`package.json` 里有 `dsh.bundle.patch`（`cordis.patch.yml`）与 `dsh.client`；
 Host 半边（`index.js`）注册 `POST /compress-memory-container/api`，Client 半边（`client.js`）往 `settings.section` 注册一节「压缩与记忆」。
 
-- **页面**：上面「压缩算法」、下面「记忆算法」，两组分开；每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明。
+- **页面**：上面「压缩算法」、下面「记忆算法」，两组分开；每张卡有 标题 / id / 确定性·是否调模型 / 一句话介绍 / **擅长** / 详细说明；压缩算法还显示**保证保留**（`guarantees` → 「失败教训 · 用户原话」）与自动触发阀位。
 - **推荐**：只有描述符里写了 `pairedWith` 的成套算法才显示「★ 推荐搭配：…」——今天只有 FFE ↔ LCR 这一对；
   `user-constraint-first` 与 `rule-recency-recall` 是普通算法，没有推荐，只展示擅长。
 - **保存**：选择写入 `<DSH_HOME>/compress-memory-container.json`（`{version:1, selection:{compression, memory}}`）；「恢复默认」删掉它。

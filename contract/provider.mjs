@@ -15,6 +15,8 @@
  *
  * 校验失败一律抛 ContractError（code: provider/invalid，path 指到字段）。
  */
+import { DIGEST_ROLES } from "./names.mjs";
+
 export const PROVIDER_KINDS = Object.freeze(["compression", "memory"]);
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -85,6 +87,12 @@ export function validateAlgorithmDescriptor(kind, def) {
       if (at.growthFloorTokens !== undefined && (!Number.isInteger(at.growthFloorTokens) || at.growthFloorTokens < 0)) {
         bad("autoTrigger.growthFloorTokens", "autoTrigger.growthFloorTokens must be a non-negative integer when present");
       }
+    }
+  }
+  // v1.6-b：压缩算法可以声明它保证「至少保一条」的 digest 角色（重注入契约的机读版）。
+  if (kind === "compression" && d.guarantees !== undefined) {
+    if (!Array.isArray(d.guarantees) || d.guarantees.some((x) => typeof x !== "string" || !DIGEST_ROLES.includes(x)) || new Set(d.guarantees).size !== d.guarantees.length) {
+      bad("guarantees", `guarantees must be an array of distinct digest roles (${DIGEST_ROLES.join("|")}) when present`);
     }
   }
   return { ok: errors.length === 0, errors };

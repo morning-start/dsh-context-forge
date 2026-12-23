@@ -54,6 +54,14 @@
     "budgetOwners": [
       "compact",
       "memory"
+    ],
+    "digestRoles": [
+      "goal",
+      "constraint",
+      "failure",
+      "unverified",
+      "decision",
+      "user"
     ]
   },
   "required": {
@@ -176,6 +184,7 @@
     "digest/source",
     "digest/coverage",
     "digest/ref",
+    "digest/retention",
     "recall/query",
     "recall/hits",
     "recall/hit",
@@ -192,6 +201,7 @@
     "conformance/scope-leak",
     "conformance/cite-unknown",
     "conformance/covers-out-of-range",
+    "conformance/retention-missing",
     "auto/policy",
     "provider/pair-unresolved",
     "storage/write-failed",

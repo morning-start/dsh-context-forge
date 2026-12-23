@@ -55,6 +55,17 @@ export const SETTLED_BY = Object.freeze(["turn-stopping", "build", "manual"]);
 /** 注入预算的归属方。两侧各有一个今天互不相认的预算（`longmemory:plugin.mjs:158` = 500）。 */
 export const BUDGET_OWNERS = Object.freeze(["compact", "memory"]);
 
+/**
+ * digestItem 的角色（封闭集）。v1.6-b：由 failure|user 扩成六类（借 gokifu 的「重注入契约」：哪些东西该保）。
+ *   goal       根目标（首条 user 消息）
+ *   constraint 用户/系统声明的逐字约束
+ *   failure    失败边 / 报错原文（带 seq / edge）
+ *   unverified 跑了但无外部信号（未验证）
+ *   decision   已确认的事实 / 已定的方案
+ *   user       兜底：真人 user 原话
+ */
+export const DIGEST_ROLES = Object.freeze(["goal", "constraint", "failure", "unverified", "decision", "user"]);
+
 /** 校验错误码。每个都对应一条能红的用例。 */
 export const ERROR_CODES = Object.freeze([
   "graph/version",
@@ -95,6 +106,7 @@ export const ERROR_CODES = Object.freeze([
   "digest/source",
   "digest/coverage",
   "digest/ref",
+  "digest/retention",
   "recall/query",
   "recall/hits",
   "recall/hit",
@@ -111,6 +123,7 @@ export const ERROR_CODES = Object.freeze([
   "conformance/scope-leak",
   "conformance/cite-unknown",
   "conformance/covers-out-of-range",
+  "conformance/retention-missing",
   "auto/policy",
   "provider/pair-unresolved",
   "storage/write-failed",
@@ -158,6 +171,7 @@ export function closedSet() {
       preconditionChecks: [...PRECONDITION_CHECKS],
       settledBy: [...SETTLED_BY],
       budgetOwners: [...BUDGET_OWNERS],
+      digestRoles: [...DIGEST_ROLES],
     },
     required: Object.fromEntries(
       Object.entries(REQUIRED).map(([shape, fields]) => [shape, [...fields]]),

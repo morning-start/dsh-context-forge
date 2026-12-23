@@ -61,6 +61,8 @@ export function buildCatalog(registry, { selection = null } = {}) {
     if (kind === "compression") {
       const eff = effectivePressureThreshold(DEFAULT_AUTO_POLICY, d);
       entry.autoTrigger = { pressureThreshold: eff.pressureThreshold, source: eff.source };
+      // v1.6-b：保证保留的角色类（没有就是空数组）
+      entry.guarantees = Array.isArray(d.guarantees) ? [...d.guarantees] : [];
     }
     return entry;
   };

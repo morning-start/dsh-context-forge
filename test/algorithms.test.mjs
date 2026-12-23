@@ -172,3 +172,25 @@ test("validateDigest v1.6：covers 形状/范围；item.seq 出界 → digest/co
     assert.ok(validateDigest({ ...base, items: [{ ...base.items[0], ref }] }).errors.some((e) => e.code === "digest/ref"), JSON.stringify(ref));
   }
 });
+
+test("validateDigest v1.6-b：role 扩成六类；retention 形状/计数对账/required≥1", () => {
+  const base = {
+    algorithm: "x", version: 1, episode: "ep-abcdefgh", budgetTokens: 100, tokensEstimate: 10,
+    items: [{ seq: 1, role: "goal", text: "g", reason: "r" }, { seq: 2, role: "constraint", text: "c", reason: "r" }],
+    dropped: { failures: [], users: [], count: 0 },
+  };
+  assert.equal(validateDigest(base).ok, true, JSON.stringify(validateDigest(base).errors));
+  for (const role of ["goal", "constraint", "failure", "unverified", "decision", "user"]) {
+    assert.equal(validateDigest({ ...base, items: [{ seq: 1, role, text: "t", reason: "r" }] }).ok, true, role);
+  }
+  assert.ok(validateDigest({ ...base, items: [{ seq: 1, role: "summary", text: "t", reason: "r" }] }).errors.some((e) => e.code === "digest/item"));
+  const good = { ...base, retention: { required: ["goal", "constraint"], counts: { goal: 1, constraint: 1 } } };
+  assert.equal(validateDigest(good).ok, true, JSON.stringify(validateDigest(good).errors));
+  const badCount = validateDigest({ ...base, retention: { required: ["goal"], counts: { goal: 2, constraint: 1 } } });
+  assert.ok(badCount.errors.some((e) => e.code === "digest/retention"));
+  const zero = validateDigest({ ...base, retention: { required: ["goal", "failure"], counts: { goal: 1, constraint: 1 } } });
+  assert.ok(zero.errors.some((e) => e.code === "digest/retention" && /count 0/.test(e.message)), JSON.stringify(zero.errors));
+  assert.ok(validateDigest({ ...base, retention: { required: "goal", counts: {} } }).errors.some((e) => e.code === "digest/retention"));
+  assert.ok(validateDigest({ ...base, retention: { required: ["nope"], counts: {} } }).errors.some((e) => e.code === "digest/retention"));
+  assert.ok(validateDigest({ ...base, retention: { required: ["goal"], counts: { goal: 1, bogus: 0 } } }).errors.some((e) => e.code === "digest/retention"));
+});

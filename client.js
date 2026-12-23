@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
     const React = require("react");
     const h = React.createElement;
     const API = "/compress-memory-container/api";
+    const ROLE_LABELS = { goal: "目标", constraint: "约束", failure: "失败教训", unverified: "未验证", decision: "已定结论", user: "用户原话" };
 
     const CSS = [
       ".cmc-root{color:inherit;font-size:13px;line-height:1.55}",
@@ -42,6 +43,7 @@ window.__ModuleLoader__.load({
       ".cmc-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
       ".cmc-summary{margin:0}",
       ".cmc-bestfor{font-size:12px;opacity:.8}",
+      ".cmc-guarantees{font-size:12px;opacity:.8}",
       ".cmc-trigger{font-size:12px;opacity:.8}",
       ".cmc-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
       ".cmc-desc{font-size:12px;opacity:.72}",
@@ -86,6 +88,7 @@ window.__ModuleLoader__.load({
         ),
         h("div", { className: "cmc-summary" }, algo.summary),
         algo.bestFor && algo.bestFor.length ? h("div", { className: "cmc-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
+        algo.guarantees && algo.guarantees.length ? h("div", { className: "cmc-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
         algo.autoTrigger ? h("div", { className: "cmc-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
         algo.recommendation ? h("div", { className: "cmc-rec" }, "★ " + algo.recommendation.text) : null,
         algo.description ? h("div", { className: "cmc-desc" }, algo.description) : null,

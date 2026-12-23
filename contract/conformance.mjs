@@ -101,3 +101,35 @@ export function checkMemoryConformance(provider, sample) {
   });
   return { ok: errors.length === 0, errors };
 }
+/**
+ * 保真一致性（v1.6-b，借 gokifu 的「重注入契约」）：provider 声明的 guarantees 是「至少保一条」的下限。
+ * expectations = 样本里**确实存在**的各类数量（>0 即存在）；对每个 declared guarantee：
+ *   expectations[role] > 0 且 digest.items 里没有该 role 的项 → conformance/retention-missing。
+ * 省略 expectations 时，把每个 guarantee 都当作「样本里存在」（=1）。
+ * @param {any} provider
+ * @param {{events:any[], graph?:any, episode:string, budgetTokens?:number}} sample
+ * @param {{[role:string]:number}|null} [expectations]
+ * @returns {{ok:boolean, errors:{code:string,path:string,message:string}[], guaranteed:string[], missing:string[]}}
+ */
+export function checkRetentionConformance(provider, sample, expectations = null) {
+  const errors = [];
+  const guarantees = Array.isArray(provider?.guarantees) ? provider.guarantees : [];
+  let digest;
+  try {
+    digest = provider.run(sample);
+  } catch (error) {
+    return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }], guaranteed: guarantees, missing: [] };
+  }
+  const exp = expectations ?? Object.fromEntries(guarantees.map((g) => [g, 1]));
+  const items = Array.isArray(digest?.items) ? digest.items : [];
+  const countOf = (role) => items.filter((it) => it && it.role === role).length;
+  const missing = [];
+  for (const g of guarantees) {
+    const need = Number(exp?.[g] ?? 0);
+    if (need > 0 && countOf(g) === 0) missing.push(g);
+  }
+  if (missing.length > 0) {
+    errors.push({ code: "conformance/retention-missing", path: "items", message: `declared guarantees missing from digest items: ${missing.join(", ")}` });
+  }
+  return { ok: errors.length === 0, errors, guaranteed: guarantees, missing };
+}

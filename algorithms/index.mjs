@@ -33,6 +33,7 @@ export const BUILTIN = Object.freeze({
       deterministic: true,
       usesModel: false,
       lossless: false,
+      guarantees: ["failure", "user"],
       run: compressionFailureFirst.compressSession,
     }),
     defineCompressionAlgorithm({
@@ -45,6 +46,7 @@ export const BUILTIN = Object.freeze({
       deterministic: true,
       usesModel: false,
       lossless: false,
+      guarantees: ["user"],
       run: compressionUserFirst.compressUserConstraintFirst,
     }),
   ]),

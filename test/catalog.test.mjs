@@ -109,3 +109,11 @@ test("目录里每个压缩算法都带「自动触发阀位」：没有自带�
   const custom = buildCatalog(reg);
   assert.deepEqual(custom.sections[0].algorithms[0].autoTrigger, { pressureThreshold: 0.42, source: "algorithm" });
 });
+
+test("目录 v1.6-b：压缩算法带 guarantees（FFE=[failure,user]、UCF=[user]）；记忆算法没有该字段", () => {
+  const cat = buildCatalog(REGISTRY);
+  const ffe = cat.sections[0].algorithms.find((a) => a.id === "failure-first-extractive");
+  assert.deepEqual(ffe.guarantees, ["failure", "user"]);
+  assert.deepEqual(cat.sections[0].algorithms.find((a) => a.id === "user-constraint-first").guarantees, ["user"]);
+  for (const a of cat.sections[1].algorithms) assert.equal(a.guarantees, undefined);
+});
