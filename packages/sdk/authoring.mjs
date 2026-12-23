@@ -28,7 +28,7 @@ const KINDS = Object.freeze(["compression", "memory", "extraction"]);
 
 /**
  * @param {{name:string, compression?:any[], memory?:any[], extraction?:any[]}} input
- * @returns {{name:string, apply:(ctx:any)=>any}}
+ * @returns {{name:string, apply:(ctx:any)=>any, providers:{compression:any[], memory:any[], extraction:any[]}}}
  */
 export function defineAlgorithmPlugin(input = {}) {
   const pluginName = input?.name;
@@ -90,7 +90,16 @@ export function defineAlgorithmPlugin(input = {}) {
     return undefined;
   }
 
-  return Object.freeze({ name: pluginName, apply });
+  // v1.9：额外暴露 providers（按 kind 的已校验描述符）—— 给 conformance CLI / 测试用；DSH 只读 name/apply。
+  const byKind = { compression: [], memory: [], extraction: [] };
+  for (const spec of specs) byKind[spec.kind].push(spec.def);
+  const providers = Object.freeze({
+    compression: Object.freeze(byKind.compression),
+    memory: Object.freeze(byKind.memory),
+    extraction: Object.freeze(byKind.extraction),
+  });
+
+  return Object.freeze({ name: pluginName, apply, providers });
 }
 
 export default { defineAlgorithmPlugin };

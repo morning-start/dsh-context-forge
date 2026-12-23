@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { handleApi, selectionPath, readSavedSelection } from "../plugin/api.mjs";
 import { createRoute, API_PATH } from "../plugin/route.mjs";
 import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
 
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmc-home-"));
 
@@ -149,4 +150,62 @@ test("save v1.8：保留 autoPolicy/memoryAuto；extraction:null 显式关闭；
   assert.deepEqual(disk.memoryAuto, { afterTurns: 3 }, "save 不清掉 memoryAuto");
   const st2 = handleApi({ action: "state" }, { home, registry: REGISTRY });
   assert.equal("extraction" in st2.body.selection, false, "关闭后 state 不再补默认");
+});
+
+test("A1 reset：只清 selection，memoryAuto / recall / autoPolicy 保留；partial autoPolicy 被接受；state 带 autoPolicy", () => {
+  const home = tmpHome();
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({
+    version: 1,
+    selection: { compression: "user-constraint-first", memory: "rule-recency-recall" },
+    autoPolicy: { enabled: false },
+    memoryAuto: { afterTurns: 3 },
+    recall: { limit: 2 },
+  }));
+  const st = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal(st.body.autoPolicy.enabled, false, "partial autoPolicy 与默认合并");
+  assert.equal(st.body.autoPolicy.defaultPressureThreshold, DEFAULT_AUTO_POLICY.defaultPressureThreshold);
+  const reset = handleApi({ action: "reset" }, { home, registry: REGISTRY });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.saved, false);
+  assert.deepEqual(reset.body.selection, { ...DEFAULT_SELECTION });
+  const disk = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
+  assert.equal("selection" in disk, false, "reset 清掉 selection");
+  assert.deepEqual(disk.autoPolicy, { enabled: false }, "reset 保留 autoPolicy 原样");
+  assert.deepEqual(disk.memoryAuto, { afterTurns: 3 }, "reset 保留 memoryAuto");
+  assert.deepEqual(disk.recall, { limit: 2 }, "reset 保留 recall");
+  assert.equal(reset.body.memoryAuto.afterTurns, 3);
+  assert.equal(reset.body.recall.limit, 2);
+});
+
+test("A2 savePolicy：部分 patch 合并默认并落盘，保留 selection 与其它字段；非法值 400 且不落盘；未知字段拒绝", () => {
+  const home = tmpHome();
+  handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
+  const ok = handleApi({ action: "savePolicy", policy: { autoPolicy: { enabled: false, timeoutMs: 15000, modelAlgorithmsAllowed: true }, memoryAuto: { afterTurns: 4 }, recall: { budgetTokens: 120, limit: 2 } } }, { home, registry: REGISTRY });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.autoPolicy.enabled, false);
+  assert.equal(ok.body.autoPolicy.timeoutMs, 15000);
+  assert.equal(ok.body.autoPolicy.maxPerSession, DEFAULT_AUTO_POLICY.maxPerSession, "缺的字段与默认合并");
+  assert.equal(ok.body.memoryAuto.afterTurns, 4);
+  assert.equal(ok.body.memoryAuto.afterSteps, 100);
+  assert.equal(ok.body.recall.budgetTokens, 120);
+  const disk = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
+  assert.equal(disk.selection.compression, "user-constraint-first", "savePolicy 不动 selection");
+  assert.equal(disk.autoPolicy.timeoutMs, 15000);
+  assert.equal(disk.memoryAuto.afterTurns, 4);
+
+  const bad = handleApi({ action: "savePolicy", policy: { autoPolicy: { timeoutMs: -1 } } }, { home, registry: REGISTRY });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error.code, "auto/policy");
+  assert.equal(bad.body.error.path, "timeoutMs");
+  const badRecall = handleApi({ action: "savePolicy", policy: { recall: { budgetTokens: 0 } } }, { home, registry: REGISTRY });
+  assert.equal(badRecall.status, 400);
+  assert.equal(badRecall.body.error.code, "recall/policy");
+  const unknown = handleApi({ action: "savePolicy", policy: { nope: true } }, { home, registry: REGISTRY });
+  assert.equal(unknown.status, 400);
+  assert.equal(unknown.body.error.code, "policy/unknown");
+  const notObject = handleApi({ action: "savePolicy" }, { home, registry: REGISTRY });
+  assert.equal(notObject.status, 400);
+  const disk2 = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
+  assert.equal(disk2.autoPolicy.timeoutMs, 15000, "坏请求不改盘");
+  assert.equal(disk2.recall.budgetTokens, 120);
 });

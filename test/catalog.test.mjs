@@ -93,7 +93,7 @@ test("四个内置算法都过一致性检查（新加的两个也一样）", as
   ];
   const memSample = { claims, query: "提交前必须跑测试", scopeKey: "w:e:/a", budgetTokens: 300, limit: 5, now: 1_800_000_000_000 };
   for (const id of REGISTRY.ids("memory")) {
-    const r = checkMemoryConformance(REGISTRY.select("memory", id), memSample);
+    const r = await checkMemoryConformance(REGISTRY.select("memory", id), memSample);
     assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
   }
 });

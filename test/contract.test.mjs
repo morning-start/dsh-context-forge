@@ -88,7 +88,7 @@ test("selection：形状校验 → 解析出描述符；未知 id 是 selection/
 test("一致性子集：内置压缩/记忆提供方在自己的样本上全过", async () => {
   const c = await checkCompressionConformance(REGISTRY.select("compression", "failure-first-extractive"), compSample());
   assert.equal(c.ok, true, JSON.stringify(c.errors));
-  const m = checkMemoryConformance(REGISTRY.select("memory", "lexical-claim-recall"), memSample());
+  const m = await checkMemoryConformance(REGISTRY.select("memory", "lexical-claim-recall"), memSample());
   assert.equal(m.ok, true, JSON.stringify(m.errors));
 });
 
@@ -106,10 +106,10 @@ test("一致性会红：不确定 / 抛错 / 篡改引文 / 跨作用域泄漏 /
 
   const mem = REGISTRY.select("memory", "lexical-claim-recall");
   const leaky = { ...mem, run: (s) => ({ ...mem.run(s), hits: [{ rank: 1, claimId: "c2", kind: "preference", score: 1, text: "x", cite: { episode: "ep-bbbbbbbb", seq: 14, quote: "download failed 时不要重试" } }] }) };
-  assert.ok(checkMemoryConformance(leaky, memSample()).errors.some((e) => e.code === "conformance/scope-leak"));
+  assert.ok((await checkMemoryConformance(leaky, memSample())).errors.some((e) => e.code === "conformance/scope-leak"));
 
   const badCite = { ...mem, run: (s) => { const r = mem.run(s); r.hits = [{ ...r.hits[0], claimId: "ghost", cite: { episode: "ep-00000000", seq: 1, quote: "x" } }]; return r; } };
-  assert.ok(checkMemoryConformance(badCite, memSample()).errors.some((e) => e.code === "conformance/cite-unknown"));
+  assert.ok((await checkMemoryConformance(badCite, memSample())).errors.some((e) => e.code === "conformance/cite-unknown"));
 });
 
 test("第三个算法可按同一契约注册并被用户选中（机制存在，默认不变）", () => {

@@ -82,7 +82,7 @@ test("rename：旧配置文件在新文件不存在时仍被读到（selection /
   assert.equal(readAutoPolicy(home).enabled, true);
 });
 
-test("rename：save 写新配置 context-forge.json、删旧配置文件、保留其它字段；reset 新旧一起删", () => {
+test("rename：save 写新配置 context-forge.json、删旧配置文件、保留其它字段；reset 只清 selection（其它字段保留）", () => {
   const home = tmpHome();
   fs.writeFileSync(legacyConfigPath(home), JSON.stringify({
     version: 1,
@@ -103,7 +103,11 @@ test("rename：save 写新配置 context-forge.json、删旧配置文件、保�
   fs.writeFileSync(legacyConfigPath(home), JSON.stringify({ version: 1, selection: { compression: "failure-first-extractive", memory: "lexical-claim-recall" } }));
   const reset = handleApi({ action: "reset" }, { home, registry: REGISTRY });
   assert.equal(reset.status, 200);
-  assert.equal(fs.existsSync(configPath(home)), false, "reset 删新配置");
+  assert.ok(fs.existsSync(configPath(home)), "A1：reset 只清 selection → 还有其它字段时新配置保留");
+  const after = JSON.parse(fs.readFileSync(configPath(home), "utf8"));
+  assert.equal("selection" in after, false, "selection 已清");
+  assert.deepEqual(after.autoPolicy, { ...DEFAULT_AUTO_POLICY, enabled: false }, "reset 保留 autoPolicy");
+  assert.deepEqual(after.memoryAuto, { afterTurns: 3 }, "reset 保留 memoryAuto");
   assert.equal(fs.existsSync(legacyConfigPath(home)), false, "reset 也删旧配置");
 });
 

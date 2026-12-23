@@ -122,6 +122,21 @@ function eventsOf(session) {
   return [];
 }
 
+/** A3：写进每会话状态的「最近一次结果」摘要（不含整批 claims）。 */
+function resultSummary(res) {
+  return {
+    ok: res?.ok === true,
+    reason: Array.isArray(res?.reason) ? res.reason : res?.reason ?? null,
+    claims: Number(res?.claims ?? 0),
+    accepted: Number(res?.accepted ?? 0),
+    written: Number(res?.written ?? 0),
+    errors: Array.isArray(res?.errors) ? res.errors.length : 0,
+    ...(res?.error ? { error: String(res.error).slice(0, 300) } : {}),
+    ...(res?.storeAvailable === false ? { storeAvailable: false } : {}),
+    at: res?.at ?? null,
+  };
+}
+
 /**
  * @param {{home:string, registry:any, now?:()=>number, writeClaims?:Function|null, createStore?:Function|null, limit?:number, env?:any}} deps
  */
@@ -144,8 +159,8 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
 
     if (newEvents.length === 0) {
       // 没有新事件：也算一次成功的「记忆检查」→ 清零计数、游标不倒退（否则会在每个收尾反复触发）
-      saveMemoryAutoState(home, sid, applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }));
       const res = { ok: true, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), claims: 0, accepted: 0, written: 0, errors: [], reason, auto: true, elapsedMs: now() - started, at: now() };
+      saveMemoryAutoState(home, sid, { ...applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }), lastResult: resultSummary(res) });
       writeLastExtraction(home, res);
       return res;
     }
@@ -153,6 +168,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     const scopeKey = workspaceScopeKey(session?.header?.cwd);
     if (!scopeKey) {
       const res = { ok: false, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), scopeKey: null, claims: 0, accepted: 0, written: 0, errors: [], error: "缺少 workspace scope（session.header.cwd 为空）", reason, auto: true, elapsedMs: now() - started, at: now() };
+      saveMemoryAutoState(home, sid, { ...state0, lastResult: resultSummary(res) });
       writeLastExtraction(home, res);
       return res; // 失败不推进游标/计数
     }
@@ -190,8 +206,9 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
       at: now(),
     };
 
-    if (okAll) saveMemoryAutoState(home, sid, applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }));
-    // 失败：状态不动（计数保留、游标不动）
+    const nextState = okAll ? applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }) : state0;
+    // A3：成功/失败都记本会话最近一次结果（失败时计数/游标不动，只多一个诊断字段）
+    saveMemoryAutoState(home, sid, { ...nextState, lastResult: resultSummary(res) });
     writeLastExtraction(home, res);
     return res;
   }
@@ -221,12 +238,18 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
       const policy = readMemoryPolicy(home);
       if (policy.enabled !== true) return;
       state = tickMemoryCounter(state, "turns");
-      saveMemoryAutoState(home, sid, state);
       const sel = selectionOf();
       const providerId = sel?.extraction ?? null;
-      if (!providerId) return;
+      if (!providerId) {
+        saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "no-extraction-provider" } });
+        return;
+      }
       const due = memoryDue(state.sinceLast, { policy, now: now(), lastRunAt: state.lastRunAt });
-      if (!due.due) return;
+      if (!due.due) {
+        saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "not-due", sinceLast: state.sinceLast } });
+        return;
+      }
+      saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "due", reasons: due.reasons } });
       await runOnce({ session, sid, providerId, reason: due.reasons });
     } catch {
       /* never break turn stopping */

@@ -1,5 +1,5 @@
 {
-  "version": 1.8,
+  "version": 1.9,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -228,6 +228,16 @@
     "api/method-not-allowed",
     "api/bad-content-type",
     "api/bad-json",
-    "api/internal"
+    "api/internal",
+    "memory/policy",
+    "recall/policy",
+    "policy/unknown",
+    "memory/no-scope",
+    "memory/not-found",
+    "memory/not-visible",
+    "memory/invalid-state",
+    "memory/write-failed",
+    "memory/store-unavailable",
+    "store/busy"
   ]
 }

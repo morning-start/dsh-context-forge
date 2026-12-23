@@ -22,33 +22,38 @@
  *
  * 每一步（与 docs/design/05 §5 对齐）：
  *   next() → 只处理 kind==='enter' → 读 usage（真实值，缺→不压）→ tickStep/observeUsage → 读选择与自动策略 →
- *   shouldAutoCompress → 跑所选压缩算法 → validateDigest/verifyDigest → planSurfaceReplacement（surface 上选区间、
- *   工具配对平衡）→ 净省判定 → renderDigestMessage → session.append(replace) 原位替换 → 记账（sidecar）→
- *   原样返回 decision（本步新消息照常被宿主追加）。
- * v1.6（每段只摘一次）：`planSurfaceReplacement` 把头部之后的 digest 当已折叠边界 → 只压新增部分；
- *   digest 带 `covers:{startSeq,endSeq}`（= 本次替换区间）：算法给了就要等于 plan 的边界，没给由宿主补上。
- * v1.6-c：`algorithm.run` 的结果被 await（generative 的 run 允许 async）；verifyDigest 按 digest.mode 分轨。
+ *   shouldAutoCompress → 跑所选压缩算法（`plugin/compress-core.mjs`：同一实现也供手动工具用）→
+ *   validateDigest/verifyDigest → planSurfaceReplacement → 净省判定 → renderDigestMessage →
+ *   session.append(replace) 原位替换 → 记账（sidecar）→ 原样返回 decision（本步新消息照常被宿主追加）。
+ * v1.6（每段只摘一次）：只压 digest 之后的新增部分；digest 带 `covers`（算法给了就要等于 plan 边界，没给宿主补上）。
+ * v1.6-c：algorithm.run 的结果被 await（generative 的 run 允许 async）；verifyDigest 按 digest.mode 分轨。
+ * v1.9.4（A3/C1）：
+ *   · `lastDecision`（A3）：每次判定都写进每会话状态（`{at, reason, …}`）—— 没压也要有理由（除「策略显式关」
+ *     「usage 不可得」「不是 enter」三种既有约定不写状态外）；`status` 诊断命令读它；
+ *   · `timeoutMs` 真执行（C1）：超过策略里的 timeoutMs → abort + 返回具体原因，不改 surface；
+ *   · 真实 `elapsedMs` 进 `recordAutoRun`（旧版硬编码 0）；
+ *   · `compressNow(payload)`（C1）：手动「立即压缩一次」，**不过** 阈值/开关/模型闸门，仍走同一套校验与替换，
+ *     结果写 `lastManualOutcome`。
  * 任何异常 → 原样返回 next() 的 decision（自动压缩永远不许弄坏会话）。
  */
-import fs from "node:fs";
-import path from "node:path";
-
 import { DEFAULT_AUTO_POLICY, validateAutoPolicy, shouldAutoCompress, recordAutoRun } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
-import { middleTokens, digestBudgetTokens, netSaving } from "@morning-start/dsh-context-forge-sdk/contract/auto-range.mjs";
-import { planSurfaceReplacement } from "./surface-range.mjs";
-import { renderDigestMessage, renderDigestText, hasDigestMessage } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
-import { validateDigest, verifyDigest } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { effectiveSelection } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
-import { estimateTokens } from "@morning-start/dsh-context-forge-sdk/contract/tokens.mjs";
-import {
-  initialState, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, safeSessionId,
-} from "./auto-state.mjs";
+import { attemptCompression } from "./compress-core.mjs";
+import { initialState, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, safeSessionId } from "./auto-state.mjs";
 import { readConfigObject } from "./paths.mjs";
 
-/** 配置文件里的自动策略；没写/不合法 → 默认（开启，即 DEFAULT_AUTO_POLICY）。 @param {string} home */
+/**
+ * 配置文件里的自动策略；partial 与默认合并后校验；缺/坏 → 默认（开启）。
+ * （v1.9.4 起 partial 也接受：`{autoPolicy:{enabled:false}}` 以前会被校验整份失败而回默认开启。）
+ * @param {string} home
+ */
 export function readAutoPolicy(home) {
   const cfg = readConfigObject(home);
-  if (cfg && cfg.autoPolicy && validateAutoPolicy(cfg.autoPolicy).ok) return cfg.autoPolicy;
+  const raw = cfg && cfg.autoPolicy && typeof cfg.autoPolicy === "object" && !Array.isArray(cfg.autoPolicy) ? cfg.autoPolicy : null;
+  if (raw) {
+    const merged = { ...DEFAULT_AUTO_POLICY, ...raw };
+    if (validateAutoPolicy(merged).ok) return merged;
+  }
   return DEFAULT_AUTO_POLICY;
 }
 
@@ -56,16 +61,6 @@ export function readAutoPolicy(home) {
 export function readSelection(home, registry) {
   const cfg = readConfigObject(home);
   return effectiveSelection(registry, cfg?.selection ?? null).selection;
-}
-
-/** 读该会话的棋谱（compact 写的 sidecar）；没有就是 null（算法自己决定能不能工作）。 */
-function readGraph(home, sessionId) {
-  try {
-    const file = path.join(home, "chess-context", "sessions", safeSessionId(sessionId), "graph.json");
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
 }
 
 /** 从宿主 tokenMeter 读真实 usage；没有就 null。 */
@@ -86,12 +81,17 @@ function readUsageFromHost(ctx, payload) {
 
 /**
  * @param {{home:string, registry:any, ctx?:any, readUsage?:(payload:any)=>any, now?:()=>number, onCompressed?:(sessionId:string)=>any}} deps
- * @returns {(payload:any, next:()=>Promise<any>)=>Promise<any>}
+ * @returns {((payload:any, next:()=>Promise<any>)=>Promise<any>) & {compressNow:(payload:any)=>Promise<any>}}
  */
 export function createAutoPreStep({ home, registry, ctx = null, readUsage, now = () => Date.now(), onCompressed = null } = {}) {
   const usageReader = typeof readUsage === "function" ? readUsage : (payload) => readUsageFromHost(ctx, payload);
+  /** 给每会话状态加的「最近一次判定」字段（A3）。 */
+  const remember = (state, reason, extra = {}) => ({ ...state, lastDecision: { at: now(), reason, ...extra } });
+  // 这些结果按既有约定「只记步数、不计一次压缩（autoRuns 不变）」：
+  //   plan 选不出来 / 没东西可压 / 同 hash 已在 surface。
+  const NO_OUTCOME_REASONS = new Set(["plan-unavailable", "no-scoped-events", "no-events", "duplicate-digest", "cannot-apply"]);
 
-  return async function autoPreStep(payload, next) {
+  async function autoPreStep(payload, next) {
     const decision = await next();
     try {
       if (!decision || decision.kind !== "enter" || !Array.isArray(decision.messages)) return decision;
@@ -100,7 +100,7 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
       const sessionId = String(payload?.agent?.id ?? session?.id ?? "");
       if (!sessionId) return decision;
 
-      // 1) 真实 usage —— 读不到就不压（不估）
+      // 1) 真实 usage —— 读不到就不压（不估）；既有约定：也不写状态
       const usage = usageReader(payload);
       if (!usage || !Number.isFinite(usage.promptTokens) || !Number.isFinite(usage.windowTokens) || usage.windowTokens <= 0) return decision;
 
@@ -110,12 +110,13 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
 
       // 3) 策略与算法
       const policy = readAutoPolicy(home);
-      if (policy.enabled !== true) return decision; // 关着：连步数都不用记
+      if (policy.enabled !== true) return decision; // 关着：连步数都不用记（既有约定）
       const selection = readSelection(home, registry);
       let algorithm;
       try {
         algorithm = registry.select("compression", selection.compression);
       } catch {
+        persist(home, sessionId, remember(state, "selection-unknown"));
         return decision;
       }
 
@@ -131,7 +132,11 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         algorithmAutoTrigger: algorithm.autoTrigger ?? null,
       });
       if (!d.run) {
-        persist(home, sessionId, state);
+        persist(home, sessionId, remember(state, d.reason, {
+          pressureThreshold: d.pressureThreshold,
+          source: d.source,
+          usageRatio: Number((usage.promptTokens / usage.windowTokens).toFixed(4)),
+        }));
         return decision;
       }
 
@@ -143,114 +148,186 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
         events = null;
       }
       if (!Array.isArray(events) || events.length === 0) {
-        persist(home, sessionId, state);
+        persist(home, sessionId, remember(state, "no-events"));
         return decision;
       }
 
-      // 6) 在 session surface 上选可替换区间（实机：decision.messages 只是本步新消息，不能用来选）
-      const plan = planSurfaceReplacement(session, { keepRecentTurns: policy.keepRecentTurns });
-      if (!plan.ok) {
-        persist(home, sessionId, state);
-        return decision;
-      }
-
-      // 7) 跑算法 + 两道校验。只喂**将被替换的中段事件**（scope = plan.shadowedSeqs）：
-      //    digest 要代表要被压掉的内容。2026-12-23 实机首次触发时传的是全量 events → FFE 的"最近两条真人 user"
-      //    恰好是还留在 tail 里的 seq36/45 → digest 变成复读机；改成中段 scope 后才真在压中段。
-      const scope = new Set(plan.shadowedSeqs);
-      const scopedEvents = events.filter((e) => Number.isInteger(e?.seq) && scope.has(e.seq));
-      if (scopedEvents.length === 0) {
-        persist(home, sessionId, state);
-        return decision;
-      }
-      const graph = readGraph(home, sessionId);
-      const episode = `ep-${String(sessionId).replace(/^session-/, "").slice(0, 8)}`;
-      // v1.6-c：generative 的 run 可以返回 Promise → await 一次（extractive 的同步返回值 await 也无害）
-      const digest = await algorithm.run({
-        events: scopedEvents,
-        graph,
-        episode,
-        budgetTokens: digestBudgetTokens(usage.windowTokens),
-        now: now(),
+      // 6) 一次压缩尝试（选区间 + 取中段事件 + 跑算法/超时 + 校验 + 净省 + 原位替换）
+      const outcome = await attemptCompression({
+        home,
+        session,
+        sessionId,
+        algorithm,
+        events,
+        windowTokens: usage.windowTokens,
+        keepRecentTurns: policy.keepRecentTurns,
+        now,
+        timeoutMs: policy.timeoutMs,
       });
-      if (!digest || typeof digest !== "object") {
-        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-invalid" } });
-        persist(home, sessionId, state);
-        return decision;
-      }
-      // v1.6 covers：算法声明了就必须恰好等于我们要替换的边界；没声明（旧提供方）由宿主补上。
-      const covers = digest.covers === undefined ? { startSeq: plan.startSeq, endSeq: plan.endSeq } : digest.covers;
-      const coversOk = covers && covers.startSeq === plan.startSeq && covers.endSeq === plan.endSeq
-        && plan.shadowedSeqs.every((seq) => seq >= covers.startSeq && seq <= covers.endSeq);
-      const digestWithCovers = coversOk && digest.covers === undefined ? { ...digest, covers } : digest;
-      if (!coversOk || !validateDigest(digestWithCovers).ok || !verifyDigest(digestWithCovers, { events: scopedEvents }).ok) {
-        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: coversOk ? "digest-invalid" : "covers-mismatch" } });
-        persist(home, sessionId, state);
-        return decision;
-      }
-      if (!Array.isArray(digestWithCovers.items) || digestWithCovers.items.length === 0) {
-        // 中段里没有任何值得留下的东西（没有真人 user、没有 failure）→ 不换：只剩一个空头 digest 的"压缩"只会丢信息
-        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "digest-empty" } });
-        persist(home, sessionId, state);
-        return decision;
-      }
-      const digestMessage = renderDigestMessage(digestWithCovers);
-      if (hasDigestMessage(plan.messages, digestMessage.source.digestHash)) {
-        persist(home, sessionId, state);
-        return decision;
-      }
 
-      // 8) 净省判定（不净省 → 不改 surface）
-      const removedTokens = middleTokens(plan.middle);
-      const digestTokens = estimateTokens(renderDigestText(digestWithCovers));
-      const saved = netSaving({ removedTokens, digestTokens, windowTokens: usage.windowTokens });
-      if (!saved.ok) {
-        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "not-enough-net-saving", droppedTokens: saved.droppedTokens } });
-        persist(home, sessionId, state);
-        return decision;
-      }
-
-      // 9) 原位替换：append 一条带 surfaceOp replace 的 user/message —— 宿主唯一认的替换方式
-      //    （surface 折叠 nodes.splice(startIdx, endIdx-startIdx+1, newSeq) → H + digest + T；旧节点只从模型可见面消失，日志保留）
-      if (typeof session.append !== "function") {
-        persist(home, sessionId, state);
-        return decision;
-      }
-      try {
-        session.append("user/message", digestMessage, {
-          surfaceOp: { op: "replace", startSeq: plan.startSeq, endSeq: plan.endSeq },
-          sourceEventSeqs: [...plan.shadowedSeqs],
+      if (!outcome.ok) {
+        const decisionExtra = {
+          ...(outcome.planReason ? { planReason: outcome.planReason } : {}),
+          ...(outcome.error ? { error: outcome.error } : {}),
+          ...(Number.isFinite(outcome.elapsedMs) ? { elapsedMs: outcome.elapsedMs } : {}),
+          ...(Number.isFinite(outcome.droppedTokens) ? { droppedTokens: outcome.droppedTokens } : {}),
+          algorithm: selection.compression,
+        };
+        if (NO_OUTCOME_REASONS.has(outcome.reason)) {
+          persist(home, sessionId, remember(state, outcome.reason, decisionExtra));
+          return decision;
+        }
+        state = applyRunOutcome(state, {
+          benefit: false,
+          promptTokens: usage.promptTokens,
+          now: now(),
+          outcome: {
+            benefit: false,
+            reason: outcome.reason,
+            ...(Number.isFinite(outcome.droppedTokens) ? { droppedTokens: outcome.droppedTokens } : {}),
+          },
         });
-      } catch {
-        state = applyRunOutcome(state, { benefit: false, promptTokens: usage.promptTokens, now: now(), outcome: { benefit: false, reason: "apply-failed" } });
-        persist(home, sessionId, state);
+        persist(home, sessionId, remember(state, outcome.reason, decisionExtra));
         return decision;
       }
 
-      // 10) 记账：dropped 是按 estimate 口径的净省；benefit 还要求压后 ≤ targetRetention。
-      //     decision 原样返回 —— 本步新认领的 user 消息由宿主照常 append。
-      const outcome = recordAutoRun(policy, {
-        droppedTokens: saved.droppedTokens,
+      // 7) 记账：dropped 是按 estimate 口径的净省；benefit 还要求压后 ≤ targetRetention。
+      const outcomeRecord = recordAutoRun(policy, {
+        droppedTokens: outcome.droppedTokens,
         compressibleTokens: usage.promptTokens,
-        elapsedMs: 0,
+        elapsedMs: outcome.elapsedMs,
         previousNoBenefit: state.consecutiveNoBenefit,
-        resultingUsageRatio: (usage.promptTokens - saved.droppedTokens) / usage.windowTokens,
+        resultingUsageRatio: (usage.promptTokens - outcome.droppedTokens) / usage.windowTokens,
       });
       state = applyRunOutcome(state, {
-        benefit: outcome.benefit,
+        benefit: outcomeRecord.benefit,
         promptTokens: usage.promptTokens,
         now: now(),
-        digestHash: digestMessage.source.digestHash,
-        outcome: { benefit: outcome.benefit, droppedTokens: saved.droppedTokens, removedTokens, digestTokens, reasons: outcome.reasons, replacedSeqs: plan.shadowedSeqs, covers: digestWithCovers.covers ?? null },
+        digestHash: outcome.digestMessage.source.digestHash,
+        outcome: {
+          benefit: outcomeRecord.benefit,
+          droppedTokens: outcome.droppedTokens,
+          removedTokens: outcome.removedTokens,
+          digestTokens: outcome.digestTokens,
+          reasons: outcomeRecord.reasons,
+          replacedSeqs: outcome.plan.shadowedSeqs,
+          covers: outcome.digest.covers ?? null,
+        },
       });
-      persist(home, sessionId, state);
+      persist(home, sessionId, remember(state, "compressed", {
+        benefit: outcomeRecord.benefit,
+        reasons: outcomeRecord.reasons,
+        elapsedMs: outcome.elapsedMs,
+        mode: outcome.mode,
+        algorithm: selection.compression,
+      }));
       // v1.8：自动压缩成功 → 通知记忆自动触发器（压缩计数 +1；不影响压缩结果）
       try { if (typeof onCompressed === "function") onCompressed(sessionId); } catch { /* ignore */ }
       return decision;
     } catch {
       return decision;
     }
-  };
+  }
+
+  /**
+   * C1 · 手动「立即压缩一次」：不过阈值/开关/模型闸门；仍走同一套算法校验、净省与替换；失败不改 surface。
+   * @param {any} payload 形如 {agent:{id, session}}
+   */
+  async function compressNow(payload) {
+    const startedAt = Date.now();
+    try {
+      const session = payload?.agent?.session;
+      const sessionId = String(payload?.agent?.id ?? session?.id ?? "");
+      if (!session || !sessionId) return { ok: false, reason: "no-session", message: "没有当前会话" };
+      const policy = readAutoPolicy(home);
+      const selection = readSelection(home, registry);
+      let algorithm;
+      try {
+        algorithm = registry.select("compression", selection.compression);
+      } catch {
+        return { ok: false, reason: "selection-unknown", message: `未知压缩算法：${String(selection.compression)}` };
+      }
+      const usage = usageReader(payload);
+      if (!usage || !Number.isFinite(usage.promptTokens) || !usage.windowTokens) {
+        return { ok: false, reason: "usage-unknown", message: "还没有请求用量记录（先完成一轮对话再试）" };
+      }
+      let events = null;
+      try {
+        if (typeof session.snapshotEvents === "function") events = session.snapshotEvents();
+      } catch {
+        events = null;
+      }
+      if (!Array.isArray(events) || events.length === 0) return { ok: false, reason: "no-events", message: "会话还没有事件" };
+
+      const outcome = await attemptCompression({
+        home,
+        session,
+        sessionId,
+        algorithm,
+        events,
+        windowTokens: usage.windowTokens,
+        keepRecentTurns: policy.keepRecentTurns,
+        now,
+        timeoutMs: policy.timeoutMs,
+        manual: true,
+      });
+      const elapsedMs = Number.isFinite(outcome.elapsedMs) ? outcome.elapsedMs : Math.max(0, Date.now() - startedAt);
+      const summary = outcome.ok
+        ? {
+            at: now(),
+            ok: true,
+            reason: "compressed",
+            algorithm: selection.compression,
+            mode: outcome.mode,
+            removedTokens: outcome.removedTokens,
+            digestTokens: outcome.digestTokens,
+            droppedTokens: outcome.droppedTokens,
+            replacedSeqs: outcome.plan.shadowedSeqs,
+            covers: outcome.digest.covers ?? null,
+            elapsedMs,
+          }
+        : {
+            at: now(),
+            ok: false,
+            reason: outcome.reason,
+            algorithm: selection.compression,
+            ...(outcome.planReason ? { planReason: outcome.planReason } : {}),
+            ...(outcome.error ? { error: outcome.error } : {}),
+            elapsedMs,
+          };
+      try {
+        const st = loadAutoState(home, sessionId);
+        saveAutoState(home, sessionId, { ...st, lastManualOutcome: summary });
+      } catch { /* 记账失败不影响本次结果 */ }
+
+      if (!outcome.ok) {
+        return {
+          ok: false,
+          reason: outcome.reason,
+          ...(outcome.planReason ? { planReason: outcome.planReason } : {}),
+          ...(outcome.error ? { error: outcome.error } : {}),
+          elapsedMs,
+          algorithm: selection.compression,
+        };
+      }
+      return {
+        ok: true,
+        algorithm: selection.compression,
+        mode: outcome.mode,
+        removedTokens: outcome.removedTokens,
+        digestTokens: outcome.digestTokens,
+        droppedTokens: outcome.droppedTokens,
+        replacedSeqs: outcome.plan.shadowedSeqs,
+        covers: outcome.digest.covers ?? null,
+        elapsedMs,
+      };
+    } catch (error) {
+      return { ok: false, reason: "internal-error", error: String(error?.message ?? error) };
+    }
+  }
+
+  autoPreStep.compressNow = compressNow;
+  return autoPreStep;
 }
 
 function persist(home, sessionId, state) {
@@ -260,3 +337,5 @@ function persist(home, sessionId, state) {
     /* 记账失败不影响本步 */
   }
 }
+
+export default { createAutoPreStep, readAutoPolicy, readSelection, initialState, safeSessionId };

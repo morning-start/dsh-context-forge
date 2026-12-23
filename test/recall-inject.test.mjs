@@ -116,6 +116,9 @@ test("recall-inject：pre-step 注入带出处的 user 消息（选 LCR，scope 
 
   const st = JSON.parse(fs.readFileSync(recallStatePath(home, SID), "utf8"));
   assert.deepEqual([...st.injected].sort(), ["x-aaaaaaaaaaaaaaaa", "x-dddddddddddddddd"].sort());
+  assert.equal(st.last.hits, 2, "A3：每会话也记最近一次召回结果");
+  assert.equal(st.last.skipped, null);
+  assert.equal(st.last.sessionId, SID);
   const last = readLastRecall(home);
   assert.equal(last.ok, true);
   assert.equal(last.hits, 2);

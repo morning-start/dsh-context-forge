@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { createAutoPreStep, readAutoPolicy, readSelection } from "../plugin/auto-hook.mjs";
+import { createCompressTool } from "../plugin/compress-tool.mjs";
 import { loadAutoState, autoStatePath } from "../plugin/auto-state.mjs";
 import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-sdk/index.mjs";
 import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
@@ -381,6 +382,7 @@ test("model 算法不进自动通道：usesModel=true 的压缩算法在默认�
   const st = loadAutoState(home, SID);
   assert.equal(st.autoRuns, 0);
   assert.equal(st.stepsSinceLast, 1);
+  assert.equal(st.lastDecision.reason, "model-algorithm-not-allowed", "A3：没跑也要有每会话理由");
 });
 
 test("每压缩算法的增长闸接进钩子：autoTrigger.growthFloorTokens=500 时 grown 900 能过闸（全局闸 1000 会拦）", async () => {
@@ -477,4 +479,127 @@ test("v1.6-c：auto-hook 会 await generative 的 async run；概括句（非 qu
   const st = loadAutoState(home, SID);
   assert.equal(st.autoRuns, 1);
   assert.equal(st.lastOutcome.benefit, true);
+});
+
+/** C1：生成式 / usesModel 压缩器的假 digest（概括句，非逐字）。 */
+function fakeGenerativeDigest(s) {
+  return {
+    algorithm: "fake-model",
+    version: 1,
+    episode: s.episode,
+    budgetTokens: s.budgetTokens,
+    tokensEstimate: 20,
+    mode: "generative",
+    covers: { startSeq: 1, endSeq: 2 },
+    items: [{ seq: 1, role: "user", text: "概括：第一轮要求不动 app/ 与 examples/", reason: "paraphrase" }],
+    dropped: { failures: [], users: [], count: 0 },
+  };
+}
+
+function modelHome(policy) {
+  const home = homeWith(policy);
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({
+    version: 1,
+    selection: { compression: "fake-model", memory: "lexical-claim-recall" },
+    autoPolicy: { ...DEFAULT_AUTO_POLICY, ...policy },
+  }));
+  return home;
+}
+
+function modelRegistry(run) {
+  const ffe = REGISTRY.select("compression", "failure-first-extractive");
+  const model = { ...ffe, id: "fake-model", title: "调模型的生成压缩", deterministic: false, usesModel: true, mode: "generative", run };
+  return {
+    model,
+    reg: {
+      select: (kind, id) => (kind === "compression" ? model : REGISTRY.select(kind, id)),
+      get: (kind, id) => (kind === "compression" && id === "fake-model" ? model : REGISTRY.get(kind, id)),
+      list: REGISTRY.list,
+    },
+  };
+}
+
+test("C1：modelAlgorithmsAllowed=true → usesModel 生成式压缩器在自动通道真的运行；signal 传入；lastDecision=compressed", async () => {
+  const home = modelHome({ enabled: true, modelAlgorithmsAllowed: true, timeoutMs: 500 });
+  let calls = 0;
+  let sawSignal = false;
+  const { reg } = modelRegistry(async (s) => {
+    calls += 1;
+    sawSignal = s.signal instanceof AbortSignal;
+    return fakeGenerativeDigest(s);
+  });
+  const { run, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg });
+  const r = await run();
+  assert.equal(r.out, r.decision);
+  assert.equal(calls, 1, "模型压缩器被调用一次");
+  assert.equal(sawSignal, true, "run 收到 AbortSignal");
+  assert.equal(appends.length, 1, "生成式 digest 落盘");
+  assert.match(appends[0].data.content[0].text, /概括：第一轮要求不动/);
+  const st = loadAutoState(home, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastDecision.reason, "compressed");
+  assert.equal(st.lastDecision.mode, "generative");
+  assert.equal(st.lastOutcome.benefit, true);
+});
+
+test("C1：timeoutMs 真执行 —— 模型超时不改 surface，lastDecision/lastOutcome 记 timeout；抛错记 algorithm-error", async () => {
+  const home = modelHome({ enabled: true, modelAlgorithmsAllowed: true, timeoutMs: 25 });
+  const { reg } = modelRegistry((s) => new Promise((resolve) => {
+    const t = setTimeout(() => resolve(fakeGenerativeDigest(s)), 400);
+    if (s.signal) s.signal.addEventListener("abort", () => clearTimeout(t));
+  }));
+  const a = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg });
+  const before = a.session.deriveMessages();
+  const r = await a.run();
+  assert.equal(r.out, r.decision, "超时也原样返回 decision");
+  assert.equal(a.appends.length, 0, "超时不改 surface");
+  assert.deepEqual(a.session.deriveMessages(), before);
+  const st = loadAutoState(home, SID);
+  assert.equal(st.lastDecision.reason, "timeout");
+  assert.equal(st.lastOutcome.reason, "timeout");
+  assert.equal(st.lastOutcome.benefit, false);
+  assert.equal(st.autoRuns, 1);
+
+  const home2 = modelHome({ enabled: true, modelAlgorithmsAllowed: true, timeoutMs: 500 });
+  const { reg: reg2 } = modelRegistry(async () => { throw new Error("model boom"); });
+  const b = makeHandler({ home: home2, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg2 });
+  await b.run();
+  assert.equal(b.appends.length, 0);
+  const st2 = loadAutoState(home2, SID);
+  assert.equal(st2.lastDecision.reason, "algorithm-error");
+  assert.match(String(st2.lastDecision.error), /model boom/);
+  assert.equal(st2.lastOutcome.reason, "algorithm-error");
+});
+
+test("C1：手动 compressNow 不受 autoPolicy.enabled / modelAlgorithmsAllowed 限制；写 lastManualOutcome；工具包装可用", async () => {
+  const home = modelHome({ enabled: false, modelAlgorithmsAllowed: false, timeoutMs: 500 });
+  let calls = 0;
+  const { reg } = modelRegistry(async (s) => {
+    calls += 1;
+    return fakeGenerativeDigest(s);
+  });
+  const { handler, session, appends } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, registry: reg });
+
+  // 自动通道被关：跑 pre-step 不压
+  const auto = await handler({ agent: { id: SID, session } }, async () => ({ kind: "enter", messages: [] }));
+  assert.ok(auto && auto.kind === "enter");
+  assert.equal(appends.length, 0);
+
+  const out = await handler.compressNow({ agent: { id: SID, session } });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(calls, 1);
+  assert.equal(out.mode, "generative");
+  assert.equal(out.algorithm, "fake-model");
+  assert.equal(appends.length, 1, "手动触发替换了 surface");
+  const st = loadAutoState(home, SID);
+  assert.equal(st.lastManualOutcome.ok, true);
+  assert.equal(st.lastManualOutcome.algorithm, "fake-model");
+  assert.equal(st.lastManualOutcome.mode, "generative");
+  assert.equal(st.stepsSinceLast, 0, "自动通道没跑过，步数仍 0");
+
+  const tool = createCompressTool({ autoPreStep: handler });
+  assert.equal(tool.name, "context_compress_now");
+  const again = await tool.execute({}, { agent: { id: SID, session } });
+  assert.equal(again.ok, false, "已无可压中段 → 不压");
+  assert.equal(appends.length, 1);
 });

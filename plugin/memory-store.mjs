@@ -56,44 +56,105 @@ export async function resolveMemoryStore({ env = process.env } = {}) {
   }
 }
 
+/** 写锁文件名（放在 store 根；不是 kind 目录，不影响 manifest/verify 的逐 kind 扫描）。 */
+export const STORE_LOCK_FILE = ".write.lock";
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * B2 · 跨进程写锁：`<storeRoot>/.write.lock`（`wx` 原子创建，带 pid/at）。
+ * 拿不到就等（默认 15ms 一次，最多 timeoutMs）；超过 staleMs 的锁视为陈旧、删除后重试。
+ * 退出（成功/抛错）一定删锁并关 fd。用于 `writeClaimsToStore` 与 `memory_mark` 的写入。
+ *
+ * @template T
+ * @param {string} storeRoot
+ * @param {() => T|Promise<T>} fn
+ * @param {{timeoutMs?:number, staleMs?:number, sleep?:(ms:number)=>Promise<void>}} [opts]
+ * @returns {Promise<T>}
+ */
+export async function withStoreLock(storeRoot, fn, { timeoutMs = 3000, staleMs = 30000, sleep = defaultSleep } = {}) {
+  const root = path.resolve(String(storeRoot ?? ""));
+  fs.mkdirSync(root, { recursive: true });
+  const lockPath = path.join(root, STORE_LOCK_FILE);
+  const startedAt = Date.now();
+  let fd = null;
+  for (;;) {
+    try {
+      fd = fs.openSync(lockPath, "wx");
+      try { fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() })); } catch { /* 内容只是诊断 */ }
+      break;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > staleMs) {
+          fs.rmSync(lockPath, { force: true });
+          continue;
+        }
+      } catch {
+        continue; // 锁刚被释放：立刻重试
+      }
+      if (Date.now() - startedAt >= timeoutMs) {
+        const busy = new Error(`claim store 正被另一个写入者占用（等待 ${timeoutMs}ms 超时）：${lockPath}`);
+        busy.code = "store/busy";
+        throw busy;
+      }
+      await sleep(15);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
+    try { fs.rmSync(lockPath, { force: true }); } catch { /* ignore */ }
+  }
+}
+
 /**
  * 写一批 claims 到 longmemory claim store。
- * @param {{storeRoot:string, claims:any[], at?:number, createStore?:Function|null, env?:Record<string,string|undefined>}} input
+ * @param {{storeRoot:string, claims:any[], at?:number, createStore?:Function|null, env?:Record<string,string|undefined>, lockTimeoutMs?:number, lockStaleMs?:number}} input
  * @returns {Promise<{ok:boolean, available:boolean, total:number, written:number, unchanged:number, verifyOk:boolean|null, storeRoot:string, error?:string}>}
  */
-export async function writeClaimsToStore({ storeRoot, claims, at = Date.now(), createStore = null, env = process.env } = {}) {
+export async function writeClaimsToStore({ storeRoot, claims, at = Date.now(), createStore = null, env = process.env, lockTimeoutMs = 3000, lockStaleMs = 30000 } = {}) {
   const list = (Array.isArray(claims) ? claims : []).filter(Boolean);
   const base = { ok: false, available: true, total: list.length, written: 0, unchanged: 0, verifyOk: null, storeRoot };
   if (list.length === 0) return { ...base, ok: true };
-  let make = createStore;
-  if (typeof make !== "function") {
-    const r = await resolveMemoryStore({ env });
-    if (!r.ok) return { ...base, available: false, error: r.error ?? "longmemory store 不可解析" };
-    make = r.createStore;
-  }
-  try {
-    const store = make({ root: storeRoot, user: "owner" });
-    if (typeof store.ensureDirs === "function") store.ensureDirs();
-    const res = store.putMany("claims", list, { at });
-    if (typeof store.writeManifest === "function") store.writeManifest(at);
-    let verifyOk = null;
-    try {
-      const v = store.verify();
-      verifyOk = v?.ok !== false;
-    } catch {
-      verifyOk = false;
+  const work = async () => {
+    let make = createStore;
+    if (typeof make !== "function") {
+      const r = await resolveMemoryStore({ env });
+      if (!r.ok) return { ...base, available: false, error: r.error ?? "longmemory store 不可解析" };
+      make = r.createStore;
     }
-    return {
-      ...base,
-      ok: verifyOk !== false,
-      written: Number(res?.written ?? 0),
-      unchanged: Number(res?.unchanged ?? 0),
-      total: Number(res?.total ?? list.length),
-      verifyOk,
-    };
+    try {
+      const store = make({ root: storeRoot, user: "owner" });
+      if (typeof store.ensureDirs === "function") store.ensureDirs();
+      const res = store.putMany("claims", list, { at });
+      if (typeof store.writeManifest === "function") store.writeManifest(at);
+      let verifyOk = null;
+      try {
+        const v = store.verify();
+        verifyOk = v?.ok !== false;
+      } catch {
+        verifyOk = false;
+      }
+      return {
+        ...base,
+        ok: verifyOk !== false,
+        written: Number(res?.written ?? 0),
+        unchanged: Number(res?.unchanged ?? 0),
+        total: Number(res?.total ?? list.length),
+        verifyOk,
+      };
+    } catch (error) {
+      return { ...base, ok: false, error: String(error?.message ?? error) };
+    }
+  };
+  try {
+    // B2：跨进程串行化 putMany → writeManifest → verify（多会话/与 longmemory 共用一份库时避免 manifest 竞态）。
+    return await withStoreLock(storeRoot, work, { timeoutMs: lockTimeoutMs, staleMs: lockStaleMs });
   } catch (error) {
     return { ...base, ok: false, error: String(error?.message ?? error) };
   }
 }
 
-export default { memoryStoreRoot, resolveMemoryStore, writeClaimsToStore };
+export default { memoryStoreRoot, resolveMemoryStore, writeClaimsToStore, withStoreLock, STORE_LOCK_FILE };

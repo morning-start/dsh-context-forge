@@ -1,6 +1,6 @@
-# 契约 v1.8（dsh-context-forge）
+# 契约 v1.9（dsh-context-forge）
 
-> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本仍 1.8（形状 / 枚举 / 错误码不变）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
+> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本 **1.9**（v1.8 → v1.9 见 §7）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -10,12 +10,14 @@
 > + `npm run extract:once`（只读一次、不写库）+ 写库前闸门 `claimsGate` / `npm run claims:gate`；错误码 73 → **74**（多 `selection/extraction`）。
 >
 > **v1.8（记忆自动写入与作用域，2026-12-23）**：`contract/scope.mjs`（`w:` 工作区 / `u:` 用户全局、规范化、可见性）；`SCOPE_KINDS` 枚举（12 组）、`scope/format` 码（75）、`CONTRACT_VERSION 1.8`；`checkExtractionConformance` 支持 `allowedScopes`；`checkMemoryConformance` 与 LCR/RPR 按可见性；默认选择含 `extraction`（UCE）；`contract/memory-auto.mjs`（默认 10 轮 / 100 步 / 5 次压缩）；自动记忆写入（`agent/turn-stopping` 增量 + 写 longmemory claim store）、`memory_extract_now` 工具、`extract:once --write`；设置页两组（压缩 + 记忆：读取/写入）。
+>
+> **v1.9（可控 / 记忆管理 / 第三方可用，2026-12-23）**：`checkMemoryConformance` 改 **async** 并支持 `deterministic:false`（与压缩/提取一致；旧同步调用方需 `await`）；新错误码 10 个（`memory/policy` · `recall/policy` · `policy/unknown` · `memory/no-scope` · `memory/not-found` · `memory/not-visible` · `memory/invalid-state` · `memory/write-failed` · `memory/store-unavailable` · `store/busy`）→ **85 码**；形状/枚举不变。宿主侧（不是契约形状）：`savePolicy` API + 设置页「运行策略」区；每会话 `lastDecision`/`lastResult`/`last`；`memory_search`/`memory_mark` 工具 + `scripts/memory.mjs`；召回前核验 `file-exists` 适用条件；store 写锁；`context_compress_now` 工具 + `timeoutMs` 真执行 / 真实 `elapsedMs`；`defineAlgorithmPlugin` 额外导出 `providers`；`scripts/conformance.mjs` + `examples/acme-context-algos`。
 
 ## 1. 这份契约固定了什么
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、**12 组枚举**（多 `digestRoles`、`digestModes`、`scopeKinds`）、**75 个错误码**（全部只从 `names.mjs` 出；v1.7-b 多 `selection/extraction`，v1.8 多 `scope/format`） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、**12 组枚举**（多 `digestRoles`、`digestModes`、`scopeKinds`）、**85 个错误码**（全部只从 `names.mjs` 出；v1.7-b 多 `selection/extraction`，v1.8 多 `scope/format`，v1.9 多 10 个管理/策略码） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
 | 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm` / `defineExtractionAlgorithm`（**v1.7 写侧**）：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字）；**v1.7 加第三类 kind `extraction`（记忆写侧：`run(...) → claims[]`）** |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
@@ -123,8 +125,9 @@ CLI 同口径：`npm run claims:gate -- --claims <claims.json> --events <events.
 （`plugin/extract-once.mjs`；**只读会话日志、只写 `<home>/context-forge/extract-last.json`，不写 claim store**；设置页显示最近一次）。
 会话查找（v1.7-b 修正）：`<home>/sessions/<scope>/<sid>/session.v4.jsonl.zstd` 的 `<sid>` 认混合命名 —— `session-…` 前缀与**裸 UUID** 都认（真实 `~/.dsh/sessions` 506 个会话目录：`session-` 249 / 裸 UUID 182 / 其它 75）；前缀按去掉可选 `session-` 的 id 匹配，`episode = ep-<前8位>`。实测：真实会话 `02cd0466-…`（415 events）+ `--provider user-constraint-extractive --limit 12` → `ok:true, claims:4, accepted:4, errors:[]`（临时 home 跑，未写真实 `~/.dsh`）。
 
-`checkMemoryConformance(provider, sample)`：
-1. 同上的确定性；2. 过 `validateRecall`；3. `hit.claimId` 必须在输入 claims 里；4. 给了 `scopeKey` 时命中 claim 的 scopeKey 必须对 viewer **可见**（`isScopeVisible`：同 scope / `u:` 对任意 `w:` / `w:` 祖先对子路径）→ 否则 `conformance/scope-leak`（v1.8）；5. `hit.cite` 必须等于该 claim 某条 support 的 `(episode, seq, quote)` → `conformance/cite-unknown`。
+`await checkMemoryConformance(provider, sample)`（**v1.9 起 async**）：
+1. `deterministic !== false` 的提供方连跑两次结果逐字节相同（否则 `conformance/nondeterministic`）；`deterministic:false` 只跑一次；`run` 同步/异步（返回 Promise）都接受——调用方必须 `await`；2. 过 `validateRecall`；3. `hit.claimId` 必须在输入 claims 里；4. 给了 `scopeKey` 时命中 claim 的 scopeKey 必须对 viewer **可见**（`isScopeVisible`：同 scope / `u:` 对任意 `w:` / `w:` 祖先对子路径）→ 否则 `conformance/scope-leak`（v1.8）；5. `hit.cite` 必须等于该 claim 某条 support 的 `(episode, seq, quote)` → `conformance/cite-unknown`。
+6. 调用示例：`const r = await checkMemoryConformance(p, sample)`（v1.8 之前同步调用、不接 Promise 的代码会拿到 Promise 对象本身，需迁移）。
 
 ## 6. 内置算法（默认选择）
 
@@ -155,13 +158,16 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 ## 7. 版本政策
 
-- `CONTRACT_VERSION = 1.8`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`；v1.6-c：`digestModes`（extractive|generative）、`digestItem.quoted`、conformance 双轨（async）；v1.7：第三类 kind `extraction`（写侧 `run → claims[]`）+ `checkExtractionConformance` + 6 个 `extract/*` 错误码）；
+- `CONTRACT_VERSION = 1.9`（v1.0 → v1.1 claim 可选字段 → v1.2 digest/recall → v1.3 provider/registry/selection/conformance → v1.4 设置页目录/推荐/自动策略 → v1.5 压力阀 35% + 增长闸 + 硬顶 → v1.6 digest.covers 覆盖区间 + digestItem.ref 图出处，均**可选**只加不改；一致性加 `conformance/covers-out-of-range`；v1.6-b：`digestRoles` 枚举从 2 类扩成 6 类、`guarantees`、`retention`、`checkRetentionConformance`；v1.6-c：`digestModes`（extractive|generative）、`digestItem.quoted`、conformance 双轨（async）；v1.7：第三类 kind `extraction`（写侧 `run → claims[]`）+ `checkExtractionConformance` + 6 个 `extract/*` 错误码）；
+- **v1.9（2026-12-23）**：`checkMemoryConformance` 改 async + 支持 `deterministic:false`（记忆算法现在可以是调模型的异步实现）；新错误码 10 个 → **85**（`memory/policy`, `recall/policy`, `policy/unknown`, `memory/no-scope`, `memory/not-found`, `memory/not-visible`, `memory/invalid-state`, `memory/write-failed`, `memory/store-unavailable`, `store/busy`）；`defineAlgorithmPlugin` 的返回值多 `providers`（给 conformance CLI）；其余是宿主侧能力（见 §6.6）；
 - **v1.8（记忆自动写入与作用域，2026-12-23）**：`contract/scope.mjs`（`normalizeScopePath`/`normalizeScopeKey`/`parseScopeKey`/`isScopeVisible`/`workspaceScopeKey`/`userScopeKey`）；`SCOPE_KINDS = ["workspace","user"]`（枚举 11 → **12** 组）；新码 `scope/format`（74 → **75**）；`CONTRACT_VERSION 1.7 → 1.8`；`checkExtractionConformance` 的 `allowedScopes`；`checkMemoryConformance` + LCR/RPR 按 `isScopeVisible`（`u:` 全局在工作区可见、`w:` 祖先对子路径可见）；默认选择含 `extraction`（UCE；老配置补默认、显式 null = 关闭）；`contract/memory-auto.mjs` 策略（默认 10 轮 / 100 步 / 5 次压缩，距上次成功写入的累计 OR；0=关；成功清零+前移游标、失败不动）；`plugin/memory-auto.mjs`（`agent/turn-stopping` 增量自动提取、`agent/pre-step` 步数、自动压缩成功计数、`agent/disposed` 兜底、`memory_extract_now` 工具、`extract-last.json`）；`plugin/memory-store.mjs` 写 longmemory claim store（`dsh-gokifu-longmemory/store`；一个写路径）；`extract:once --write`；longmemory `extraction-gate` 的 `allowedScopes:[u:<user>]`、`walk.isScopeVisible` 与 `inject-gate` 统一（提交 `62340b8`）；
 - **v1.7-b（写侧完善，2026-12-23）**：`selection.extraction?` 可选 + 新码 `selection/extraction`（73 → **74** 码）；目录第三段「记忆提取」；内置 `user-constraint-extractive` v1；`npm run extract:once`（只读、不写库）+ 设置页最近一次结果；写库前闸门 `claimsGate` + `npm run claims:gate` + `exports["./contract"]`；`contract/wiring.json` 的 `capability`（providers/callers）进 gate E 段；**事件原文口径（v1.7-b 修正）**：`eventText` 把 `tool/call` 的 `arguments`、`assistant/message` 的 `tool-call` 块 `arguments` 也算原文，`eventTextsBySeq(events)` 还把 `tool/result` 并入同一 `callId/toolCallId` 那次调用的 `arguments`（longmemory 的 fact 版本字面量引用它）；`verifyDigest` / `checkExtractionConformance` / `logTextBySeq` 统一用这份口径；longmemory `scripts/archive.mjs` 在写库前经 `src/rooms/extraction-gate.mjs` 按 support-episode 投影调用 `claimsGate`（4b 已接，提交 `eddc3fa`）；
 - **只加不改**：新形状/可选字段/新枚举值/新码是 minor；改语义 = 新形状名或新 version + 迁移说明，不在原地改；
 - 删字段、改必填、收紧枚举 = 破坏性，必须升主版本并在本文件写明。
 
 ## 8. 不在契约里
+
+- 宿主侧（v1.9，不是契约形状，见 design 15 / 台账 `docs/caption/control-manage-ecosystem.md`）：`savePolicy` API + 设置页「运行策略」区（自动压缩 / 自动召回 / 自动写入记忆的开关与常用阈值；只放设置）；每会话诊断 `scripts/context-forge-status.mjs`（`npm run status -- --session <前缀>`）；`memory_search` / `memory_mark` 工具 + `npm run memory -- search|mark`（只改 `claim.state`，不物理删除）；召回前核验 `file-exists` 适用条件（`plugin/claim-validity.mjs`，方向感知）；store 写锁（`withStoreLock`，`.write.lock`，只串行化本包写入者）；`context_compress_now` 工具（手动压缩，不看阈值/开关/模型闸门）+ `timeoutMs` 真执行 + 真实 `elapsedMs`；`defineAlgorithmPlugin` 额外的 `providers` 字段与 `npm run conformance -- <模块>`（`scripts/conformance.mjs`）+ `examples/acme-context-algos`。
 
 - 压缩已由 `plugin/auto-hook.mjs` 接宿主 `agent/pre-step`；写侧 v1.8 起**自动触发**（`agent/turn-stopping` 的增量提取；旧 D-106「不做自动提取」已被 v1.8 取代；见 §6.5），手动 `extract:once [--write]` 保留；没做算法市场/远端分发（先 §4 的本地选择）；
 - 不评价算法质量（谁召回得准是评估，不是契约）；
@@ -171,4 +177,5 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 1. 写 `run(input)`，按 §2 的 `digest` / `recall` 返回（先看 `algorithms/*.mjs` 的例子）；
 2. `reg.register(kind, { id, version, title, deterministic, usesModel, run })`；
-3. 在测试里对它跑 `await checkCompressionConformance`（async）/ `checkMemoryConformance` / `checkExtractionConformance`——绿了，用户就能通过 `selection` 选它（extraction 走可选的 `selection.extraction`）。
+3. 在测试里对它跑 `await checkCompressionConformance`（async）/ `await checkMemoryConformance`（async，v1.9 起）/ `await checkExtractionConformance`——绿了，用户就能通过 `selection` 选它（extraction 走可选的 `selection.extraction`）。
+4. 第三方插件作者：`export const { name, apply, providers } = defineAlgorithmPlugin({...})`，跑 `npm run conformance -- <模块路径>`；示例见 `examples/acme-context-algos/index.mjs`。

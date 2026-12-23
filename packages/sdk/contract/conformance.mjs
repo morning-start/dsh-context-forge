@@ -14,8 +14,9 @@
  *   4. 每条 support：episode === sample.episode、seq 在 sample.events 里（否则 extract/source）；quote 必须是该 seq 事件原文（normalize 后）的逐字子串（否则 extract/quote）；
  *   5. sample.limit 给了就 claims.length ≤ limit（否则 extract/limit）。
  *
- * 记忆端口（checkMemoryConformance(provider, sample)）：
- *   1. 同上两次一致；
+ * 记忆端口（checkMemoryConformance(provider, sample)，v1.9 起 **async**）：
+ *   1. deterministic !== false 的提供方连跑两次结果必须逐字节相同；deterministic:false / usesModel 异步只跑一次；
+ *      run 可以同步返回也可以返回 Promise（与 compression/extraction 端口一致）；
  *   2. 输出过 validateRecall（形状 + 预算）；
  *   3. 命中的 claimId 必须在输入的 claims 里（conformance/cite-unknown）；
  *   4. 给了 scopeKey 时，被命中的 claim 的 scopeKey 必须严格相等（conformance/scope-leak）；
@@ -87,24 +88,27 @@ export async function checkCompressionConformance(provider, sample) {
 /**
  * @param {any} provider
  * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number}} sample
- * @returns {{ok:boolean, errors:{code:string,path:string,message:string}[]}}
+ * @returns {Promise<{ok:boolean, errors:{code:string,path:string,message:string}[]}>}
  */
-export function checkMemoryConformance(provider, sample) {
+export async function checkMemoryConformance(provider, sample) {
   /** @type {{code:string,path:string,message:string}[]} */
   const errors = [];
   if (!provider || typeof provider.run !== "function") {
     return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider.run must be a function" }] };
   }
+  const deterministic = provider.deterministic !== false;
   let a;
-  let b;
   try {
-    a = provider.run(sample);
-    b = provider.run(sample);
+    // v1.9：等待（同步/异步都支持）；deterministic:false 的调用方只跑一次（与 extraction 端口同口径）
+    a = await provider.run(sample);
+    if (deterministic) {
+      const b = await provider.run(sample);
+      if (JSON.stringify(a) !== JSON.stringify(b)) {
+        errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
+      }
+    }
   } catch (error) {
     return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
-  }
-  if (JSON.stringify(a) !== JSON.stringify(b)) {
-    errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
   }
   errors.push(...validateRecall(a).errors);
 

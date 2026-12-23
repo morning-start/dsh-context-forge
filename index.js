@@ -23,6 +23,8 @@ import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
 import { createRecallInjector } from "./plugin/recall-inject.mjs";
+import { createMemoryTools } from "./plugin/memory-tools.mjs";
+import { createCompressTool } from "./plugin/compress-tool.mjs";
 
 export const name = "dsh-context-forge";
 export const inject = ["webServer"];
@@ -39,6 +41,9 @@ export function apply(ctx) {
   const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
   const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid) });
+  // B1：记忆管理工具（memory_search / memory_mark）；C1：手动压缩工具（context_compress_now）。
+  const memoryTools = createMemoryTools({ home });
+  const compressTool = createCompressTool({ autoPreStep });
 
   const registerHook = () => {
     const offs = [];
@@ -59,7 +64,9 @@ export function apply(ctx) {
         attach("agent/disposed", memoryAuto.onSessionEnd);
       }
       if (typeof ctx?.tools?.register === "function") {
-        try { ctx.tools.register(memoryAuto.tool); } catch { /* 工具面失败只跳过工具 */ }
+        for (const tool of [...memoryTools, memoryAuto.tool, compressTool]) {
+          try { ctx.tools.register(tool); } catch { /* 单个工具面失败只跳过该工具 */ }
+        }
       }
       // 第三方算法插件的接入面（SDK：defineAlgorithmPlugin → contextForge.register）
       if (typeof ctx.provide === "function") {

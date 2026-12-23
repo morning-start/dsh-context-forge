@@ -48,6 +48,16 @@ test("host 入口：同时在 agent/pre-step 上注册自动压缩钩子（经 c
   assert.equal(typeof handler, "function");
 });
 
+test("host 入口：注册 4 个工具 —— memory_extract_now / memory_search / memory_mark / context_compress_now", () => {
+  const names = [];
+  const ctx = {
+    webServer: { register: () => () => {} },
+    tools: { register(tool) { names.push(tool.name); } },
+  };
+  apply(ctx);
+  assert.deepEqual([...names].sort(), ["context_compress_now", "memory_extract_now", "memory_mark", "memory_search"]);
+});
+
 test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（apiVersion 1 / 内置算法可见）；effect 清理调用 disposer", () => {
   let provided = null;
   let disposed = 0;
@@ -68,7 +78,7 @@ test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（
   assert.ok(provided, "apply 应调用 ctx.provide");
   assert.equal(provided.name, "contextForge");
   assert.equal(provided.value.apiVersion, 1);
-  assert.equal(provided.value.contractVersion, 1.8);
+  assert.equal(provided.value.contractVersion, 1.9);
   assert.equal(typeof provided.value.register, "function");
   assert.ok(provided.value.list("compression").some((d) => d.id === "failure-first-extractive"));
   assert.ok(provided.value.list("memory").some((d) => d.id === "lexical-claim-recall"));

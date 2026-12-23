@@ -13,7 +13,7 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 1.8; // v1.7: 记忆写侧 kind `extraction`；v1.8: 作用域（w:/u:）契约——contract/scope.mjs、scopeKinds、scope/format、按可见性判 scope // v1.0 → v1.1 → … → v1.4 → v1.6 → v1.7 → v1.8
+export const CONTRACT_VERSION = 1.9; // v1.7: 记忆写侧 kind `extraction`；v1.8: 作用域（w:/u:）契约；v1.9: 管理面错误码（memory/* / recall/policy / policy/unknown / store/busy）+ checkMemoryConformance 改 async（deterministic:false 支持） // v1.0 → v1.1 → … → v1.4 → v1.6 → v1.7 → v1.8 → v1.9
 
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;
@@ -153,6 +153,17 @@ export const ERROR_CODES = Object.freeze([
   "api/bad-content-type",
   "api/bad-json",
   "api/internal",
+  // v1.9（A2/B1/B2）：运行策略与记忆管理面的错误码
+  "memory/policy",
+  "recall/policy",
+  "policy/unknown",
+  "memory/no-scope",
+  "memory/not-found",
+  "memory/not-visible",
+  "memory/invalid-state",
+  "memory/write-failed",
+  "memory/store-unavailable",
+  "store/busy",
 ]);
 
 /** 每种形状的必填字段。校验器按这张表走，schema.json 也从这里生成。 */

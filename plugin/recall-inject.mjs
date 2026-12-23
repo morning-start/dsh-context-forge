@@ -25,6 +25,7 @@ import { randomUUID } from "node:crypto";
 import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 import { memoryStoreRoot } from "./memory-store.mjs";
 import { readClaimsFromStore } from "./claim-store.mjs";
+import { baseDirFromScope, fileExistsPreconditionOk } from "./claim-validity.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
 import { validateRecall } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
@@ -49,6 +50,22 @@ export function normalizeRecallPolicy(raw) {
   };
 }
 
+/** 校验一份完整的 recall 策略（savePolicy 用）：错误码 recall/policy + 字段路径。 @param {unknown} policy */
+export function validateRecallPolicy(policy) {
+  /** @type {{path:string, code:string, message:string}[]} */
+  const errors = [];
+  const bad = (path, message) => errors.push({ path, code: "recall/policy", message });
+  if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
+    return { ok: false, errors: [{ path: "", code: "recall/policy", message: "recall policy must be an object" }] };
+  }
+  const p = /** @type {any} */ (policy);
+  if (typeof p.enabled !== "boolean") bad("enabled", "enabled must be boolean");
+  if (!Number.isInteger(p.budgetTokens) || p.budgetTokens <= 0) bad("budgetTokens", "budgetTokens must be a positive integer");
+  if (!Number.isInteger(p.limit) || p.limit <= 0) bad("limit", "limit must be a positive integer");
+  if (typeof p.perClaimOnce !== "boolean") bad("perClaimOnce", "perClaimOnce must be boolean");
+  return errors.length === 0 ? { ok: true, errors, policy: p } : { ok: false, errors };
+}
+
 /** 读 `recall` 策略（`<home>/context-forge.json` 的 `recall` 字段；缺/坏 → 默认）。 @param {string} home */
 export function readRecallPolicy(home) {
   const cfg = readConfigObject(home);
@@ -65,18 +82,20 @@ export function recallLastPath(home) {
   return statePath(home, "recall-last.json");
 }
 
-/** @returns {{injected:string[], lastAt:number|null}} */
+/** @returns {{injected:string[], lastAt:number|null, last:any|null}} */
 export function loadRecallState(home, sessionId) {
   const raw = readStateText(home, "recall", `${String(sessionId ?? "unknown").replace(/[^0-9a-zA-Z._-]/g, "_").slice(0, 120) || "unknown"}.json`);
-  if (raw === null) return { injected: [], lastAt: null };
+  if (raw === null) return { injected: [], lastAt: null, last: null };
   try {
     const s = JSON.parse(raw);
     return {
       injected: Array.isArray(s?.injected) ? [...new Set(s.injected.filter((x) => typeof x === "string" && x !== ""))] : [],
       lastAt: Number.isFinite(s?.lastAt) ? s.lastAt : null,
+      // A3：本会话最近一次召回的决策/结果（诊断用；不是全局 last-writer-wins 的 recall-last.json）
+      last: s?.last && typeof s.last === "object" && !Array.isArray(s.last) ? s.last : null,
     };
   } catch {
-    return { injected: [], lastAt: null };
+    return { injected: [], lastAt: null, last: null };
   }
 }
 
@@ -85,7 +104,9 @@ function saveRecallState(home, sessionId, state) {
     const file = recallStatePath(home, sessionId);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, `${JSON.stringify({ injected: [...new Set(state.injected ?? [])], lastAt: state.lastAt ?? null }, null, 2)}\n`, "utf8");
+    const payload = { injected: [...new Set(state.injected ?? [])], lastAt: state.lastAt ?? null };
+    if (state.last && typeof state.last === "object") payload.last = state.last;
+    fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
     fs.renameSync(tmp, file);
     return true;
   } catch {
@@ -182,8 +203,14 @@ export async function recallOnce({ home, registry, query, scopeKey, now = Date.n
   }
   if (!loaded || loaded.ok !== true) return { ok: false, skipped: "no-store", error: loaded?.error, selection: sel };
   if (!Array.isArray(loaded.claims) || loaded.claims.length === 0) return { ok: false, skipped: "empty-store", selection: sel, totalClaims: 0 };
+  // B2：召回前核验 claim 的 file-exists 适用条件（方向感知；无法核验的放行）。
+  const baseDir = baseDirFromScope(scope);
+  const usable = loaded.claims.filter((c) => fileExistsPreconditionOk(c, { baseDir }));
+  if (usable.length === 0) {
+    return { ok: true, skipped: "no-usable-claims", selection: sel, totalClaims: loaded.total, candidates: 0, hits: [], result: null };
+  }
   const already = new Set((Array.isArray(injectedIds) ? injectedIds : []).map((x) => String(x)));
-  const candidates = pol.perClaimOnce ? loaded.claims.filter((c) => !already.has(String(c?.id ?? ""))) : loaded.claims;
+  const candidates = pol.perClaimOnce ? usable.filter((c) => !already.has(String(c?.id ?? ""))) : usable;
   if (candidates.length === 0) return { ok: true, skipped: "all-injected", selection: sel, totalClaims: loaded.total, candidates: 0, hits: [], result: null };
   let result;
   try {
@@ -274,11 +301,13 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
       const { session, sid } = sessionOf(payload);
       const scopeKey = workspaceScopeKey(session?.header?.cwd ?? session?.cwd);
       const started = now();
+      const state = loadRecallState(home, sid);
       if (!scopeKey) {
-        writeLastRecall(home, { ok: false, skipped: "no-scope", query, at: started });
+        const skippedLast = { ok: false, skipped: "no-scope", query, sessionId: sid || null, at: started };
+        writeLastRecall(home, skippedLast);
+        if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: state.lastAt, last: skippedLast });
         return decision;
       }
-      const state = loadRecallState(home, sid);
       const outcome = await recallOnce({ home, registry, query, scopeKey, now: now(), injectedIds: state.injected, readClaims, policy });
       const hits = Array.isArray(outcome.hits) ? outcome.hits : [];
       const last = {
@@ -300,11 +329,14 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
         at: now(),
       };
       writeLastRecall(home, last);
-      if (!outcome.ok || hits.length === 0) return decision;
+      if (!outcome.ok || hits.length === 0) {
+        if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: now(), last });
+        return decision;
+      }
       const message = buildRecallMessage(outcome.result, { scopeKey });
       const messages = insertAfterClaimed(decision.messages, claimed, message);
       if (!messages) return decision;
-      saveRecallState(home, sid, { injected: [...state.injected, ...hits.map((h) => String(h.claimId ?? ""))], lastAt: now() });
+      if (sid) saveRecallState(home, sid, { injected: [...state.injected, ...hits.map((h) => String(h.claimId ?? ""))], lastAt: now(), last });
       return { ...decision, messages };
     } catch {
       /* 召回永远不许弄坏会话：任何异常都原样返回 next() 的 decision */

@@ -63,6 +63,7 @@ test("自动触发：9 轮不提取；第 10 轮 turn-stopping 触发（10 轮�
   for (let i = 0; i < 9; i += 1) await auto.onTurnStopping(payload(session));
   assert.equal(rec.calls.length, 0, "9 轮不提取");
   assert.equal(loadMemoryAutoState(home, SID).sinceLast.turns, 9);
+  assert.equal(loadMemoryAutoState(home, SID).lastDecision.reason, "not-due", "A3：没到点也要有每会话理由");
 
   await auto.onTurnStopping(payload(session));
   assert.equal(rec.calls.length, 1, "第 10 轮触发");
@@ -84,6 +85,9 @@ test("自动触发：9 轮不提取；第 10 轮 turn-stopping 触发（10 轮�
   assert.equal(last.written, got.claims.length);
   assert.equal(last.claims, got.claims.length);
   assert.equal(last.accepted, got.claims.length);
+  assert.equal(st.lastResult.ok, true, "A3：每会话状态记最近一次结果");
+  assert.equal(st.lastResult.written, got.claims.length);
+  assert.equal(st.lastDecision.reason, "due");
 
   // 没有新事件：再来 10 轮 → ok:true 0 条、不再写库、游标不倒退
   for (let i = 0; i < 10; i += 1) await auto.onTurnStopping(payload(session));
@@ -246,6 +250,7 @@ test("readMemoryPolicy：默认 10/100/5；partial 合并默认；坏策略回�
 });
 
 test("memory-store：writeClaimsToStore 经注入 createStore 走 ensureDirs→putMany→writeManifest→verify；空批次不解析；解析失败 available:false", async () => {
+  const storeRoot = path.join(tmpHome(), "store");
   const calls = [];
   const fakeStore = {
     ensureDirs: () => calls.push("ensureDirs"),
@@ -255,14 +260,14 @@ test("memory-store：writeClaimsToStore 经注入 createStore 走 ensureDirs→p
   };
   const createStore = (opts) => { calls.push(`createStore:${opts.root}`); return fakeStore; };
   const claims = [{ id: "c1" }];
-  const res = await writeClaimsToStore({ storeRoot: "X:/store", claims, at: 123, createStore });
+  const res = await writeClaimsToStore({ storeRoot, claims, at: 123, createStore });
   assert.equal(res.ok, true);
   assert.equal(res.written, 1);
   assert.equal(res.verifyOk, true);
-  assert.deepEqual(calls, ["createStore:X:/store", "ensureDirs", "putMany:claims:1:123", "writeManifest:123", "verify"]);
-  const empty = await writeClaimsToStore({ storeRoot: "X:/store", claims: [], at: 1, env: { LONGMEMORY_STORE_MODULE: "nope" } });
+  assert.deepEqual(calls, [`createStore:${storeRoot}`, "ensureDirs", "putMany:claims:1:123", "writeManifest:123", "verify"]);
+  const empty = await writeClaimsToStore({ storeRoot, claims: [], at: 1, env: { LONGMEMORY_STORE_MODULE: "nope" } });
   assert.equal(empty.ok, true);
-  const missing = await writeClaimsToStore({ storeRoot: "X:/store", claims, at: 1, env: { LONGMEMORY_STORE_MODULE: "definitely-not-a-module-xyz" } });
+  const missing = await writeClaimsToStore({ storeRoot, claims, at: 1, env: { LONGMEMORY_STORE_MODULE: "definitely-not-a-module-xyz" } });
   assert.equal(missing.ok, false);
   assert.equal(missing.available, false);
   assert.match(String(missing.error), /definitely-not-a-module-xyz|Cannot find/i);

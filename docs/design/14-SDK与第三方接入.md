@@ -80,3 +80,12 @@ export const { name, apply } = defineAlgorithmPlugin({
 - `test/workspace-structure.test.mjs` 更新为 SDK 断言（packages 只有 sdk、exports 含 service/authoring、index 四段重导出、files `*.mjs` 等）。
 - `pnpm test` → **206 pass / 0 fail**；`pnpm run gate` → PASS · unsettled=9 · todo=3；`pnpm pack`（临时）→ 见台账。
 - **未发布**（用户：暂时不发布契约和核心→SDK）。
+
+## 7 · v1.9.4 补充（design 15 的 C 批）
+
+- `defineAlgorithmPlugin` 的返回值多 `providers`（按 kind 的已校验描述符；给 CLI / 测试用，DSH 只读 `name`/`apply`）：
+  `export const { name, apply, providers } = defineAlgorithmPlugin({...})`。
+- 新增 `scripts/conformance.mjs`（`npm run conformance -- <模块路径>`）与 `examples/acme-context-algos`（三端口全过）。
+- `checkMemoryConformance` 改 **async** 并支持 `deterministic:false`（记忆算法可以是调模型的异步实现；旧同步调用方要 `await`；契约 1.9）。
+- 生成式 / `usesModel` 压缩器现在能真的运行：`autoPolicy.modelAlgorithmsAllowed:true` 进自动通道（受 `timeoutMs` 限制；超时 / 抛错不改 surface）或 `context_compress_now` 手动触发（不看阈值 / 开关 / 模型闸门；仍走同一套校验 / 净省 / 替换）。
+- 边界：示例过 conformance 与假 ctx 注册，**没有在真实 DSH 里接入**；无沙箱 / 无 per-provider 配置仍未做。

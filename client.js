@@ -58,6 +58,13 @@ window.__ModuleLoader__.load({
       ".forge-btn-primary{background:#4c8bf5;border-color:#4c8bf5;color:#fff}",
       ".forge-status{font-size:12px;opacity:.85}",
       ".forge-foot{font-size:11px;opacity:.55}",
+      ".forge-policy{display:flex;flex-direction:column;gap:12px}",
+      ".forge-policy-group{display:flex;flex-direction:column;gap:6px;padding:8px 2px;border-left:2px solid rgba(127,127,127,.25);padding-left:10px}",
+      ".forge-policy-title{font-size:13px;font-weight:600}",
+      ".forge-policy-row{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}",
+      ".forge-policy-row input[type=checkbox]{accent-color:#4c8bf5;margin:0}",
+      ".forge-num{font:inherit;font-size:12px;width:84px;padding:2px 6px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}",
+      ".forge-policy-hint{opacity:.55;font-size:11px}",
     ].join("\n");
 
     async function callApi(payload) {
@@ -100,11 +107,52 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ToggleRow(props) {
+      const { label, checked, onChange } = props;
+      return h(
+        "label",
+        { className: "forge-policy-row" },
+        h("input", { type: "checkbox", checked: Boolean(checked), onChange: function (e) { onChange(e.target.checked); } }),
+        h("span", null, label),
+      );
+    }
+
+    function NumberRow(props) {
+      const { label, value, min, max, step, onChange } = props;
+      return h(
+        "label",
+        { className: "forge-policy-row" },
+        h("span", null, label),
+        h("input", {
+          type: "number",
+          className: "forge-num",
+          value: value === undefined || value === null ? "" : String(value),
+          min: min,
+          max: max,
+          step: step || 1,
+          onChange: function (e) {
+            const v = Number(e.target.value);
+            if (Number.isFinite(v)) onChange(v);
+          },
+        }),
+      );
+    }
+
     function Panel() {
       const [state, setState] = React.useState(null);
       const [picked, setPicked] = React.useState(null);
+      const [policy, setPolicy] = React.useState(null);
       const [status, setStatus] = React.useState("");
       const [busy, setBusy] = React.useState(false);
+
+      const takePolicy = function (st) {
+        if (!st || !st.ok) return;
+        setPolicy({
+          autoPolicy: Object.assign({}, st.autoPolicy),
+          memoryAuto: Object.assign({}, st.memoryAuto),
+          recall: Object.assign({}, st.recall),
+        });
+      };
 
       React.useEffect(function () {
         let alive = true;
@@ -113,6 +161,7 @@ window.__ModuleLoader__.load({
           if (st && st.ok) {
             setState(st);
             setPicked(st.selection);
+            takePolicy(st);
           } else {
             setStatus("加载失败：" + errorText(st, "未知错误"));
           }
@@ -146,6 +195,7 @@ window.__ModuleLoader__.load({
         if (reply && reply.ok) {
           setState(reply);
           setPicked(reply.selection);
+          takePolicy(reply);
           setStatus("已保存：压缩 = " + reply.selection.compression + "，记忆 = " + reply.selection.memory + "，提取 = " + (reply.selection.extraction || "（不提取）"));
         } else {
           setStatus("保存失败：" + errorText(reply, "未知错误"));
@@ -160,11 +210,75 @@ window.__ModuleLoader__.load({
         if (reply && reply.ok) {
           setState(reply);
           setPicked(reply.selection);
-          setStatus("已恢复默认。");
+          takePolicy(reply);
+          setStatus("已恢复默认（只重置算法选择，运行策略保留）。");
         } else {
           setStatus("恢复默认失败：" + errorText(reply, "未知错误"));
         }
       };
+
+      const setPart = function (kind, patch) {
+        setPolicy(function (prev) {
+          return Object.assign({}, prev, { [kind]: Object.assign({}, prev[kind], patch) });
+        });
+        setStatus("");
+      };
+
+      const savePolicy = async function () {
+        if (!policy) return;
+        setBusy(true);
+        setStatus("保存策略中…");
+        const reply = await callApi({ action: "savePolicy", policy: policy });
+        setBusy(false);
+        if (reply && reply.ok) {
+          takePolicy(reply);
+          setStatus("运行策略已保存。");
+        } else {
+          setStatus("保存策略失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const percentOf = function (ratio) {
+        const n = Number(ratio);
+        return Number.isFinite(n) ? Math.round(n * 100) : 35;
+      };
+
+      const policySection = policy
+        ? h(
+            "section",
+            { className: "forge-section forge-policy", key: "forge-policy", "data-forge-policy": "true" },
+            h("h4", { className: "forge-section-title" }, "运行策略", h("span", { className: "forge-section-sub" }, "什么时候自动工作；只放设置，不放状态")),
+            h(
+              "div",
+              { className: "forge-policy-group" },
+              h("div", { className: "forge-policy-title" }, "压缩"),
+              h(ToggleRow, { label: "自动压缩", checked: policy.autoPolicy.enabled, onChange: function (v) { setPart("autoPolicy", { enabled: v }); } }),
+              h(NumberRow, { label: "压力阀（%）", value: percentOf(policy.autoPolicy.defaultPressureThreshold), min: 1, max: 99, onChange: function (v) { setPart("autoPolicy", { defaultPressureThreshold: Math.min(99, Math.max(1, v)) / 100 }); } }),
+              h(NumberRow, { label: "单次压缩超时（ms）", value: policy.autoPolicy.timeoutMs, min: 1, onChange: function (v) { setPart("autoPolicy", { timeoutMs: Math.max(1, Math.round(v)) }); } }),
+              h(ToggleRow, { label: "允许调用模型的压缩算法自动运行（较慢；请把超时调大，例如 15000）", checked: policy.autoPolicy.modelAlgorithmsAllowed, onChange: function (v) { setPart("autoPolicy", { modelAlgorithmsAllowed: v }); } }),
+            ),
+            h(
+              "div",
+              { className: "forge-policy-group" },
+              h("div", { className: "forge-policy-title" }, "记忆读取（召回）"),
+              h(ToggleRow, { label: "自动召回", checked: policy.recall.enabled, onChange: function (v) { setPart("recall", { enabled: v }); } }),
+              h(NumberRow, { label: "每次预算（tokens）", value: policy.recall.budgetTokens, min: 1, onChange: function (v) { setPart("recall", { budgetTokens: Math.max(1, Math.round(v)) }); } }),
+              h(NumberRow, { label: "最多条数", value: policy.recall.limit, min: 1, onChange: function (v) { setPart("recall", { limit: Math.max(1, Math.round(v)) }); } }),
+            ),
+            h(
+              "div",
+              { className: "forge-policy-group" },
+              h("div", { className: "forge-policy-title" }, "记忆写入（提取）"),
+              h(ToggleRow, { label: "自动写入记忆", checked: policy.memoryAuto.enabled, onChange: function (v) { setPart("memoryAuto", { enabled: v }); } }),
+              h(NumberRow, { label: "每 N 轮触发", value: policy.memoryAuto.afterTurns, min: 0, onChange: function (v) { setPart("memoryAuto", { afterTurns: Math.max(0, Math.round(v)) }); } }),
+            ),
+            h(
+              "div",
+              { className: "forge-actions" },
+              h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: savePolicy }, "保存策略"),
+            ),
+          )
+        : null;
 
       const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来", extraction: "最后选提取（可选）：把会话事件变成要写进记忆库的 claims" };
 
@@ -224,6 +338,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", className: "forge-btn", disabled: busy, onClick: reset }, "恢复默认"),
             h("span", { className: "forge-status", role: "status" }, status),
           ),
+          policySection,
           h("div", { className: "forge-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择写入 context-forge.json"),
         ),
       );

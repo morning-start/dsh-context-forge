@@ -34,7 +34,7 @@ test("extraction conformance：claim.scopeKey 必须在 allowedScopes 里；u: �
   assert.ok(onlyAllowed.errors.some((e) => e.code === "extract/scope-leak"));
 });
 
-test("memory conformance：按可见性判 —— u: 对工作区可见、w: 祖先对子路径可见；跨工作区与反向仍 conformance/scope-leak", () => {
+test("memory conformance：按可见性判 —— u: 对工作区可见、w: 祖先对子路径可见；跨工作区与反向仍 conformance/scope-leak", async () => {
   const claims = [
     mkClaim("cu", "preference", "u:owner", "记住用中文回复"),
     mkClaim("cw", "preference", "w:e:/a", "记住用中文回复"),
@@ -53,11 +53,11 @@ test("memory conformance：按可见性判 —— u: 对工作区可见、w: 祖
     }),
   });
   const sampleAt = (scopeKey) => ({ claims, query: "中文", scopeKey, budgetTokens: 100, limit: 5 });
-  assert.equal(checkMemoryConformance(providerFor(["cu", "cw", "cs"]), sampleAt("w:e:/a/sub")).ok, true);
-  const cross = checkMemoryConformance(providerFor(["cb"]), sampleAt("w:e:/a/sub"));
+  assert.equal((await checkMemoryConformance(providerFor(["cu", "cw", "cs"]), sampleAt("w:e:/a/sub"))).ok, true);
+  const cross = await checkMemoryConformance(providerFor(["cb"]), sampleAt("w:e:/a/sub"));
   assert.equal(cross.ok, false);
   assert.ok(cross.errors.some((e) => e.code === "conformance/scope-leak"), JSON.stringify(cross.errors));
-  const reverse = checkMemoryConformance(providerFor(["cs"]), sampleAt("w:e:/a"));
+  const reverse = await checkMemoryConformance(providerFor(["cs"]), sampleAt("w:e:/a"));
   assert.equal(reverse.ok, false);
   assert.ok(reverse.errors.some((e) => e.code === "conformance/scope-leak"));
 });
