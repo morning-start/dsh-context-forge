@@ -1,7 +1,7 @@
 /**
  * plugin/auto-state.mjs —— D-102：自动压缩的每会话状态（sidecar），重启不丢。
  *
- * 文件：<DSH_HOME>/compress-memory-container/auto/<safe(sessionId)>.json
+ * 文件：<DSH_HOME>/context-forge/auto/<safe(sessionId)>.json（改名前的 compress-memory-container/auto/… 只读回退）
  * 形状：{ version:1, sessionId, autoRuns, stepsSinceLast, tokensGrownSinceLast, consecutiveNoBenefit,
  *         baselinePromptTokens, windowTokens, lastRunAt, lastOutcome, lastDigestHash }
  *
@@ -13,10 +13,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { readStateText, statePath } from "./paths.mjs";
+
 export const AUTO_STATE_VERSION = 1;
 /** @param {string} home */
 export function autoStateDir(home) {
-  return path.join(home, "compress-memory-container", "auto");
+  return statePath(home, "auto");
 }
 
 /** @param {string} sessionId */
@@ -52,12 +54,8 @@ export function initialState(sessionId) {
  */
 export function loadAutoState(home, sessionId) {
   const base = initialState(sessionId);
-  let raw;
-  try {
-    raw = fs.readFileSync(autoStatePath(home, sessionId), "utf8");
-  } catch {
-    return base;
-  }
+  const raw = readStateText(home, "auto", `${safeSessionId(sessionId)}.json`);
+  if (raw === null) return base;
   try {
     const obj = JSON.parse(raw);
     if (!obj || typeof obj !== "object" || obj.version !== AUTO_STATE_VERSION || obj.sessionId !== String(sessionId ?? "")) return base;

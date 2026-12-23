@@ -27,7 +27,7 @@ function cfg(home, { extraction = "user-constraint-extractive", memoryAuto } = {
   else if (extraction) selection.extraction = extraction;
   const obj = { version: 1, selection };
   if (memoryAuto !== undefined) obj.memoryAuto = memoryAuto;
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify(obj));
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify(obj));
   return obj;
 }
 

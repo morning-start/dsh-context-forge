@@ -43,26 +43,19 @@ import { estimateTokens } from "../contract/tokens.mjs";
 import {
   initialState, loadAutoState, saveAutoState, tickStep, observeUsage, applyRunOutcome, safeSessionId,
 } from "./auto-state.mjs";
+import { readConfigObject } from "./paths.mjs";
 
 /** 配置文件里的自动策略；没写/不合法 → 默认（开启，即 DEFAULT_AUTO_POLICY）。 @param {string} home */
 export function readAutoPolicy(home) {
-  try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(home, "compress-memory-container.json"), "utf8"));
-    if (cfg && cfg.autoPolicy && validateAutoPolicy(cfg.autoPolicy).ok) return cfg.autoPolicy;
-  } catch {
-    /* 没文件 / 坏 JSON → 默认 */
-  }
+  const cfg = readConfigObject(home);
+  if (cfg && cfg.autoPolicy && validateAutoPolicy(cfg.autoPolicy).ok) return cfg.autoPolicy;
   return DEFAULT_AUTO_POLICY;
 }
 
 /** 选择：复用设置页保存的；非法→默认。 @param {string} home @param {any} registry */
 export function readSelection(home, registry) {
-  try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(home, "compress-memory-container.json"), "utf8"));
-    return effectiveSelection(registry, cfg?.selection ?? null).selection;
-  } catch {
-    return effectiveSelection(registry, null).selection;
-  }
+  const cfg = readConfigObject(home);
+  return effectiveSelection(registry, cfg?.selection ?? null).selection;
 }
 
 /** 读该会话的棋谱（compact 写的 sidecar）；没有就是 null（算法自己决定能不能工作）。 */

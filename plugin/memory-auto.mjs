@@ -14,7 +14,8 @@
  * 失败不清零/不前移（下一轮再试）。任何异常吞掉 —— 自动记忆绝不弄坏会话。
  *
  * 写库：只写进 longmemory 的 claim store（plugin/memory-store.mjs；一个写路径）。测试可注入 writeClaims。
- * 状态：<home>/compress-memory-container/memory-auto/<sid>.json；最近一次结果：extract-last.json（设置页显示）。
+ * 状态：<home>/context-forge/memory-auto/<sid>.json；最近一次结果：extract-last.json（设置页显示）。
+ * （改名前的 compress-memory-container/memory-auto/… 只读回退；写入一律新目录）
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -32,12 +33,11 @@ import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
 import { readSelection } from "./auto-hook.mjs";
 import { lastExtractionPath } from "./extract-once.mjs";
-
-const CONFIG_BASENAME = "compress-memory-container.json";
+import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 
 /** @param {string} home */
 export function memoryAutoDir(home) {
-  return path.join(home, "compress-memory-container", "memory-auto");
+  return statePath(home, "memory-auto");
 }
 
 /** 会话状态文件路径（sid 只留文件名安全字符）。 */
@@ -59,8 +59,10 @@ function normalizeState(raw) {
 
 /** @param {string} home @param {string} sessionId */
 export function loadMemoryAutoState(home, sessionId) {
+  const raw = readStateText(home, "memory-auto", `${String(sessionId ?? "unknown").replace(/[^0-9a-zA-Z._-]/g, "_").slice(0, 120) || "unknown"}.json`);
+  if (raw === null) return emptyMemoryRunState();
   try {
-    return normalizeState(JSON.parse(fs.readFileSync(memoryAutoStatePath(home, sessionId), "utf8")));
+    return normalizeState(JSON.parse(raw));
   } catch {
     return emptyMemoryRunState();
   }
@@ -82,15 +84,11 @@ export function saveMemoryAutoState(home, sessionId, state) {
 
 /** 读 `memoryAuto` 策略（config 里的 partial 与默认合并后校验；坏/缺 → 默认 10/100/5）。 @param {string} home */
 export function readMemoryPolicy(home) {
-  try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(home, CONFIG_BASENAME), "utf8"));
-    const raw = cfg?.memoryAuto;
-    if (raw && typeof raw === "object") {
-      const merged = { ...DEFAULT_MEMORY_POLICY, ...raw };
-      if (validateMemoryPolicy(merged).ok) return merged;
-    }
-  } catch {
-    /* 没文件 / 坏 JSON → 默认 */
+  const cfg = readConfigObject(home);
+  const raw = cfg?.memoryAuto;
+  if (raw && typeof raw === "object") {
+    const merged = { ...DEFAULT_MEMORY_POLICY, ...raw };
+    if (validateMemoryPolicy(merged).ok) return merged;
   }
   return DEFAULT_MEMORY_POLICY;
 }

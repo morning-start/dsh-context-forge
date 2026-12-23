@@ -17,7 +17,7 @@ const SID = "session-abcdefgh-1111-2222-3333-444455556666";
 function homeWith(autoPolicy) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-"));
   fs.writeFileSync(
-    path.join(home, "compress-memory-container.json"),
+    path.join(home, "context-forge.json"),
     JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, ...(autoPolicy ? { autoPolicy } : {}) }, null, 2),
   );
   return home;
@@ -124,14 +124,14 @@ test("readAutoPolicy / readSelection：没有配置 → 默认开启（2026-12-2
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-nocfg-"));
   assert.equal(readAutoPolicy(home).enabled, true);
   assert.deepEqual(readSelection(home, REGISTRY), { ...DEFAULT_SELECTION });
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), "{broken");
+  fs.writeFileSync(path.join(home, "context-forge.json"), "{broken");
   assert.equal(readAutoPolicy(home).enabled, true, "坏配置也回落默认（开启）");
   assert.deepEqual(readSelection(home, REGISTRY), { ...DEFAULT_SELECTION });
 });
 
 test("策略显式关（autoPolicy.enabled=false）→ 返回同一个 decision、不 append、不写状态文件", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-off-"));
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: { ...DEFAULT_AUTO_POLICY, enabled: false } }));
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: { ...DEFAULT_AUTO_POLICY, enabled: false } }));
   const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 } });
   const before = session.deriveMessages();
   const { out, decision } = await run();
@@ -333,7 +333,7 @@ test("决策是 reject 时原样返回；netSaving 不够时不改 surface 但�
 
   // 小窗口 + 中段很小 → 净省不够（removed − digest < 1000）
   const small = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-small-"));
-  fs.writeFileSync(path.join(small, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: POLICY_ON }));
+  fs.writeFileSync(path.join(small, "context-forge.json"), JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, autoPolicy: POLICY_ON }));
   const tinyMsg = [
     sys,
     { role: "user", id: "t-u1", content: [{ type: "text", text: "短" }], source: { kind: "user" } },
@@ -370,7 +370,7 @@ test("model 算法不进自动通道：usesModel=true 的压缩算法在默认�
   };
   // 直接用注册表 + 覆盖选择文件里的 id
   const reg = { select: (kind, id) => (kind === "compression" ? fake : REGISTRY.select(kind, id)), get: REGISTRY.get, list: REGISTRY.list };
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: { compression: "fake-model", memory: "lexical-claim-recall" }, autoPolicy: POLICY_ON }));
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({ version: 1, selection: { compression: "fake-model", memory: "lexical-claim-recall" }, autoPolicy: POLICY_ON }));
   const { run, session, appends } = makeHandler({ home, usage: { pressureTokens: 8000, contextWindow: 20000 }, registry: reg });
   const before = session.deriveMessages();
   const r = await run();

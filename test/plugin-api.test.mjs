@@ -50,7 +50,7 @@ test("state：没保存过 → selection 是默认，saved:false；目录带 4 �
   assert.equal(ucf.recommendation, null);
 });
 
-test("save：合法的非默认组合写入 <home>/compress-memory-container.json，再读回就是它；默认不受影响", () => {
+test("save：合法的非默认组合写入 <home>/context-forge.json，再读回就是它；默认不受影响", () => {
   const home = tmpHome();
   const out = handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
   assert.equal(out.status, 200);
@@ -130,7 +130,7 @@ test("save v1.7-b：带 extraction 的选择写入/读回；state 带回；不�
 
 test("save v1.8：保留 autoPolicy/memoryAuto；extraction:null 显式关闭；老配置（缺字段）→ 默认 UCE；state 带 memoryAuto", () => {
   const home = tmpHome();
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({
     version: 1,
     selection: { compression: "user-constraint-first", memory: "rule-recency-recall" },
     autoPolicy: { enabled: false },

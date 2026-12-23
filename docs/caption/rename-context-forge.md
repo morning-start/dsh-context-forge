@@ -18,7 +18,7 @@
 
 - [x] 1. Batch 0 · 设计 11 + 本台账 | gate: 文档提交（entry 1）
 - [x] 2. Batch 1 · 身份改名：package / cordis / index / client loader+section id / API 路径 / digest source kind / schema $id / 注释 + 测试 | gate: `npm test` 绿；旧值读兼容测试红绿 | deps: 1（entry 2）
-- [ ] 3. Batch 2 · `plugin/paths.mjs` + 配置/状态路径改新名 + 旧配置/旧状态一次性回退 + 迁移测试 | gate: 新旧路径测试、save 删旧配置、reset | deps: 2（entry 3）
+- [x] 3. Batch 2 · `plugin/paths.mjs` + 配置/状态路径改新名 + 旧配置/旧状态一次性回退 + 迁移测试 | gate: 新旧路径测试、save 删旧配置、reset | deps: 2（entry 3）
 - [ ] 4. Batch 3 · 客户端 CSS / data 属性 / radio name `cmc-` → `forge-` + 客户端测试 | gate: client-smoke 绿 | deps: 2（entry 4）
 - [ ] 5. Batch 4 · longmemory 跨仓：bare import、注释、node_modules 链接、测试 + 提交 | gate: 相关测试绿 + 串行全量仅既有 1 fail | deps: 2（entry 5）
 - [ ] 6. Batch 5 · README / contract.md + 沙盒重新链接实机 + 终验 + Close | gate: 两仓绿 + 沙盒读数 + gate PASS | deps: 2,3,4,5（entry 6）
@@ -39,4 +39,12 @@
 - Decided: 包名 `@morning-start/dsh-context-forge`；行 id / Host name `dsh-context-forge`；客户端 loader id = 包名、section id = `context-forge`；`API_PATH = /context-forge/api`；digest 新写 `DIGEST_SOURCE_KIND = dsh-context-forge`，新增 `LEGACY_DIGEST_SOURCE_KINDS = [compress-memory-container]`，`isDigestMessage` / `hasDigestMessage` 同时认旧值；`schema.json $id` 改新仓名。配置文件 / 状态目录留到 Batch 2。
 - Did: 改 `package.json`（name + description）、`cordis.patch.yml`、`index.js`（name、effect 标签、注释）、`client.js`（loader id / API / section id）、`plugin/route.mjs`、`contract/digest-message.mjs`、`contract/schema.json`；改测试 `claims-gate`（自引用 `@morning-start/dsh-context-forge/contract`）、`client-smoke`、`host-entry`、`surface-range`；新 `test/rename.test.mjs`（2 条：身份常量 + digest 新旧值双读）。
 - Evidence: `npm test` → **tests 186 · pass 186 · fail 0**（184→186）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。
+- Outcome: done
+
+## 3. Batch 2 · 落盘路径改名（`plugin/paths.mjs`）+ 旧配置 / 旧状态一次性回退
+
+- Saw: 配置文件路径散在 `api.mjs`（`CONFIG_BASENAME`）、`auto-hook.mjs`（两处 literal）、`memory-auto.mjs`（`CONFIG_BASENAME`）；状态目录 literal 在 `auto-state.mjs` / `memory-auto.mjs` / `extract-once.mjs`；沙盒 home 里旧名配置（含 `memoryAuto.afterTurns:1`）与旧状态还在。
+- Decided: 新 `plugin/paths.mjs` 做唯一出口：`CONFIG_BASENAME = context-forge.json`、`STATE_DIRNAME = context-forge`、`configPath` / `legacyConfigPath` / `statePath` / `legacyStatePath` / `readConfigObject` / `readStateText`，以及 `PROJECT_NAME = dsh-context-forge` / `PACKAGE_NAME` / `LEGACY_*` 常量。回退规则：**只有新路径不存在（ENOENT）才读旧名**；新文件存在但坏 JSON → 当没有配置（不再看旧文件）。`api.save` 写新文件成功后删旧配置（迁移）；`reset` 新旧一起删；状态只回退读、新写入落新目录（旧文件留在原地）。
+- Did: 新 `plugin/paths.mjs`；改 `plugin/api.mjs`（`selectionPath` → `configPath`、`readSavedSelection` → `readConfigObject`、save 合并旧配置并删旧文件、reset 删新旧）、`plugin/auto-hook.mjs`（`readAutoPolicy` / `readSelection` 走 `readConfigObject`）、`plugin/memory-auto.mjs`（`memoryAutoDir` / `loadMemoryAutoState` / `readMemoryPolicy`）、`plugin/auto-state.mjs`（`autoStateDir` / `loadAutoState` → `readStateText`）、`plugin/extract-once.mjs`（`lastExtractionPath` / `readLastExtraction`）；注释同步（`contract/memory-auto.mjs`、`scripts/extract-once.mjs`）；测试 config 字面量 `compress-memory-container.json` → `context-forge.json`（auto-hook 5、extract-once 1、memory-auto-hook 1、plugin-api 1）；`test/rename.test.mjs` 追加 3 条（旧配置读回退 + 新文件优先 + 坏新文件；save 迁移删旧 / 保留字段 / reset；旧状态目录三件套回退 + 新写入落新目录）。
+- Evidence: `npm test` → **tests 189 · pass 189 · fail 0**（186→189）；`npm run gate` → **PASS · unsettled=9 (max 9) · todo=3**。非文档 / 非测试代码里旧名只剩：兼容常量、注释里的旧名说明、`.dsh-sandbox.json` 的文件夹路径（不改）。
 - Outcome: done

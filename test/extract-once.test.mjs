@@ -38,7 +38,7 @@ const configWith = (home, extraction) => {
   const sel = { compression: "failure-first-extractive", memory: "lexical-claim-recall" };
   if (extraction === null) sel.extraction = null;
   else if (extraction) sel.extraction = extraction;
-  fs.writeFileSync(path.join(home, "compress-memory-container.json"), JSON.stringify({ version: 1, selection: sel }));
+  fs.writeFileSync(path.join(home, "context-forge.json"), JSON.stringify({ version: 1, selection: sel }));
 };
 
 test("extractOnce：好 provider → ok:true · accepted=n · 不写 store；lastExtraction 落盘；state 能读到", async () => {

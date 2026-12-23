@@ -2,7 +2,7 @@
  * plugin/extract-once.mjs —— Batch 3「提取一次」的核心：读一局会话 → 选中的 extraction provider → run → checkExtractionConformance。
  *
  * 只读会话日志；**不写 claim store**。会把最近一次结果写到
- *   <DSH_HOME>/compress-memory-container/extract-last.json
+ *   <DSH_HOME>/context-forge/extract-last.json（改名前的 compress-memory-container/extract-last.json 只读回退）
  * 供设置页显示（stateResponse 的 lastExtraction）。
  *
  * 返回（也是 CLI --json / API action:"extract" 的 extraction 字段）：
@@ -20,16 +20,19 @@ import { readSelection } from "./auto-hook.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 import { workspaceScopeKey } from "../contract/scope.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
+import { readStateText, statePath } from "./paths.mjs";
 
 /** @param {string} home */
 export function lastExtractionPath(home) {
-  return path.join(home, "compress-memory-container", "extract-last.json");
+  return statePath(home, "extract-last.json");
 }
 
 /** @param {string} home @returns {any|null} */
 export function readLastExtraction(home) {
+  const raw = readStateText(home, "extract-last.json");
+  if (raw === null) return null;
   try {
-    const obj = JSON.parse(fs.readFileSync(lastExtractionPath(home), "utf8"));
+    const obj = JSON.parse(raw);
     return obj && typeof obj === "object" ? obj : null;
   } catch {
     return null;

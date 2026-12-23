@@ -44,7 +44,7 @@ export function validateMemoryPolicy(policy) {
   return { ok: errors.length === 0, errors };
 }
 
-/** 每会话自动记忆状态（持久化在 <home>/compress-memory-container/memory-auto/<sid>.json 的纯部分）。 */
+/** 每会话自动记忆状态（持久化在 <home>/context-forge/memory-auto/<sid>.json 的纯部分）。 */
 export function emptyMemoryRunState() {
   return { lastSeq: null, sinceLast: { ...EMPTY_MEMORY_SINCE }, lastRunAt: null };
 }
