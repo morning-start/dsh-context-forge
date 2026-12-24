@@ -12,10 +12,10 @@
 本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.7（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.8（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（247 条）
+├─ test/                                node:test 用例（251 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
@@ -37,7 +37,7 @@ SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，247 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+常用：`pnpm install`、`pnpm test`（根，251 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -68,7 +68,7 @@ export const { name, apply } = defineAlgorithmPlugin({
 ## 常用命令
 
 ```bash
-npm test        # 247 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
+npm test        # 251 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -162,6 +162,17 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.9 · 生命周期阶段 2：`agent/created`、状态 version、`init --prune`
+
+- **`agent/created` 监听**（`createAgentCreatedHandler`；`index.js` 的 registerHook 里 `attach("agent/created", …)`）：
+  - 先核实语义：DSH 0.3.0-rc.4 的 `SessionStartSource` 类型声明 `startup | resume | clear | compact`，但扫描 asar 的 `@deepseek-ai/*` 只有 `dsh-agent-loop` 发 `startup`（新建）/ `resume`（恢复）—— `clear` / `compact` **没有生产者**（类型级预留）。
+  - `clear` → 复位本会话 3 个状态文件（同 reset-session，先备份）——前向兼容分支（有单测）；`startup` / `resume` / `compact` → 不动（compact 是往日志追加、seq 单调，游标/计数仍有效；状态每次懒读，无需 hydrate）。
+- **状态 `version`**：`recall/<sid>.json` 写 `version: 1`（`RECALL_STATE_VERSION`）；`memory-auto/<sid>.json` 加 `version: 1`（`MEMORY_AUTO_STATE_VERSION`）。旧文件没有 version → 按 1 读；未知版本 → 当空状态重新开始。auto 原有 `version: 1` 不变。
+- **`/forge init --prune`**：`pruneSessionStates({home, maxAgeDays=14})` 删三类目录（auto / recall / memory-auto）里 mtime 超期的 `*.json`；不碰 `.bak-*`、claims、store、配置；`maxAgeDays <= 0` 拒绝。`/forge status --prune` 报错（只有 init 收 `--prune`）。
+- 测试 +4（`lifecycle.test.mjs` +3：state version / agent/created / prune；`host-entry.test.mjs` +1：index 挂了 agent/created）→ **251 pass / gate PASS**；root **0.1.8** / SDK 0.1.3；契约 1.9 未变。设计 19 §9；台账 `docs/caption/lifecycle-stage2.md`。
+- 沙盒真机：`/forge init --prune` → `init：已就绪（无需改动）` + `prune：清理 0 个超过 14 天没更新过的会话状态文件（.bak-* / claims 不碰）`；再发一条普通消息重建状态：auto / recall / memory-auto 三个文件都是 `version: 1`（recall `lastAt`、memory-auto `lastSeq 13802`），模型回「好」。
+- 边界：`clear` 分支没在真机触发（宿主不发该 source）；prune 只看 mtime；`.bak-*` 不自动删。
 
 ### v1.9.8 · 生命周期阶段 0+1：`/forge`（init / status / verify / reset-session）+ 工具注册修复
 

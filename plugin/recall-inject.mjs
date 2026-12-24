@@ -82,29 +82,34 @@ export function recallLastPath(home) {
   return statePath(home, "recall-last.json");
 }
 
-/** @returns {{injected:string[], lastAt:number|null, last:any|null}} */
+/** 每会话召回状态版本（v1.9.9）：旧文件没有 version 的按 1 读；别的版本不认识 → 当空状态（重新开始）。 */
+export const RECALL_STATE_VERSION = 1;
+
+/** @returns {{version:number, injected:string[], lastAt:number|null, last:any|null}} */
 export function loadRecallState(home, sessionId) {
   const raw = readStateText(home, "recall", `${String(sessionId ?? "unknown").replace(/[^0-9a-zA-Z._-]/g, "_").slice(0, 120) || "unknown"}.json`);
-  if (raw === null) return { injected: [], lastAt: null, last: null };
+  if (raw === null) return { version: RECALL_STATE_VERSION, injected: [], lastAt: null, last: null };
   try {
     const s = JSON.parse(raw);
+    if (s?.version !== undefined && s.version !== RECALL_STATE_VERSION) return { version: RECALL_STATE_VERSION, injected: [], lastAt: null, last: null };
     return {
+      version: RECALL_STATE_VERSION,
       injected: Array.isArray(s?.injected) ? [...new Set(s.injected.filter((x) => typeof x === "string" && x !== ""))] : [],
       lastAt: Number.isFinite(s?.lastAt) ? s.lastAt : null,
       // A3：本会话最近一次召回的决策/结果（诊断用；不是全局 last-writer-wins 的 recall-last.json）
       last: s?.last && typeof s.last === "object" && !Array.isArray(s.last) ? s.last : null,
     };
   } catch {
-    return { injected: [], lastAt: null, last: null };
+    return { version: RECALL_STATE_VERSION, injected: [], lastAt: null, last: null };
   }
 }
 
-function saveRecallState(home, sessionId, state) {
+export function saveRecallState(home, sessionId, state) {
   try {
     const file = recallStatePath(home, sessionId);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}`;
-    const payload = { injected: [...new Set(state.injected ?? [])], lastAt: state.lastAt ?? null };
+    const payload = { version: RECALL_STATE_VERSION, injected: [...new Set(state.injected ?? [])], lastAt: state.lastAt ?? null };
     if (state.last && typeof state.last === "object") payload.last = state.last;
     fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
     fs.renameSync(tmp, file);

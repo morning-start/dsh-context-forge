@@ -46,11 +46,15 @@ export function memoryAutoStatePath(home, sessionId) {
   return path.join(memoryAutoDir(home), `${safe}.json`);
 }
 
+/** 每会话记忆写入状态版本（v1.9.9）：旧文件没有 version 按 1 读；别的版本 → 当空状态。 */
+export const MEMORY_AUTO_STATE_VERSION = 1;
+
 function normalizeState(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
   return {
     ...s,
+    version: MEMORY_AUTO_STATE_VERSION,
     lastSeq: Number.isInteger(s.lastSeq) ? s.lastSeq : null,
     sinceLast: { turns: n(s.sinceLast?.turns), steps: n(s.sinceLast?.steps), compressions: n(s.sinceLast?.compressions) },
     lastRunAt: Number.isFinite(s.lastRunAt) ? s.lastRunAt : null,
@@ -62,7 +66,9 @@ export function loadMemoryAutoState(home, sessionId) {
   const raw = readStateText(home, "memory-auto", `${String(sessionId ?? "unknown").replace(/[^0-9a-zA-Z._-]/g, "_").slice(0, 120) || "unknown"}.json`);
   if (raw === null) return emptyMemoryRunState();
   try {
-    return normalizeState(JSON.parse(raw));
+    const obj = JSON.parse(raw);
+    if (obj?.version !== undefined && obj.version !== MEMORY_AUTO_STATE_VERSION) return emptyMemoryRunState();
+    return normalizeState(obj);
   } catch {
     return emptyMemoryRunState();
   }

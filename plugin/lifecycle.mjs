@@ -291,7 +291,73 @@ export function sessionGlance(report) {
   };
 }
 
+/** 每会话状态的三类目录名（auto / recall / memory-auto）。 */
+export const STATE_KINDS = Object.freeze(["auto", "recall", "memory-auto"]);
+
+/**
+ * `/forge init --prune`：删掉超过 `maxAgeDays`（按文件 mtime）没更新过的会话状态文件（`<kind>/*.json`）。
+ * **不**碰 `.bak-*` 备份、不碰 claims / store / 配置；只清运行状态（与 design 19 的 I2「关闭=停不删」不冲突：
+ * prune 是显式命令才做的清理）。
+ * @param {{home:string, now?:number, maxAgeDays?:number}} input
+ * @returns {{ok:boolean, count:number, removed:Record<string, string[]>, cutoff:number|null, maxAgeDays:number, error?:string}}
+ */
+export function pruneSessionStates({ home, now = Date.now(), maxAgeDays = 14 } = {}) {
+  const days = Number(maxAgeDays);
+  if (!Number.isFinite(days) || days <= 0) return { ok: false, count: 0, removed: {}, cutoff: null, maxAgeDays: days, error: "maxAgeDays 必须 > 0" };
+  const cutoff = now - days * 24 * 60 * 60 * 1000;
+  const removed = {};
+  let count = 0;
+  for (const kind of STATE_KINDS) {
+    const dir = path.join(home, "context-forge", kind);
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue; // .bak-<ts> / .tmp-* 不碰
+      const file = path.join(dir, name);
+      try {
+        const st = fs.statSync(file);
+        if (st.mtimeMs < cutoff) {
+          fs.rmSync(file, { force: true });
+          (removed[kind] ??= []).push(name);
+          count += 1;
+        }
+      } catch { /* 单个文件失败不影响其它 */ }
+    }
+  }
+  return { ok: true, count, removed, cutoff, maxAgeDays: days };
+}
+
+/**
+ * `agent/created` 监听（v1.9.9，设计 19 阶段 2）。
+ *
+ * 2026-12-24 对 DSH 0.3.0-rc.4 的 asar 扫描：`SessionStartSource` 类型里声明了 `startup | resume | clear | compact`，
+ * 但实际只有 dsh-agent-loop 发 `startup`（新建）/`resume`（恢复）；`clear` / `compact` 目前没有生产者。
+ * 所以这里：
+ *   · `clear`   → 若会话被清空（同 id、新历史）→ 复位本会话 3 个状态文件（先备份，同 /forge reset-session）。
+ *                 当前宿主不会发 → 前向兼容分支，有单测。
+ *   · `compact` / `startup` / `resume` → 什么都不做：compact 是往日志**追加**（seq 单调，游标/计数仍有效 —— 迁移的长会话里
+ *     compact-checkpoint 的 replace 事件就是这样，covers 修复也依赖这一点）；状态本来就是每次懒读文件，无需 hydrate。
+ * 绝不抛。
+ * @param {{home:string, now?:()=>number}} deps
+ */
+export function createAgentCreatedHandler({ home, now = () => Date.now() } = {}) {
+  return function onAgentCreated(payload) {
+    try {
+      const agent = payload?.agent ?? null;
+      const sid = String(agent?.id ?? agent?.session?.id ?? "");
+      if (sid === "") return { handled: false };
+      const source = typeof payload?.source === "string" ? payload.source : "";
+      if (source === "clear") {
+        return { handled: true, source, reset: resetSessionState({ home, sessionId: sid, now: now() }) };
+      }
+      return { handled: true, source, reset: null };
+    } catch {
+      return { handled: false };
+    }
+  };
+}
+
 export default {
   LIFECYCLE_VERSION, readLifecycleConfig, probeHost, probeStore, lifecycleReport, initLifecycle,
-  sessionStateFiles, resetSessionState, sessionGlance,
+  sessionStateFiles, resetSessionState, sessionGlance, STATE_KINDS, pruneSessionStates, createAgentCreatedHandler,
 };

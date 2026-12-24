@@ -26,6 +26,7 @@ import { createRecallInjector } from "./plugin/recall-inject.mjs";
 import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
 import { registerForgeCommands } from "./plugin/commands.mjs";
+import { createAgentCreatedHandler } from "./plugin/lifecycle.mjs";
 
 export const name = "dsh-context-forge";
 // tools 也声明（v1.9.8）：DSH 的 cordis 上下文只允许访问**已注入**的服务属性，未声明时读 ctx.tools 会抛
@@ -42,6 +43,8 @@ export function apply(ctx) {
   else register();
 
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
+  // v1.9.9：agent/created —— 只有 source === "clear" 会复位本会话状态（先备份）；startup/resume/compact 不动（见 lifecycle.mjs）。
+  const onAgentCreated = createAgentCreatedHandler({ home });
   const recallInjector = createRecallInjector({ home, registry: REGISTRY });
   const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
@@ -67,6 +70,7 @@ export function apply(ctx) {
         attach("agent/pre-step", recallInjector);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
+        attach("agent/created", onAgentCreated);
       }
     } catch {
       /* 监听器挂不上不影响其它段 */

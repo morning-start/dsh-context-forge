@@ -2,7 +2,7 @@
  * plugin/commands.mjs —— `/forge` 人类命令面（v1.9.8，设计 19 §3）。
  *
  *   /forge status            只读：配置 / 主机前提 / 记忆库 / 本会话状态
- *   /forge init              幂等：确保状态目录 + 记忆库存在（缺 manifest 补一份）+ 报告
+ *   /forge init [--prune]    幂等：确保状态目录 + 记忆库存在（缺 manifest 补一份）+ 报告；--prune 顺带清 >14 天没动过的会话状态
  *   /forge verify            只读：配置校验 + 记忆库 verify（含损坏明细）
  *   /forge reset-session     只重置本会话 3 个状态文件（改名 .bak-<ts>；不删 claims / 不改配置）
  *   /forge help
@@ -11,12 +11,12 @@
  * **不进入模型上下文**。宿主没有 commands 服务（无头运行）时 registerForgeCommands 直接返回 false。
  * 所有逻辑在 plugin/lifecycle.mjs —— 命令层只解析与排版；HTTP `action:"lifecycle"` 用同一份报告。
  */
-import { lifecycleReport, initLifecycle, resetSessionState, sessionGlance } from "./lifecycle.mjs";
+import { lifecycleReport, initLifecycle, resetSessionState, sessionGlance, pruneSessionStates } from "./lifecycle.mjs";
 
 export const FORGE_COMMAND_NAME = "forge";
 export const FORGE_SUBCOMMANDS = Object.freeze(["init", "status", "verify", "reset-session", "help"]);
 
-const USAGE = "用法：/forge status | init | verify | reset-session | help";
+const USAGE = "用法：/forge status | init [--prune] | verify | reset-session | help";
 
 /** @param {unknown} rawInput @returns {{ok:true, subcommand:string}|{ok:false, error:string}} */
 export function parseForgeCommand(rawInput) {
@@ -26,8 +26,10 @@ export function parseForgeCommand(rawInput) {
   if (sub === "help" || sub === "--help" || sub === "-h" || sub === "-?") return { ok: true, subcommand: "help" };
   if (sub === "reset") sub = "reset-session";
   if (!FORGE_SUBCOMMANDS.includes(sub)) return { ok: false, error: `未知的子命令「${tokens[0]}」。${USAGE}` };
-  if (tokens.length > 1) return { ok: false, error: `多余的参数「${tokens.slice(1).join(" ")}」。${USAGE}` };
-  return { ok: true, subcommand: sub };
+  const flags = tokens.slice(1);
+  if (sub === "init" && flags.length === 1 && flags[0] === "--prune") return { ok: true, subcommand: "init", prune: true };
+  if (flags.length > 0) return { ok: false, error: `多余的参数「${flags.join(" ")}」。${USAGE}` };
+  return { ok: true, subcommand: sub, prune: false };
 }
 
 export function helpText() {
@@ -35,7 +37,7 @@ export function helpText() {
     "Context Forge · 生命周期",
     "",
     "  /forge status           只读：配置 / 主机前提 / 记忆库 / 本会话状态",
-    "  /forge init             初始化：确保状态目录与记忆库存在（幂等，不写 claim、不改配置）",
+    "  /forge init [--prune]   初始化：确保状态目录与记忆库存在（幂等，不写 claim、不改配置）；--prune 清掉 >14 天没更新的会话状态",
     "  /forge verify           只读：配置校验 + 记忆库 verify",
     "  /forge reset-session    只重置本会话的运行状态（压缩计数 / 召回去重 / 提取游标；先备份为 .bak-<ts>）",
     "  /forge help             这份帮助",
@@ -63,9 +65,9 @@ function recallLastText(last) {
 
 /**
  * 把 lifecycleReport 排成文本（commands 的返回，也是人类可读的诊断）。
- * @param {any} report @param {{mode?:"status"|"init"|"verify", changed?:any}} [opts]
+ * @param {any} report @param {{mode?:"status"|"init"|"verify", changed?:any, pruned?:any}} [opts]
  */
-export function formatReport(report, { mode = "status", changed = null } = {}) {
+export function formatReport(report, { mode = "status", changed = null, pruned = null } = {}) {
   const lines = [];
   const title = mode === "init" ? "Context Forge · 初始化" : mode === "verify" ? "Context Forge · 校验" : "Context Forge · 状态";
   lines.push(title);
@@ -124,6 +126,11 @@ export function formatReport(report, { mode = "status", changed = null } = {}) {
     if (changed.manifestCreated) bits.push("补写 manifest");
     lines.push("");
     lines.push(`  init：${bits.length > 0 ? bits.join("、") : "已就绪（无需改动）"}`);
+    if (pruned) {
+      lines.push(pruned.ok === false
+        ? `  prune：失败 —— ${pruned.error ?? "未知错误"}`
+        : `  prune：清理 ${pruned.count} 个超过 ${pruned.maxAgeDays} 天没更新过的会话状态文件（.bak-* / claims 不碰）`);
+    }
   }
 
   if (report.session) {
@@ -168,8 +175,9 @@ export function createForgeCommand(deps = {}) {
         }
         if (parsed.subcommand === "init") {
           const out = initLifecycle({ home, registry, ctx: runCtx, session, sessionId, now: Date.now() });
-          const ok = out.report.config.problems.length === 0 && out.report.store.verify?.ok === true;
-          return { kind: ok ? "success" : "error", text: formatReport(out.report, { mode: "init", changed: out.changed }) };
+          const pruned = parsed.prune ? pruneSessionStates({ home, now: Date.now() }) : null;
+          const ok = out.report.config.problems.length === 0 && out.report.store.verify?.ok === true && pruned?.ok !== false;
+          return { kind: ok ? "success" : "error", text: formatReport(out.report, { mode: "init", changed: out.changed, pruned }) };
         }
         // reset-session
         if (!sessionId) return { kind: "error", text: "reset-session 需要当前会话 id（没有收到 agent）。" };

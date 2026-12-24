@@ -6,24 +6,27 @@ import path from "node:path";
 
 import {
   lifecycleReport, initLifecycle, probeStore, probeHost, readLifecycleConfig, resetSessionState, sessionStateFiles,
+  createAgentCreatedHandler, pruneSessionStates,
 } from "../plugin/lifecycle.mjs";
 import { createForgeCommand, formatReport, registerForgeCommands, parseForgeCommand, helpText } from "../plugin/commands.mjs";
 import { handleApi } from "../plugin/api.mjs";
 import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
 import { saveAutoState, autoStatePath, initialState } from "../plugin/auto-state.mjs";
-import { recallStatePath } from "../plugin/recall-inject.mjs";
-import { memoryAutoStatePath } from "../plugin/memory-auto.mjs";
+import { recallStatePath, loadRecallState, saveRecallState, RECALL_STATE_VERSION } from "../plugin/recall-inject.mjs";
+import { memoryAutoStatePath, loadMemoryAutoState, saveMemoryAutoState, MEMORY_AUTO_STATE_VERSION } from "../plugin/memory-auto.mjs";
 
 const SID = "session-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmc-lifecycle-"));
 
 test("parseForgeCommand：空→help；status/init/verify/reset-session；reset 是别名；未知/多参报错", () => {
   assert.deepEqual(parseForgeCommand(""), { ok: true, subcommand: "help" });
-  assert.deepEqual(parseForgeCommand("  status "), { ok: true, subcommand: "status" });
-  assert.deepEqual(parseForgeCommand("init"), { ok: true, subcommand: "init" });
-  assert.deepEqual(parseForgeCommand("verify"), { ok: true, subcommand: "verify" });
-  assert.deepEqual(parseForgeCommand("reset-session"), { ok: true, subcommand: "reset-session" });
-  assert.deepEqual(parseForgeCommand("reset"), { ok: true, subcommand: "reset-session" });
+  assert.deepEqual(parseForgeCommand("  status "), { ok: true, subcommand: "status", prune: false });
+  assert.deepEqual(parseForgeCommand("init"), { ok: true, subcommand: "init", prune: false });
+  assert.deepEqual(parseForgeCommand("init --prune"), { ok: true, subcommand: "init", prune: true });
+  assert.equal(parseForgeCommand("status --prune").ok, false);
+  assert.deepEqual(parseForgeCommand("verify"), { ok: true, subcommand: "verify", prune: false });
+  assert.deepEqual(parseForgeCommand("reset-session"), { ok: true, subcommand: "reset-session", prune: false });
+  assert.deepEqual(parseForgeCommand("reset"), { ok: true, subcommand: "reset-session", prune: false });
   assert.deepEqual(parseForgeCommand("--help"), { ok: true, subcommand: "help" });
   assert.equal(parseForgeCommand("nope").ok, false);
   assert.equal(parseForgeCommand("status extra").ok, false);
@@ -219,4 +222,88 @@ test("v1.9.8 回归：commandCtx 只注入 commands（读 tools 会抛）—— 
   assert.match(res.text, /tokenMeter ✓/);
   assert.match(res.text, /hooks ✓/);
   assert.match(res.text, /tools ✓/);
+});
+
+test("v1.9.9 状态版本：recall / memory-auto 写 version:1；旧的无 version 按 1 读；未知版本当空状态", () => {
+  const home = tmpHome();
+  saveRecallState(home, SID, { injected: ["x-1"], lastAt: 123, last: null });
+  const raw = JSON.parse(fs.readFileSync(recallStatePath(home, SID), "utf8"));
+  assert.equal(raw.version, RECALL_STATE_VERSION);
+  const loaded = loadRecallState(home, SID);
+  assert.deepEqual(loaded.injected, ["x-1"]);
+  assert.equal(loaded.version, RECALL_STATE_VERSION);
+  fs.writeFileSync(recallStatePath(home, SID), JSON.stringify({ injected: ["x-old"], lastAt: 1, last: null }));
+  assert.deepEqual(loadRecallState(home, SID).injected, ["x-old"], "旧文件无 version 按 1 读");
+  fs.writeFileSync(recallStatePath(home, SID), JSON.stringify({ version: 99, injected: ["x-99"], lastAt: 1 }));
+  assert.deepEqual(loadRecallState(home, SID).injected, [], "未知版本 → 空状态");
+
+  saveMemoryAutoState(home, SID, { lastSeq: 5, sinceLast: { turns: 1, steps: 2, compressions: 0 }, lastRunAt: 7 });
+  const raw2 = JSON.parse(fs.readFileSync(memoryAutoStatePath(home, SID), "utf8"));
+  assert.equal(raw2.version, MEMORY_AUTO_STATE_VERSION);
+  assert.equal(loadMemoryAutoState(home, SID).lastSeq, 5);
+  fs.writeFileSync(memoryAutoStatePath(home, SID), JSON.stringify({ lastSeq: 42, sinceLast: { turns: 0, steps: 0, compressions: 0 }, lastRunAt: null }));
+  assert.equal(loadMemoryAutoState(home, SID).lastSeq, 42, "旧文件无 version 按 1 读");
+  fs.writeFileSync(memoryAutoStatePath(home, SID), JSON.stringify({ version: 99, lastSeq: 42 }));
+  assert.equal(loadMemoryAutoState(home, SID).lastSeq, null, "未知版本 → 空状态");
+});
+
+test("v1.9.9 agent/created：clear → 备份并复位本会话状态；startup/resume/compact 不动；坏 payload 不抛", () => {
+  const home = tmpHome();
+  const t = 1_800_000_000_000;
+  const onCreated = createAgentCreatedHandler({ home, now: () => t });
+  saveAutoState(home, SID, { ...initialState(SID), autoRuns: 1 });
+  const resume = onCreated({ agent: { id: SID }, source: "resume" });
+  assert.equal(resume.handled, true);
+  assert.equal(resume.reset, null);
+  assert.equal(fs.existsSync(autoStatePath(home, SID)), true, "resume 不动状态");
+  const compact = onCreated({ agent: { id: SID, session: { id: SID } }, source: "compact" });
+  assert.equal(compact.reset, null);
+  assert.equal(fs.existsSync(autoStatePath(home, SID)), true, "compact（日志追加）不动状态");
+  const startup = onCreated({ agent: { id: SID }, source: "startup" });
+  assert.equal(startup.reset, null);
+  const cleared = onCreated({ agent: { id: SID }, source: "clear" });
+  assert.equal(cleared.handled, true);
+  assert.equal(cleared.reset.ok, true);
+  assert.equal(cleared.reset.moved.length, 1);
+  assert.equal(fs.existsSync(autoStatePath(home, SID)), false, "clear → 状态已备份移走");
+  assert.equal(fs.existsSync(`${autoStatePath(home, SID)}.bak-${t}`), true);
+  assert.doesNotThrow(() => onCreated(null));
+  assert.equal(onCreated({}).handled, false);
+});
+
+test("v1.9.9 /forge init --prune：清 >maxAgeDays 没更新的会话状态（三类），保留新鲜 / .bak / claims；命令文本有 prune 行", async () => {
+  const home = tmpHome();
+  initLifecycle({ home, registry: REGISTRY, now: 1_800_000_000_000 });
+  const old = 1_800_000_000_000 - 30 * 86400000;
+  const fresh = 1_800_000_000_000 - 1 * 86400000;
+  const pairs = [];
+  for (const kind of ["auto", "recall", "memory-auto"]) {
+    const dir = path.join(home, "context-forge", kind);
+    const fOld = path.join(dir, `${kind}-old.json`);
+    const fNew = path.join(dir, `${kind}-new.json`);
+    const fBak = path.join(dir, `${kind}-old.json.bak-1`);
+    fs.writeFileSync(fOld, "{}"); fs.utimesSync(fOld, new Date(old), new Date(old));
+    fs.writeFileSync(fNew, "{}"); fs.utimesSync(fNew, new Date(fresh), new Date(fresh));
+    fs.writeFileSync(fBak, "{}"); fs.utimesSync(fBak, new Date(old), new Date(old));
+    pairs.push({ fOld, fNew, fBak });
+  }
+  fs.mkdirSync(path.join(home, "memory-context", "claims"), { recursive: true });
+  fs.writeFileSync(path.join(home, "memory-context", "claims", "c.json"), "{}");
+  const pruned = pruneSessionStates({ home, now: 1_800_000_000_000, maxAgeDays: 14 });
+  assert.equal(pruned.ok, true);
+  assert.equal(pruned.count, 3);
+  assert.deepEqual(Object.keys(pruned.removed).sort(), ["auto", "memory-auto", "recall"]);
+  for (const { fOld, fNew, fBak } of pairs) {
+    assert.equal(fs.existsSync(fOld), false);
+    assert.equal(fs.existsSync(fNew), true);
+    assert.equal(fs.existsSync(fBak), true, ".bak 不碰");
+  }
+  assert.equal(fs.existsSync(path.join(home, "memory-context", "claims", "c.json")), true);
+  assert.equal(pruneSessionStates({ home, now: 1_800_000_000_000, maxAgeDays: 0 }).ok, false);
+  fs.rmSync(path.join(home, "memory-context", "claims", "c.json")); // 上面是「claims 不被 prune 碰」的哨兵；verify 会把它当坏 claim，跑命令前拿掉
+
+  const cmd = createForgeCommand({ home, registry: REGISTRY });
+  const res = await cmd.handler({ rawInput: "init --prune", agent: { id: SID, session: { id: SID, header: { cwd: "D:\\work\\demo" } } } });
+  assert.equal(res.kind, "success", res.text);
+  assert.match(res.text, /prune：清理 \d+ 个超过 14 天/);
 });

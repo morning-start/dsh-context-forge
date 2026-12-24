@@ -115,3 +115,14 @@ test("v1.9.8：ctx.tools 抛 without inject 也不拖垮后面的 ctx.provide（
   assert.equal(typeof preStep, "function", "钩子仍挂上");
   assert.equal(provided, "contextForge", "provide 不再被 tools 的异常吞掉");
 });
+
+test("v1.9.9：index.js 也挂了 agent/created 监听（clear → 复位状态；其它 source 不动，见 lifecycle 单测）", () => {
+  const handlers = {};
+  const ctx = {
+    webServer: { register: () => () => {} },
+    on(name, fn) { handlers[name] = fn; return () => {}; },
+  };
+  apply(ctx);
+  assert.equal(typeof handlers["agent/created"], "function");
+  for (const ev of ["agent/pre-step", "agent/turn-stopping", "agent/disposed"]) assert.equal(typeof handlers[ev], "function", ev);
+});
