@@ -16,6 +16,7 @@
 import { DEFAULT_AUTO_POLICY, effectivePressureThreshold } from "./auto.mjs";
 import { defaultSelection, resolveSelection } from "./selection.mjs";
 import { validate } from "./validate.mjs";
+import { COMPRESSION_SESSION_METHODS, MEMORY_SESSION_METHODS } from "./provider.mjs";
 
 const OPPOSITE = { compression: "memory", memory: "compression" };
 const KIND_TITLES = { compression: "压缩算法", memory: "记忆算法", extraction: "记忆提取" };
@@ -59,6 +60,15 @@ export function buildCatalog(registry, { selection = null } = {}) {
       settings: Array.isArray(d.settings)
         ? d.settings.map((f) => ({ ...f, ...(Array.isArray(f.options) ? { options: f.options.map((o) => ({ ...o })) } : {}) }))
         : [],
+      // 能力形态（v2.1）：对象会话 provider 暴露 createSession；设置页据此展示生命周期能力。
+      // 注意：这里列出的是契约允许的能力面，provider 实际实现哪些可选钩子由它的会话对象决定。
+      session: typeof d.createSession === "function" && kind !== "extraction"
+        ? {
+            form: "object",
+            required: [...(kind === "compression" ? COMPRESSION_SESSION_METHODS : MEMORY_SESSION_METHODS).required],
+            optional: [...(kind === "compression" ? COMPRESSION_SESSION_METHODS : MEMORY_SESSION_METHODS).optional],
+          }
+        : { form: "function" },
     };
     // 自动触发阀位（只对压缩算法有意义）：算法自带优先，否则默认 0.35。
     if (kind === "compression") {

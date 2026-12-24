@@ -173,6 +173,9 @@ engine.resetSession({ sessionId });                                             
 - **归档 / 复位**：宿主用 DSH 的 `domain/changed`（workspace 域 `archivedSessionIds` 新增）转发到 `session.archive()`；
   归档不销毁会话、不 evict 上下文，取消归档后可再次触发。`/forge reset-session` 先备份状态文件，再走 `session.reset()`
   （引擎状态 / 对象 provider 会话 / `cap:` 命名空间状态一起清）。
+- **设置页能力展示**：`buildCatalog` 为每个算法条目加 `session` 元数据（`form:"object"` + 契约允许的
+  `required` / `optional` 生命周期方法，或 `form:"function"`）；设置页据此显示「对象会话」徽章与执行形态、
+  生命周期能力行。它展示的是契约允许的能力面，provider 实际实现哪些可选钩子以它的会话对象为准。
 
 ---
 

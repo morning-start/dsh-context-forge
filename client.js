@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       ".forge-bestfor{font-size:12px;opacity:.8}",
       ".forge-guarantees{font-size:12px;opacity:.8}",
       ".forge-trigger{font-size:12px;opacity:.8}",
+      ".forge-session{font-size:12px;opacity:.8}",
       ".forge-rec{font-size:12px;font-weight:600;color:#3f7fe8;background:rgba(76,139,245,.12);border-radius:6px;padding:3px 8px;align-self:flex-start}",
       ".forge-desc{font-size:12px;opacity:.72}",
       ".forge-empty{font-size:12px;opacity:.75;border:1px dashed rgba(127,127,127,.45);border-radius:8px;padding:8px 10px;line-height:1.5}",
@@ -194,7 +195,16 @@ window.__ModuleLoader__.load({
     }
 
     function badgesText(algo) {
-      return (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式");
+      return (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式") + (algo.session && algo.session.form === "object" ? " · 对象会话" : "");
+    }
+
+    function sessionText(algo) {
+      const s = algo && algo.session;
+      if (!s) return "";
+      if (s.form !== "object") return "执行形态：函数式（run，无会话生命周期钩子）";
+      const req = Array.isArray(s.required) ? s.required : [];
+      const opt = Array.isArray(s.optional) ? s.optional : [];
+      return "执行形态：对象会话（createSession）· 必需：" + (req.join(" / ") || "—") + " · 可选生命周期：" + (opt.join(" / ") || "—") + "（按会话对象实际实现）";
     }
 
     /**
@@ -367,6 +377,7 @@ window.__ModuleLoader__.load({
           h("h3", { className: "forge-detail-title" }, algo.title, h("span", { className: "forge-id" }, algo.id)),
           h("div", { className: "forge-detail-badges" }, badgesText(algo)),
           h("p", { className: "forge-lead" }, algo.summary || ""),
+          sessionText(algo) ? h("div", { className: "forge-session", "data-forge-session": algo.session.form }, sessionText(algo)) : null,
           algo.description ? h("p", { className: "forge-desc" }, algo.description) : null,
           algo.bestFor && algo.bestFor.length ? h("div", { className: "forge-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
           algo.guarantees && algo.guarantees.length ? h("div", { className: "forge-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,

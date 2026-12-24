@@ -25,6 +25,7 @@ test("每个算法都有介绍（summary）与擅长（bestFor）；元数据齐
       assert.ok(Array.isArray(a.bestFor) && a.bestFor.length > 0, `${a.id} 缺 bestFor`);
       assert.equal(typeof a.deterministic, "boolean");
       assert.equal(typeof a.usesModel, "boolean");
+      assert.equal(a.session.form, "function", "内置算法均为函数式（run）");
     }
   }
 });

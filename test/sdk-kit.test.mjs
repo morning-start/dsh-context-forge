@@ -22,6 +22,7 @@ import { providers as acme } from "../examples/acme-context-algos/index.mjs";
 import { makeInjection, mergeInjections, validateInjection } from "@morning-start/dsh-context-forge-sdk/contract/injection.mjs";
 import { validateAlgorithmDescriptor, validateProviderSession } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
 import { createSessionCache, createSessionRuntime, openSession } from "@morning-start/dsh-context-forge-sdk/flows";
+import { buildCatalog } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
 
 const SELECTION = {
   compression: "acme-first-verbatim",
@@ -372,6 +373,15 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
     memory: [sessionMemory],
     extraction: acme.extraction,
   });
+  const cat = buildCatalog(registry, { selection });
+  const objComp = cat.sections[0].algorithms.find((a) => a.id === "acme-session-compression");
+  const objMem = cat.sections[1].algorithms.find((a) => a.id === "acme-session-memory");
+  assert.equal(objComp.session.form, "object");
+  assert.deepEqual(objComp.session.required, ["compress"]);
+  assert.ok(objComp.session.optional.includes("observe") && objComp.session.optional.includes("archive"));
+  assert.equal(objMem.session.form, "object");
+  assert.deepEqual(objMem.session.required, ["recall"]);
+  assert.ok(objMem.session.optional.includes("inject"));
   const host = createFakeHost({ claims: [sessionClaim] });
   const { session: fakeSession } = createFakeSession({ id: "session-kit-session-1", messages: sampleMessages() });
   const runtime = createSessionRuntime({ registry, config: { selection }, ports: host });

@@ -199,6 +199,13 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
 
+### 未发版 · 设置页展示 provider 能力形态（对象会话 / 函数式）
+
+- SDK `contract/catalog.mjs` 的算法条目新增 `session` 元数据：对象形态 provider 为 `{ form:"object", required:[…], optional:[…] }`（列出契约允许的生命周期方法；provider 实际实现由会话对象决定），函数式 provider 为 `{ form:"function" }`。
+- 设置页卡片对对象会话加「对象会话」徽章；详情页新增「执行形态」行：函数式显示「run，无会话生命周期钩子」，对象会话显示必需方法 + 可选生命周期方法（observe / shouldCompress / … 按 kind 列全）。
+- 真机沙盒（verify）已打开设置页算法详情验证：内置 FFE 显示「执行形态：函数式（run，无会话生命周期钩子）」；对象会话元数据由 `sdk-kit.test.mjs` / `catalog.test.mjs` 断言覆盖。
+- 全量测试 277 pass / 0 fail；wiring gate PASS；standalone example OK。
+
 ### 未发版 · 归档信号与 reset-session 收口到生命周期契约
 
 - **归档**：新增 `plugin/archive-signal.mjs`，监听 DSH 的 `domain/changed`（workspace 域全局状态 `put`，`value.archivedSessionIds` 新增 id）→ 只对已有 `SessionContext` 的会话调 `archive()`；同一批重复广播不重复触发，取消归档后再归档会再触发（归档不是销毁，不 evict 上下文）。
