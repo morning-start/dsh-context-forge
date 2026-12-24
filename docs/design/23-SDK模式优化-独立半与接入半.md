@@ -55,9 +55,20 @@ packages/sdk/
 - `node scripts/wiring.mjs --check`：新 SDK 文件从测试可达；
 - 版本：SDK `0.3.0 → 0.4.0`；根 `0.1.10 → 0.1.11`；契约 `CONTRACT_VERSION` 不变（2.0，仅新增 `concept/recall.mjs` 形状，无破坏性变更）。
 
-## 5 · 明确还在宿主的（不是漏下沉）
+## 5 · v1.9.13 追加：memory-auto flow 下沉
 
-- `memory-auto.mjs` 的 turn-stopping 编排（依赖 payload/事件顺序；通用 `flows.extract` 已提供，后续可继续迁）；
-- `recall-inject` 的消息注入与诊断文件；
+- 新增 `packages/sdk/flows/memory-auto.mjs`：`createMemoryAutoFlow({ registry, config, ports, limit, writeClaims, storeRoot, onResult })`
+  —— `preStep` / `compression` / `turnStopping` / `sessionEnd` / `agentCall` / `runOnce`；计数、`memoryDue`、游标、
+  分批提取（limit 打满按 seq 往前扫 + 跨批按文本去重）、写库、`lastResult` / `lastDecision` 记账全部在 SDK；
+  状态走 `StatePort` 的 `memory:<sessionId>`。
+- `plugin/memory-auto.mjs` 变薄适配器：payload → flow、`memory:<sid>` ↔ `<home>/context-forge/memory-auto/<sid>.json`、
+  `extract-last.json` 走 `onResult`、`memory_extract_now` 工具走 `flow.agentCall`；旧导出与状态文件布局不变。
+- `test/sdk-kit.test.mjs` +1 条独立用例（计数 / 到点 / 增量游标 / 写库 / 无新事件不重复写）→ 全量 268 pass。
+- `plugin/recall-inject.mjs#createRecallInjector`：选算法 / 读库 / 已注入去重走 `sdk/flows` 的 `engine.recall`；
+  适配器只留 payload query/scope 提取、消息插进 `decision.messages`、`recall-last.json` 与每会话 `last` 诊断。
+
+## 6 · 明确还在宿主的（不是漏下沉）
+
+- `recall-inject` 的 recall 消息渲染/插入位置、`recall-last.json` / 每会话 `last` 诊断（选算法/读库/去重已走 `sdk/flows`）；
 - `lifecycle.mjs` 的 DSH probeHost/probeStore 与 `/forge` 命令壳；
 - `api.mjs` / `route.mjs` / `commands.mjs` / `status.mjs` / `session-meta.mjs` / tools / `client.js`。

@@ -31,6 +31,7 @@ import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contrac
 import { readSelection } from "./auto-hook.mjs";
 import { effectiveSettingsFor } from "./algorithm-settings.mjs";
 import { runRecall } from "@morning-start/dsh-context-forge-sdk/engine/recall.mjs";
+import { createContextForgeEngine } from "@morning-start/dsh-context-forge-sdk/flows";
 
 // 召回策略的封闭形状/归一化/校验在 SDK 契约层（contract/recall.mjs）；这里只转发，旧导入面不变。
 import { DEFAULT_RECALL_POLICY, normalizeRecallPolicy, validateRecallPolicy } from "@morning-start/dsh-context-forge-sdk/contract/recall.mjs";
@@ -245,12 +246,57 @@ export function insertAfterClaimed(messages, claimed, message) {
   return list;
 }
 
+/** 把流程的 state 端口映射回宿主既有召回状态文件：key `recall:<sid>` → recall/<sid>.json。 */
+function createRecallStatePort(home) {
+  const idOf = (key) => (typeof key === "string" && key.startsWith("recall:") ? key.slice("recall:".length) : null);
+  return {
+    load(key) {
+      const sid = idOf(key);
+      if (sid === null) return null;
+      try {
+        return loadRecallState(home, sid);
+      } catch {
+        return null;
+      }
+    },
+    save(key, value) {
+      const sid = idOf(key);
+      if (sid === null) return false;
+      return saveRecallState(home, sid, value);
+    },
+    remove(key) {
+      const sid = idOf(key);
+      if (sid === null) return false;
+      try {
+        fs.rmSync(recallStatePath(home, sid), { force: true });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
 /**
  * 造 `agent/pre-step` 处理器（挂在 memory 自动触发那组钩子旁边；与其它 pre-step 监听共存）。
  * @param {{home:string, registry:any, now?:()=>number, readClaims?:Function|null}} deps
  * @returns {(payload:any, next:()=>Promise<any>)=>Promise<any>}
  */
 export function createRecallInjector({ home, registry, now = () => Date.now(), readClaims = null } = {}) {
+  // 选算法 / 读库 / 已注入去重 / 策略判定都在 SDK flows 的 engine.recall；本适配器只做：
+  // 从 DSH payload 取 query 与 cwd scope、拼 recall 消息插进 decision.messages、写诊断文件与状态。
+  const engine = createContextForgeEngine({
+    registry,
+    config: () => readConfigObject(home) ?? {},
+    ports: {
+      clock: { now },
+      state: createRecallStatePort(home),
+      store: {
+        read: () => (typeof readClaims === "function" ? readClaims(memoryStoreRoot(home)) : readClaimsFromStore(memoryStoreRoot(home))),
+      },
+    },
+  });
+
   function sessionOf(payload) {
     const agent = payload?.agent ?? null;
     const session = agent?.session ?? null;
@@ -277,7 +323,7 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
         if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: state.lastAt, last: skippedLast });
         return decision;
       }
-      const outcome = await recallOnce({ home, registry, query, scopeKey, now: now(), injectedIds: state.injected, readClaims, policy });
+      const outcome = await engine.recall({ sessionId: sid, query, scopeKey, policy });
       const hits = Array.isArray(outcome.hits) ? outcome.hits : [];
       const last = {
         ok: outcome.ok === true && hits.length > 0,
@@ -298,14 +344,12 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
         at: now(),
       };
       writeLastRecall(home, last);
-      if (!outcome.ok || hits.length === 0) {
-        if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: now(), last });
-        return decision;
-      }
+      const after = sid ? loadRecallState(home, sid) : state;
+      if (sid) saveRecallState(home, sid, { injected: after.injected, lastAt: now(), last });
+      if (!outcome.ok || hits.length === 0) return decision;
       const message = buildRecallMessage(outcome.result, { scopeKey });
       const messages = insertAfterClaimed(decision.messages, claimed, message);
       if (!messages) return decision;
-      if (sid) saveRecallState(home, sid, { injected: [...state.injected, ...hits.map((h) => String(h.claimId ?? ""))], lastAt: now(), last });
       return { ...decision, messages };
     } catch {
       /* 召回永远不许弄坏会话：任何异常都原样返回 next() 的 decision */

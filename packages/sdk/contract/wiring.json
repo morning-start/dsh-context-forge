@@ -44,7 +44,7 @@
     },
     "extraction": {
       "providers": 1,
-      "callers": 2
+      "callers": 3
     }
   }
 }

@@ -1,37 +1,29 @@
 /**
- * plugin/memory-auto.mjs —— 记忆写侧**自动触发**（v1.8，设计 10 §1/§2）。
+ * plugin/memory-auto.mjs —— 记忆写侧自动触发的 DSH 适配器（v1.8；v1.9.13 起编排走 SDK flows）。
  *
  * 与压缩的自动触发对称，但挂在 `agent/turn-stopping`（轮次收尾；此时本轮 user/assistant 事件都已落 seq，
  * 能作为 claim.support 的 (episode, seq) 证据；`agent/pre-step` 时本轮新 user 消息还没 append、没有 seq）。
  *
- * 触发（都是「距上次成功记忆写入（一次 ok:true 的提取，含 0 条）」的累计，OR）：
- *   · agent/turn-stopping 加 1 轮；≥ afterTurns（默认 10）→ 提取
- *   · agent/pre-step（enter 时）加 1 步；≥ afterSteps（默认 100）→ 提取
- *   · 自动压缩成功（auto-hook 的 onCompressed 回调）加 1 次；≥ afterCompressions（默认 5）→ 提取
- *   · 墙钟 ≥ afterMinutes（默认 0=关）
- *   · agent/disposed（onSessionEnd）与 agent 工具 `memory_extract_now`（onAgentCall）→ 立即提取（不看阈值）
- * 只在轮次收尾执行。提取是**增量**的（每会话 lastSeq 游标），成功（含 0 条）清零计数 + 前移游标，
- * 失败不清零/不前移（下一轮再试）。任何异常吞掉 —— 自动记忆绝不弄坏会话。
+ * 宿主无关的流程（计数、到点判定、游标、分批提取、写库、状态）在
+ * `@morning-start/dsh-context-forge-sdk/flows/memory-auto.mjs` 的 `createMemoryAutoFlow`：
+ *   · preStep（agent/pre-step enter 加步）· turnStopping（加轮 → memoryDue → runOnce）
+ *   · compression（自动压缩成功加压缩次数）· sessionEnd（agent/disposed 兜底）· agentCall（工具/手动）
+ *   · runOnce（增量提取 + 写库 + 游标/计数）
+ * 本文件只做 DSH 适配：
+ *   · 读 payload.agent.session / 选中的 extraction provider（配置文件每次现读，热更新生效）；
+ *   · 把流程状态映射回 `<home>/context-forge/memory-auto/<sid>.json` 的既有布局；
+ *   · 写 `extract-last.json`（onResult）；提供 `memory_extract_now` 工具。
  *
- * 写库：只写进 longmemory 的 claim store（plugin/memory-store.mjs；一个写路径）。测试可注入 writeClaims。
- * 状态：<home>/context-forge/memory-auto/<sid>.json；最近一次结果：extract-last.json（设置页显示）。
- * （改名前的 compress-memory-container/memory-auto/… 只读回退；写入一律新目录）
+ * 触发（距上次成功写入，OR）：turn ≥ afterTurns（10）/ step ≥ afterSteps（100）/ 压缩 ≥ afterCompressions（5）/
+ * 墙钟 ≥ afterMinutes（0=关）；只在轮次收尾执行。失败不清零/不前移游标（下一轮再试）。
+ * 任何异常吞掉 —— 自动记忆绝不弄坏会话。
  */
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  DEFAULT_MEMORY_POLICY,
-  validateMemoryPolicy,
-  tickMemoryCounter,
-  memoryDue,
-  applyMemoryRunOutcome,
-  emptyMemoryRunState,
-} from "@morning-start/dsh-context-forge-sdk/contract/memory-auto.mjs";
-import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
+import { createMemoryAutoFlow, resolveMemoryPolicy } from "@morning-start/dsh-context-forge-sdk/flows/memory-auto.mjs";
+import { emptyMemoryRunState } from "@morning-start/dsh-context-forge-sdk/contract/memory-auto.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
-import { readSelection } from "./auto-hook.mjs";
 import { lastExtractionPath } from "./extract-once.mjs";
 import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 
@@ -91,12 +83,7 @@ export function saveMemoryAutoState(home, sessionId, state) {
 /** 读 `memoryAuto` 策略（config 里的 partial 与默认合并后校验；坏/缺 → 默认 10/100/5）。 @param {string} home */
 export function readMemoryPolicy(home) {
   const cfg = readConfigObject(home);
-  const raw = cfg?.memoryAuto;
-  if (raw && typeof raw === "object") {
-    const merged = { ...DEFAULT_MEMORY_POLICY, ...raw };
-    if (validateMemoryPolicy(merged).ok) return merged;
-  }
-  return DEFAULT_MEMORY_POLICY;
+  return resolveMemoryPolicy(cfg?.memoryAuto);
 }
 
 function writeLastExtraction(home, result) {
@@ -116,30 +103,34 @@ function sessionOf(payload) {
   return { session, sid };
 }
 
-function eventsOf(session) {
-  try {
-    if (typeof session?.snapshotEvents === "function") {
-      const ev = session.snapshotEvents();
-      if (Array.isArray(ev)) return ev;
-    }
-  } catch {
-    /* ignore */
-  }
-  return [];
-}
-
-/** A3：写进每会话状态的「最近一次结果」摘要（不含整批 claims）。 */
-function resultSummary(res) {
+/** 把流程的 state 端口映射回宿主既有状态文件布局：key `memory:<sid>` → memory-auto/<sid>.json。 */
+function createMemoryStatePort(home) {
+  const idOf = (key) => (typeof key === "string" && key.startsWith("memory:") ? key.slice("memory:".length) : null);
   return {
-    ok: res?.ok === true,
-    reason: Array.isArray(res?.reason) ? res.reason : res?.reason ?? null,
-    claims: Number(res?.claims ?? 0),
-    accepted: Number(res?.accepted ?? 0),
-    written: Number(res?.written ?? 0),
-    errors: Array.isArray(res?.errors) ? res.errors.length : 0,
-    ...(res?.error ? { error: String(res.error).slice(0, 300) } : {}),
-    ...(res?.storeAvailable === false ? { storeAvailable: false } : {}),
-    at: res?.at ?? null,
+    load(key) {
+      const sid = idOf(key);
+      if (sid === null) return null;
+      try {
+        return loadMemoryAutoState(home, sid);
+      } catch {
+        return null;
+      }
+    },
+    save(key, value) {
+      const sid = idOf(key);
+      if (sid === null) return false;
+      return saveMemoryAutoState(home, sid, value);
+    },
+    remove(key) {
+      const sid = idOf(key);
+      if (sid === null) return false;
+      try {
+        fs.rmSync(memoryAutoStatePath(home, sid), { force: true });
+        return true;
+      } catch {
+        return false;
+      }
+    },
   };
 }
 
@@ -147,133 +138,29 @@ function resultSummary(res) {
  * @param {{home:string, registry:any, now?:()=>number, writeClaims?:Function|null, createStore?:Function|null, limit?:number, env?:any}} deps
  */
 export function createMemoryAuto({ home, registry, now = () => Date.now(), writeClaims = null, createStore = null, limit = 12, env = process.env } = {}) {
-  const selectionOf = () => {
-    try {
-      return readSelection(home, registry) ?? null;
-    } catch {
-      return null;
-    }
-  };
-
-  /**
-   * v1.9.7：extraction 一次最多产 `limit` 条（UCE 从最新往旧装，装满就停）。如果一局里合规的句子
-   * 比 limit 多，一次 runExtractionCore 只拿得到最新的 limit 条；而成功后 lastSeq 又会推到 maxSeq
-   * → 更早的那些句子永远看不到。这里按 seq 由新到旧分批往前扫：
-   *   第 1 批 = 全部新事件 → 打满 limit 就取本批最旧的产出 seq 作下一批的上界（只喂比它更早的事件），
-   *   直到某批返回 < limit 条（说明扫到最旧了）或没有更早的事件。
-   * 批边界那条消息里没装下的句子会随本批一起被越过（宁可少抽；不为了它引回「重复产同一条」的死循环）。
-   * 跨批按产出文本（UCE 的 text = quote）去重（UCE 调用内部的 `seen` 只在一批里有效；同一句话在不同 seq 重复出现时只留先碰到的那条）。
-   * 返回与 runExtractionCore 同形的聚合结果（claims 是各批并集）。
-   */
-  async function extractAll({ events, episode, scopeKey, limit, providerId }) {
-    const claims = [];
-    const errors = [];
-    const seenText = new Set(); // 跨批去重（同一次 UCE 调用内部的 `seen` 只在那一批里有效）
-    let upperSeq = Infinity;
-    for (let round = 0; round < 1000; round += 1) {
-      const batch = upperSeq === Infinity ? events : events.filter((e) => e.seq < upperSeq);
-      if (batch.length === 0) break;
-      const core = await runExtractionCore({ home, events: batch, episode, scopeKey, limit, providerId, registry, now: now() });
-      if (core.error || core.ok !== true) {
-        return {
-          ...core,
-          ok: false,
-          claims,
-          accepted: 0,
-          errors: [...errors, ...(core.errors ?? [])],
-        };
-      }
-      for (const c of core.claims) {
-        const key = String(c?.text ?? c?.support?.[0]?.quote ?? "");
-        if (key !== "" && seenText.has(key)) continue;
-        if (key !== "") seenText.add(key);
-        claims.push(c);
-      }
-      errors.push(...(core.errors ?? []));
-      if (core.claims.length === 0 || core.claims.length < limit) break;
-      const seqs = core.claims.map((c) => c?.support?.[0]?.seq).filter((n) => Number.isInteger(n));
-      const oldest = seqs.length > 0 ? Math.min(...seqs) : null;
-      if (oldest === null || oldest <= 0 || oldest >= upperSeq) break;
-      upperSeq = oldest;
-    }
-    return { ok: true, provider: providerId, episode, scopeKey, limit, claims, accepted: claims.length, errors };
-  }
-
-  async function runOnce({ session, sid, providerId, reason }) {
-    const started = now();
-    const state0 = loadMemoryAutoState(home, sid);
-    const events = eventsOf(session);
-    const lastSeq = Number.isInteger(state0.lastSeq) ? state0.lastSeq : -1;
-    const maxSeq = events.reduce((m, e) => (Number.isInteger(e?.seq) ? Math.max(m, e.seq) : m), lastSeq);
-    const newEvents = events.filter((e) => Number.isInteger(e?.seq) && e.seq > lastSeq);
-
-    if (newEvents.length === 0) {
-      // 没有新事件：也算一次成功的「记忆检查」→ 清零计数、游标不倒退（否则会在每个收尾反复触发）
-      const res = { ok: true, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), claims: 0, accepted: 0, written: 0, errors: [], reason, auto: true, elapsedMs: now() - started, at: now() };
-      saveMemoryAutoState(home, sid, { ...applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }), lastResult: resultSummary(res) });
-      writeLastExtraction(home, res);
-      return res;
-    }
-
-    // 与 recall-inject 同口径：header.cwd 优先，退到 session.cwd（v1.9.7 对齐；旧代码只读 header.cwd）
-    const scopeKey = workspaceScopeKey(session?.header?.cwd ?? session?.cwd);
-    if (!scopeKey) {
-      const res = { ok: false, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), scopeKey: null, claims: 0, accepted: 0, written: 0, errors: [], error: "缺少 workspace scope（session.header.cwd / session.cwd 为空）", reason, auto: true, elapsedMs: now() - started, at: now() };
-      saveMemoryAutoState(home, sid, { ...state0, lastResult: resultSummary(res) });
-      writeLastExtraction(home, res);
-      return res; // 失败不推进游标/计数
-    }
-
-    const episode = episodeIdForSession(sid);
-    const core = await extractAll({ events: newEvents, episode, scopeKey, limit, providerId });
-
-    let writeRes = null;
-    if (core.ok && core.claims.length > 0) {
+  const flow = createMemoryAutoFlow({
+    registry,
+    config: () => readConfigObject(home) ?? {},
+    ports: { clock: { now }, state: createMemoryStatePort(home) },
+    limit,
+    storeRoot: memoryStoreRoot(home),
+    writeClaims: async (args) => {
+      const storeRoot = args?.storeRoot ?? memoryStoreRoot(home);
       if (typeof writeClaims === "function") {
-        writeRes = await writeClaims({ storeRoot: memoryStoreRoot(home), claims: core.claims, at: now() });
-      } else {
-        writeRes = await writeClaimsToStore({ storeRoot: memoryStoreRoot(home), claims: core.claims, at: now(), createStore, env });
+        return await writeClaims({ storeRoot, claims: args.claims, at: args.at });
       }
-    }
-    const writeOk = !writeRes || writeRes.ok !== false;
-    const okAll = core.ok === true && writeOk;
-    const res = {
-      ok: okAll,
-      provider: providerId,
-      sessionId: sid,
-      episode,
-      scopeKey,
-      limit,
-      claims: core.claims.length,
-      accepted: core.ok ? core.accepted : 0,
-      written: writeRes ? Number(writeRes.written ?? 0) : 0,
-      errors: core.errors ?? [],
-      ...(core.error ? { error: core.error } : {}),
-      ...(writeRes && writeRes.error ? { error: writeRes.error } : {}),
-      ...(writeRes && writeRes.available === false ? { storeAvailable: false } : {}),
-      reason,
-      auto: true,
-      elapsedMs: now() - started,
-      at: now(),
-    };
-
-    const nextState = okAll ? applyMemoryRunOutcome(state0, { ok: true, at: now(), lastSeq: maxSeq }) : state0;
-    // A3：成功/失败都记本会话最近一次结果（失败时计数/游标不动，只多一个诊断字段）
-    saveMemoryAutoState(home, sid, { ...nextState, lastResult: resultSummary(res) });
-    writeLastExtraction(home, res);
-    return res;
-  }
+      return await writeClaimsToStore({ storeRoot, claims: args.claims, at: args.at, createStore, env });
+    },
+    onResult: (res) => writeLastExtraction(home, res),
+  });
 
   /** agent/pre-step 的一个独立监听器：enter 时给步数 +1（必须原样返回 decision）。 */
   const onPreStep = async (payload, next) => {
     const decision = await next();
     try {
       if (decision?.kind === "enter") {
-        const policy = readMemoryPolicy(home);
-        if (policy.enabled === true) {
-          const { sid } = sessionOf(payload);
-          if (sid) saveMemoryAutoState(home, sid, tickMemoryCounter(loadMemoryAutoState(home, sid), "steps"));
-        }
+        const { sid } = sessionOf(payload);
+        if (sid) flow.preStep({ sessionId: sid });
       }
     } catch {
       /* never break the step */
@@ -285,23 +172,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     try {
       const { session, sid } = sessionOf(payload);
       if (!session || !sid) return;
-      let state = loadMemoryAutoState(home, sid);
-      const policy = readMemoryPolicy(home);
-      if (policy.enabled !== true) return;
-      state = tickMemoryCounter(state, "turns");
-      const sel = selectionOf();
-      const providerId = sel?.extraction ?? null;
-      if (!providerId) {
-        saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "no-extraction-provider" } });
-        return;
-      }
-      const due = memoryDue(state.sinceLast, { policy, now: now(), lastRunAt: state.lastRunAt });
-      if (!due.due) {
-        saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "not-due", sinceLast: state.sinceLast } });
-        return;
-      }
-      saveMemoryAutoState(home, sid, { ...state, lastDecision: { at: now(), reason: "due", reasons: due.reasons } });
-      await runOnce({ session, sid, providerId, reason: due.reasons });
+      await flow.turnStopping({ sessionId: sid, session });
     } catch {
       /* never break turn stopping */
     }
@@ -312,9 +183,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     try {
       const sid = String(sessionId ?? "");
       if (!sid) return;
-      const policy = readMemoryPolicy(home);
-      if (policy.enabled !== true) return;
-      saveMemoryAutoState(home, sid, tickMemoryCounter(loadMemoryAutoState(home, sid), "compressions"));
+      flow.compression({ sessionId: sid });
     } catch {
       /* ignore */
     }
@@ -325,12 +194,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     try {
       const { session, sid } = sessionOf(payload);
       if (!session || !sid) return;
-      const policy = readMemoryPolicy(home);
-      if (policy.enabled !== true || policy.onSessionEnd !== true) return;
-      const sel = selectionOf();
-      const providerId = sel?.extraction ?? null;
-      if (!providerId) return;
-      await runOnce({ session, sid, providerId, reason: ["session-end"] });
+      await flow.sessionEnd({ sessionId: sid, session });
     } catch {
       /* ignore */
     }
@@ -352,17 +216,14 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
       try {
         const { session, sid } = sessionOf({ agent: exec?.agent });
         if (!session || !sid) return { ok: false, error: "没有当前会话" };
-        const policy = readMemoryPolicy(home);
-        if (policy.enabled !== true || policy.onAgentCall !== true) return { ok: false, error: "memoryAuto.onAgentCall 未开启" };
-        const sel = selectionOf();
-        const providerId = sel?.extraction ?? null;
-        if (!providerId) return { ok: false, error: "没有选中 extraction provider" };
-        return await runOnce({ session, sid, providerId, reason: ["agent-call"] });
+        return await flow.agentCall({ sessionId: sid, session });
       } catch (error) {
         return { ok: false, error: String(error?.message ?? error) };
       }
     },
   };
+
+  const runOnce = (args = {}) => flow.runOnce(args);
 
   return { onPreStep, onTurnStopping, onCompression, onSessionEnd, tool, runOnce };
 }

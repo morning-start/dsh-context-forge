@@ -1,6 +1,6 @@
 {
   "name": "@morning-start/dsh-context-forge-sdk",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Context Forge SDK（通用层）：contract 契约 + infra 基础设施 + engine 编排 + ports 端口 + flows 基础流程 + testing 测试支撑（kit，独立可用）；service/authoring 为宿主接入面 —— 零第三方依赖、不 import DSH、不含任何算法实现（内置算法属于根主包 @morning-start/dsh-context-forge）",
   "author": "morning-start",
   "repository": {

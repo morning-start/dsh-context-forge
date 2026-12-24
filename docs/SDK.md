@@ -24,6 +24,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 ├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / HostPorts
 ├─ flows/         流程（多步、有状态）：createContextForgeEngine
 │                   beforeModelStep / compressNow / recall / extract / resetSession
+│                   + createMemoryAutoFlow（preStep / compression / turnStopping / sessionEnd / agentCall / runOnce）
 ├─ testing/       测试支撑：conformance 重导出、fake session、fake host
 ├─ service.mjs    接入半：宿主对第三方的 `contextForge` 服务（register / unregister / list / get / ids）
 ├─ authoring.mjs  接入半：`defineAlgorithmPlugin`（注册 → 回滚 → effect 清理）
@@ -35,7 +36,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 | 契约 | 数据长什么样、什么叫合法 | `contract/*` | 业务实现、内置算法 |
 | 端口 | 核心与宿主之间只认什么 | `ports/index.mjs` | DSH / Cordis 对象 |
 | 编排 | **一次动作**怎么跑完 | `engine/compress.mjs`（超时 → 校验 → covers → 幂等 → 净省 → apply）、`engine/extract.mjs`、`engine/recall.mjs`、`engine/surface-range.mjs` | 默认启用哪些算法 |
-| 流程 | 多步、跨事件、有状态 | `flows/create-engine.mjs`（自动压缩一步、手动压缩、召回、提取、清会话状态） | DSH 事件绑定 |
+| 流程 | 多步、跨事件、有状态 | `flows/create-engine.mjs`（自动压缩一步、手动压缩、召回、提取、清会话状态）；`flows/memory-auto.mjs`（记忆自动提取的计数/到点/游标/分批/写库） | DSH 事件绑定 |
 | 生命周期 | 注册/注销、状态版本迁移、重置 | `authoring.mjs`、`service.mjs`、`infra/state-store.mjs`（version + migrate）、`flows.resetSession` | DSH 的 agent/created、`/forge` 命令 |
 | 基础设施 | 纯机械件 + 默认存储 | `infra/*`、`ports/index.mjs` | 产品文案、UI、CLI |
 | 测试支撑 | 别人不装宿主也能验 | `testing/index.mjs`、`contract/conformance.mjs`、`contract/fixtures/` | 只有官方测试才用的工具 |
@@ -159,7 +160,7 @@ engine.resetSession({ sessionId });                                             
   `ctx.effect` 清理时逆序注销。
 - **状态版本**：`infra/state-store.mjs` 支持 `version` 封装与 `migrate({version,data})`；
   旧无 version 文件按 legacy 迁移，迁移失败/版本不认识 → `null`（当空状态），不抛。
-- **会话状态**：`flows.resetSession` 清三类流程状态；官方宿主的 `agent/created`（仅 `clear`）与
+- **会话状态**：`flows.resetSession` 清三类流程状态；`flows/memory-auto.mjs` 的 `createMemoryAutoFlow` 负责自动记忆的计数/游标/状态；官方宿主的 `agent/created`（仅 `clear`）与
   `/forge reset-session` 做备份式复位（在 `plugin/lifecycle.mjs`）。
 - **契约版本**：`CONTRACT_VERSION` 在 `contract/names.mjs`；新增字段/原因码向后兼容，破坏性变更升主版本。
 
@@ -169,7 +170,7 @@ engine.resetSession({ sessionId });                                             
 
 - 内置算法实现与默认选择（`algorithms/`、`REGISTRY`、`BUILTIN`、`DEFAULT_SELECTION`）。
 - DSH 适配：`plugin/auto-hook.mjs`（事件绑定）、`plugin/recall-inject.mjs`（消息注入 + 诊断文件）、
-  `plugin/memory-auto.mjs`（turn-stopping 编排）、`plugin/extract-once.mjs`（会话日志查找）、
+  `plugin/extract-once.mjs`（会话日志查找）、
   `plugin/lifecycle.mjs`（probeHost/probeStore/命令实现）、`plugin/api.mjs` / `route.mjs` / `commands.mjs`、
   `plugin/status.mjs`、`plugin/session-meta.mjs`、`plugin/memory-tools.mjs`、`plugin/compress-tool.mjs`。
 - 客户端 UI（`client.js`）、设置页、HTTP 路由、host 工具声明。
@@ -223,18 +224,19 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
 
 ## 10. 现状与后续
 
-已下沉（v1.9.12）：
+已下沉（v1.9.12 / v1.9.13）：
 
 - `plugin/{paths,auto-state,algorithm-settings,claim-store,claim-validity,memory-store}.mjs` → `sdk/infra/`（原文件变 shim）；
 - `plugin/surface-range.mjs` → `sdk/engine/`；`plugin/compress-core.mjs` / `plugin/extract-core.mjs` / `plugin/recall-inject.mjs` 的核心 → `sdk/engine/`（宿主包装保留旧签名）；
 - `plugin/auto-hook.mjs` → DSH 适配器，编排走 `sdk/flows` 的 `beforeModelStep` / `compressNow`；
+- `plugin/memory-auto.mjs` → DSH 适配器，计数/判定/游标/分批/写库走 `sdk/flows` 的 `createMemoryAutoFlow`（v1.9.13）；
+- `plugin/recall-inject.mjs#createRecallInjector` → 选算法/读库/去重走 `sdk/flows` 的 `engine.recall`，适配器只留 query/scope 提取、消息插入与诊断文件（v1.9.13）；
 - 新增 `ports`、`flows`、`testing`、`contract/recall.mjs`；`test/sdk-kit.test.mjs` 覆盖独立使用。
 
 仍在宿主侧（设计上属于适配/产品层）：
 
-- `memory-auto.mjs` 的 turn-stopping 编排（可直接搬 `flows.extract`，需保留它自己的分批与状态形状）；
-- `recall-inject` 的消息注入与 `recall-last.json` 诊断（核心 `recallOnce` 已用 `engine/recall.mjs`）；
+- `recall-inject` 的 recall 消息渲染/插入位置与 `recall-last.json` 诊断（选算法/读库/去重已走 `sdk/flows`）；
 - `lifecycle.mjs` 的 DSH 探测/命令实现（通用状态版本与重置已在 `infra/state-store` + `flows.resetSession`）。
 
-后续若要让第三方复用更多流程，可按同样方式把 `memory-auto` 的计数/游标状态机与 `recall-inject` 的注入位置逻辑
-沉到 `flows`，宿主只留 payload/事件翻译。
+后续若要让第三方复用更多流程，可按同样方式把 recall 消息生成（`renderRecallText` / `buildRecallMessage`）与
+插入位置逻辑沉到 `flows`，宿主只留 payload/事件翻译与诊断文件。

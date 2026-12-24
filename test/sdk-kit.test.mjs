@@ -6,7 +6,7 @@ import path from "node:path";
 
 // 全部从 SDK 公开子路径导入（不经过宿主插件、不 import DSH）—— 就是第三方作者 / 独立使用者的视角。
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
-import { createContextForgeEngine, resolveAutoPolicy } from "@morning-start/dsh-context-forge-sdk/flows";
+import { createContextForgeEngine, createMemoryAutoFlow, resolveAutoPolicy } from "@morning-start/dsh-context-forge-sdk/flows";
 import { createMemoryStateStore, createFileStateStore } from "@morning-start/dsh-context-forge-sdk/infra";
 import { createClock, createLogger, createNullLogger, createHostPorts } from "@morning-start/dsh-context-forge-sdk/ports";
 import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-forge-sdk/testing";
@@ -184,4 +184,45 @@ test("独立使用 · engine：attemptCompression 只认注入的 plan/apply，�
   assert.equal(res.ok, false);
   assert.equal(res.reason, "no-events");
   assert.equal(calls.length, 0);
+});
+
+test("独立使用 · flows：memory-auto 计数/到点/增量游标/写库（不依赖 DSH）", async () => {
+  const registry = kitRegistry();
+  const host = createFakeHost();
+  const flow = createMemoryAutoFlow({
+    registry,
+    config: { selection: SELECTION, memoryAuto: { enabled: true, afterTurns: 1, afterSteps: 0, afterCompressions: 0 } },
+    ports: host,
+  });
+  const event = (seq, text) => ({
+    type: "user/message",
+    seq,
+    data: { role: "user", content: [{ type: "text", text }], source: { kind: "user" } },
+  });
+  const session = { header: { cwd: "E:/demo" } };
+  const events = [event(1, "提交前必须跑测试，不要改 app/")];
+
+  const res = await flow.turnStopping({ sessionId: "session-memory-kit", session, events, scopeKey: "w:e:/demo" });
+  assert.equal(res.ok, true, `自动提取应成功，实际 ${res.error ?? res.skipped}`);
+  assert.equal(res.claims, 1);
+  assert.equal(res.written, 1);
+  assert.ok(host.claims.some((c) => c.text.includes("必须")));
+  const st1 = flow.loadState("session-memory-kit");
+  assert.equal(st1.lastSeq, 1);
+  assert.deepEqual(st1.sinceLast, { turns: 0, steps: 0, compressions: 0 });
+  assert.equal(st1.lastResult.ok, true);
+
+  // 游标之后没有新事件：再触发一次是成功的「记忆检查」（0 条、不重复写）
+  const again = await flow.turnStopping({ sessionId: "session-memory-kit", session, events, scopeKey: "w:e:/demo" });
+  assert.equal(again.ok, true);
+  assert.equal(again.claims, 0);
+  assert.equal(again.written, 0);
+  assert.equal(host.claims.length, 1);
+
+  // preStep / compression 只加计数（策略开）
+  flow.preStep({ sessionId: "session-memory-kit" });
+  flow.compression({ sessionId: "session-memory-kit" });
+  const st2 = flow.loadState("session-memory-kit");
+  assert.equal(st2.sinceLast.steps, 1);
+  assert.equal(st2.sinceLast.compressions, 1);
 });
