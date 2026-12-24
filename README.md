@@ -287,4 +287,6 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
   新增回归用例 `test/t67b-extract-quote-verbatim.test.mjs`。修复后同一临时库导出复核：**8/8 PASS**。
 - 其余设计批次（B2 roots.json / B4 中断结算 / B5 共存预算）仍未做；台账 `docs/caption/` 里有各自入口。
 - 功能缺口审计与下一批（2026-12-23，v1.9.3 之后）：[docs/design/15-功能缺口审计与下一批.md](docs/design/15-功能缺口审计与下一批.md)（**计划，不是交付**：能力五态表、3 张 P0 场景卡、批次 A–E）。
-- 生命周期与初始化（2026-12-24，v1.9.8 阶段 0+1 已实现）：[docs/design/19-生命周期与初始化.md](docs/design/19-生命周期与初始化.md) —— 参考 dsh-context-enhance 的五层模型；本插件缺的是显式 `/forge init`/`status`/`verify`/`reset-session`、工具 disposer 释放、`agent/created` 与状态版本/清理。
+- 生命周期与初始化（2026-12-24，v1.9.8–v1.9.9 阶段 0+1+2 已实现）：[docs/design/19-生命周期与初始化.md](docs/design/19-生命周期与初始化.md) —— 参考 dsh-context-enhance 的五层模型；本插件缺的是显式 `/forge init`/`status`/`verify`/`reset-session`、工具 disposer 释放、`agent/created` 与状态版本/清理。
+
+- 待完善清单（backlog，2026-12-24，v1.9.9 之后）：[docs/design/20-待完善清单.md](docs/design/20-待完善清单.md) —— 已确认存在但本轮没做/没验证的项（A 生命周期 / B 自动压缩 / C 记忆 / D 发布与真机 / E 文档），按 P1–P3 排。
