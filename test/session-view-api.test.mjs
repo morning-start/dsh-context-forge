@@ -10,7 +10,7 @@ import { createClaimStore } from "../plugin/claim-store.mjs";
 import { memoryStoreRoot } from "../plugin/memory-store.mjs";
 import { readSessionHeader, resolveSessionScopeKey } from "../plugin/session-meta.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 
 const tmpDir = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const SID = "session-view-1111-2222-3333-444455556666";

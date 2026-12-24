@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { DIGEST_SOURCE_KIND, LEGACY_DIGEST_SOURCE_KINDS, isDigestMessage, hasDigestMessage, renderDigestMessage } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 import { API_PATH } from "../plugin/route.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
 import { handleApi, selectionPath, readSavedSelection } from "../plugin/api.mjs";
 import { readAutoPolicy, readSelection } from "../plugin/auto-hook.mjs";

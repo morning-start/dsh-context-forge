@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compressSession, name as ALGO_NAME, version as ALGO_VERSION } from "@morning-start/dsh-context-forge-sdk/algorithms/compression-failure-first.mjs";
+import { compressSession, name as ALGO_NAME, version as ALGO_VERSION } from "../algorithms/compression-failure-first.mjs";
 import { validateDigest, verifyDigest } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { findSessionLog, readSessionLog } from "@morning-start/dsh-context-forge-sdk/contract/session-log.mjs";
 

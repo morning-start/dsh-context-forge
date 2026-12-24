@@ -1,7 +1,7 @@
 {
   "name": "@morning-start/dsh-context-forge-sdk",
-  "version": "0.2.0",
-  "description": "Context Forge SDK（一包两层）：contract = 封闭集/校验/JSON Schema/作用域/端口/注册表/一致性/自动策略纯函数、每算法可调参数（settings schema）；algorithms = 内置压缩 FFE/UCF、召回 LCR/RPR、提取 UCE 与 REGISTRY —— 零第三方依赖、不 import DSH；第三方实现算法只依赖本包并复用同一套契约与一致性闸",
+  "version": "0.3.0",
+  "description": "Context Forge SDK（通用层）：contract = 封闭集/校验/JSON Schema/作用域/端口/注册表/一致性/自动策略纯函数、每算法可调参数（settings schema）；service = 宿主对第三方的注册服务；authoring = 第三方算法插件接入助手 —— 零第三方依赖、不 import DSH、不含任何算法实现（内置算法属于根主包 @morning-start/dsh-context-forge）",
   "author": "morning-start",
   "repository": {
     "type": "git",
@@ -21,13 +21,10 @@
     "./authoring.mjs": "./authoring.mjs",
     "./contract": "./contract/index.mjs",
     "./contract/*": "./contract/*",
-    "./algorithms": "./algorithms/index.mjs",
-    "./algorithms/*": "./algorithms/*",
     "./package.json": "./package.json"
   },
   "files": [
     "*.mjs",
-    "contract",
-    "algorithms"
+    "contract"
   ]
 }

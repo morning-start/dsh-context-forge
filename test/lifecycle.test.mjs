@@ -10,7 +10,7 @@ import {
 } from "../plugin/lifecycle.mjs";
 import { createForgeCommand, formatReport, registerForgeCommands, parseForgeCommand, helpText } from "../plugin/commands.mjs";
 import { handleApi } from "../plugin/api.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 import { saveAutoState, autoStatePath, initialState } from "../plugin/auto-state.mjs";
 import { recallStatePath, loadRecallState, saveRecallState, RECALL_STATE_VERSION } from "../plugin/recall-inject.mjs";
 import { memoryAutoStatePath, loadMemoryAutoState, saveMemoryAutoState, MEMORY_AUTO_STATE_VERSION } from "../plugin/memory-auto.mjs";

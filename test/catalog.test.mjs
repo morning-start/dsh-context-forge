@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildCatalog, effectiveSelection } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
-import { BUILTIN } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { BUILTIN } from "../algorithms/index.mjs";
 
 test("目录：两个 section，压缩在上面、记忆在下面", () => {
   const cat = buildCatalog(REGISTRY);

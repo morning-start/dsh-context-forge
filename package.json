@@ -1,6 +1,6 @@
 {
   "name": "@morning-start/dsh-context-forge",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "DSH 上下文层（Context Forge）：上下文压缩（会话内）与记忆（跨会话写入/召回）的契约、内置算法、自动触发、接线闸门与左侧导航配置页（每算法可调参数）",
   "author": "morning-start",
   "repository": {
@@ -50,6 +50,8 @@
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
+    "./algorithms": "./algorithms/index.mjs",
+    "./algorithms/*": "./algorithms/*",
     "./contract": "./contract-shim.mjs"
   },
   "files": [
@@ -57,6 +59,7 @@
     "client.js",
     "cordis.patch.yml",
     "contract-shim.mjs",
+    "algorithms",
     "plugin",
     "scripts",
     "examples",

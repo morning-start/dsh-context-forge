@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildSessionStatus, listSessionStates, formatSessionStatus } from "../plugin/status.mjs";
 import { statusFromHome, renderStatus } from "../scripts/context-forge-status.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");

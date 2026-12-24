@@ -15,7 +15,7 @@ import {
   DEFAULT_RECALL_POLICY,
 } from "../plugin/recall-inject.mjs";
 import { createClaimStore, readClaimsFromStore } from "../plugin/claim-store.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 import { memoryStoreRoot } from "../plugin/memory-store.mjs";
 
 const SID = "session-aaaa1111-bbbb-cccc-dddd-eeeeeeeeeeee";

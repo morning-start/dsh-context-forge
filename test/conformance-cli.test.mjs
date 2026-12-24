@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import * as example from "../examples/acme-context-algos/index.mjs";
 import { runProviderConformance, conformanceFromModule } from "../scripts/conformance.mjs";
-import { createProviderService, CONTEXT_FORGE_SERVICE, BUILTIN } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { BUILTIN } from "../algorithms/index.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
 import { checkMemoryConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
 

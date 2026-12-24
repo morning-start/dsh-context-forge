@@ -9,7 +9,7 @@ import { createClaimStore } from "../plugin/claim-store.mjs";
 import { memoryStoreRoot, withStoreLock, writeClaimsToStore, STORE_LOCK_FILE } from "../plugin/memory-store.mjs";
 import { recallOnce } from "../plugin/recall-inject.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 
 const tmpDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -1,7 +1,7 @@
 /**
  * examples/acme-context-algos/index.mjs —— 第三方算法插件示例（只依赖 SDK）。
  *
- * 它不是产品内置算法（内置在 packages/sdk/algorithms/）；它是给第三方作者看的**最小可跑模板**：
+ * 它不是产品内置算法（内置算法是根主包的 algorithms/ 目录，不属于 SDK）；它是给第三方作者看的**最小可跑模板**：
  *   · 一个 extractive 压缩器（取中段里最新一条真人 user 消息的逐字前缀；不调模型、确定性）；
  *   · 一个词面召回器（按 query token 命中数打分；遵循 scope 可见性/state/预算/limit）；
  *   · 一个约束句提取器（把真人 user 句子里含「必须/不要/禁止/never/must」的句子变成 rule claim）。

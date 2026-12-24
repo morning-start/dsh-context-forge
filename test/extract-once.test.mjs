@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { extractOnce, readLastExtraction, findSessionsByPrefix } from "../plugin/extract-once.mjs";
 import { handleApi } from "../plugin/api.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");

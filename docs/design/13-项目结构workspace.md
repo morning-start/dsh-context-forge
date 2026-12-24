@@ -1,5 +1,7 @@
 # 13 · 项目结构调整：pnpm workspace 拆包（v1.9.2）
 
+> **结构已被 [22-SDK边界修正-算法移出SDK.md](22-SDK边界修正-算法移出SDK.md)（v1.9.11）部分取代**：现在唯一子包 SDK 只含通用层（contract + service/authoring）；内置算法在根主包 `algorithms/`。本文保留为当时记录。
+>
 > 2026-12-23。用户：「调整一下整体项目结构 参考 @初始化 dsh-factory 插件项目 用pnpm workplace」。
 > 参照 dsh-factory 初始化会话里定的方向：单仓多包（pnpm workspace）、主包仍在根目录、子包放 `packages/`、契约单独成包；
 > **只调结构，不改行为**（契约版本仍 1.8、运行逻辑/状态路径/设置页均不变）。

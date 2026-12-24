@@ -21,12 +21,12 @@ import { closedSet } from "@morning-start/dsh-context-forge-sdk/contract/names.m
 import { validateGraph } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { scanGraphRoot } from "@morning-start/dsh-context-forge-sdk/contract/scan-graphs.mjs";
 import { PROVIDER_KINDS } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
-import { BUILTIN } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { BUILTIN } from "../algorithms/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
-/** workspace 包名 → 目录（v1.9.2 拆包后：只读 core 一层[内含 contract/ 与 algorithms/]；裸包名 import 也要算可达）。 */
+/** workspace 包名 → 目录（唯一子包 SDK 只含通用层 contract/；裸包名 import 也要算可达）。 */
 const WORKSPACE_PACKAGES = {
   "@morning-start/dsh-context-forge-sdk": path.join(repoRoot, "packages", "sdk"),
 };
@@ -278,6 +278,7 @@ function scanWiring() {
   }
 
   const production = [
+    ...listFiles(path.join(repoRoot, "algorithms"), (n) => n.endsWith(".mjs")),
     ...listFiles(path.join(repoRoot, "packages", "sdk", "contract"), (n) => n.endsWith(".mjs")),
     ...listFiles(path.join(repoRoot, "packages", "sdk"), (n) => n.endsWith(".mjs")),
     ...listFiles(path.join(repoRoot, "scripts"), (n) => n.endsWith(".mjs")),

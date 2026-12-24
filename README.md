@@ -9,33 +9,33 @@
 
 ## 项目结构（pnpm workspace）
 
-本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
+本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（只含通用层：`contract/` 契约 + `service.mjs` / `authoring.mjs` 第三方接入面；**不含任何算法实现**）。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.9（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.10（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / LCR / RPR / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
 ├─ test/                                node:test 用例（261 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
-│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.2.0（唯一子包，零第三方依赖、不 import DSH）
-│     ├─ index.mjs                      入口：重导出 contract/index + algorithms/index + service + authoring
+│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.3.0（唯一子包，零第三方依赖、不 import DSH）
+│     ├─ index.mjs                      入口：重导出 contract/index + service + authoring（不重导出任何算法）
 │     ├─ service.mjs                    宿主服务形状 / createProviderService / CONTEXT_FORGE_SERVICE（"contextForge"）
 │     ├─ authoring.mjs                  第三方接入：defineAlgorithmPlugin(...) → { name, apply }
 │     ├─ contract/                      契约层（零跨层依赖，只 import node: 或本目录 ./…）
 │     │   ├─ names.mjs / validate.mjs / scope.mjs / conformance.mjs / provider.mjs / registry.mjs …
 │     │   ├─ closed-set.json / schema.json / wiring.json
 │     │   └─ fixtures/
-│     └─ algorithms/                    内置算法（只 import ../contract/… 或 node:）：FFE / UCF / LCR / RPR / UCE + index.mjs（REGISTRY）
 └─ docs/                                设计（design/）与台账（caption/）
 ```
 
-依赖方向：根主包 → `@morning-start/dsh-context-forge-sdk`；包内 `algorithms → contract`；`contract` 谁都不依赖。
-SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」；边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：contract 只 import node:/./…，algorithms 只 import ../contract/ 或 node:）。
-以后真有只依赖契约的第三方，再把 `contract/` 原样拆出去（exports 已按 `./contract/*` / `./algorithms/*` 分开）。
+依赖方向：根主包 → `@morning-start/dsh-context-forge-sdk`；根包内 `algorithms → SDK contract`（只用 `…-sdk/contract/*` 子路径）；`contract` 谁都不依赖。
+SDK = 通用层（契约 + 第三方接入面 + 通用编排策略纯函数，如 `contract/auto.mjs`、`contract/memory-auto.mjs`）；算法 = 根主包自己的内置 provider（`algorithms/`），**不进 SDK**。
+边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：contract 只 import node:/./…；SDK 里不得再有 algorithms；根 algorithms 只 import node: / ./… / SDK contract）。
 
-`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
+`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.3.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
 常用：`pnpm install`、`pnpm test`（根，261 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
 
@@ -62,7 +62,7 @@ export const { name, apply } = defineAlgorithmPlugin({
 - `apply(ctx)`：有 `contextForge` 服务 → `service.register(kind, def)` 进宿主的**同一个 registry**；还没出现 → `ctx.inject(["contextForge"], cb)` 等宿主后加载。没装宿主则静默返回（第三方自己的独立功能不受影响）。
 - 注册成功后：设置页「压缩算法 / 记忆算法 / 记忆提取」目录自动多出你的条目、可被选中；选中后自动压缩（`agent/pre-step`）、自动召回（`agent/pre-step`）、自动提取（`agent/turn-stopping`）与写库，全部沿用同一套契约/一致性闸门/编排，无需改宿主代码。
 - 卸载/热重载：`ctx.effect` 清理里逐个 `handle.unregister()`（注册表恢复）；注册撞已有 id → `provider/duplicate` 并回滚本插件已注册的条目。
-- 只要契约校验/一致性（不接入编排）：直接子路径 `…-sdk/contract/validate.mjs`、`…-sdk/contract/conformance.mjs` 等（零依赖）；内置实现可作参考：`…-sdk/algorithms/…`。
+- 只要契约校验/一致性（不接入编排）：直接子路径 `…-sdk/contract/validate.mjs`、`…-sdk/contract/conformance.mjs` 等（零依赖）；内置实现可作参考：本仓根主包的 `algorithms/…`（不属于 SDK 发布物）。
 - **验收**：`defineAlgorithmPlugin` 的返回值除 `name`/`apply` 外还导出 `providers`（v1.9）；第三方在仓库里跑 `npm run conformance -- <模块路径>`（`scripts/conformance.mjs`）对三类算法各跑一遍 `check*Conformance`（记忆一致性 v1.9 起是 async，支持 `deterministic:false` 的异步/调模型实现）。示例：`examples/acme-context-algos/index.mjs`（只依赖 SDK；三端口全过）。
 
 ## 常用命令
@@ -128,7 +128,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 
 ## 内置算法（v1.6 起按端口定义并注册；v1.7-b 加写侧）
 
-本仓自带五个可用的算法实现（`packages/sdk/algorithms/`，零依赖、确定性、不调模型；压缩 2 · 记忆 2 · 写侧提取 1），注册表唯一一份在 `packages/sdk/algorithms/index.mjs`：
+本仓自带五个可用的算法实现（根主包 `algorithms/`，零依赖、确定性、不调模型；压缩 2 · 记忆 2 · 写侧提取 1），注册表唯一一份在 `algorithms/index.mjs`：
 
 | 端口 | 内置实现 | 选什么 / 怎么排 | 不变量（可被退出码证明） |
 |---|---|---|---|
@@ -162,6 +162,15 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.11 · SDK 边界修正：算法移出 SDK（算法 = 插件的内置 provider）
+
+- **问题**：v1.9.3 的「契约 + 核心合成一个 SDK」把内置算法塞进了 `packages/sdk/algorithms/`，`sdk/index.mjs` 还重导出了 `REGISTRY`。SDK 的定位应是通用层（契约、编排/生命周期等通用能力、第三方接入面），算法实现属于本插件自己，不该随 SDK 给出去。
+- **改法**：`packages/sdk/algorithms/` 整体迁回根主包 `algorithms/`（`git mv`，6 个文件）；算法只改用 SDK 的契约子路径 `@morning-start/dsh-context-forge-sdk/contract/*`。`sdk/index.mjs` 只重导 `contract` + `service` + `authoring`；`packages/sdk/package.json` 去掉 `./algorithms`、`./algorithms/*` 出口与 `files.algorithms`，SDK 版本 0.2.0 → **0.3.0**。
+- **宿主**：`index.js` 的 `REGISTRY` 改为从根包 `./algorithms/index.mjs` 取；`createProviderService` / `CONTEXT_FORGE_SERVICE` 仍从 SDK 取。根包版本 0.1.9 → **0.1.10**，`package.json` 的 `files` 加 `algorithms`，exports 加 `./algorithms` / `./algorithms/*`。
+- **边界守卫**：`test/workspace-structure.test.mjs` 改写为——SDK 目录只有 sdk、无 `algorithms/`、入口不得重导出算法；SDK 顶层与 contract 只 import node:/./ /自身 contract；根 `algorithms/` 只 import node:/./ /SDK contract；宿主/脚本/测试不得再出现 `…-sdk/algorithms`；SDK 裸包名只允许 `/index.mjs`、`/contract*`（`/algorithms*` 非法）。
+- **门禁**：`scripts/wiring.mjs` 的 D 段生产文件集合补上根目录 `algorithms/`（仍要求入口可达）；能力扫描的数法不变。
+- **验证**：`node --test test/` → 261 pass / 0 fail；`node scripts/wiring.mjs --check` → PASS · unsettled=9 · todo=3。
 
 ### v1.9.10 · 配置页移到左侧导航 + 每算法可调参数（UI 详情页）
 

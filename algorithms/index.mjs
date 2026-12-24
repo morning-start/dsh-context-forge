@@ -1,5 +1,7 @@
 /**
  * algorithms/index.mjs —— 内置算法的注册表（唯一一份）。
+ * 归属：根主包 @morning-start/dsh-context-forge 的内置 provider（**不属于 SDK**）；
+ * 只依赖 `@morning-start/dsh-context-forge-sdk/contract/*` 与 node:，不 import DSH 运行时。
  *
  * v1.4：每个内置实现都是一个**契约提供方**（defineCompressionAlgorithm / defineMemoryAlgorithm），
  * 除了 deterministic / usesModel 之外还带设置页要用的元数据：
@@ -11,9 +13,9 @@
  * 今天内置四个：压缩 = failure-first-extractive（FFE，与 LCR 成套）+ user-constraint-first（UCF，独立）；
  *              记忆 = lexical-claim-recall（LCR，与 FFE 成套）+ rule-recency-recall（RPR，独立）。
  */
-import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "../contract/provider.mjs";
-import { createRegistry } from "../contract/registry.mjs";
-import { defaultSelection } from "../contract/selection.mjs";
+import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
+import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
+import { defaultSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import * as compressionFailureFirst from "./compression-failure-first.mjs";
 import * as compressionUserFirst from "./compression-user-constraint-first.mjs";
 import * as memoryLexical from "./memory-lexical.mjs";

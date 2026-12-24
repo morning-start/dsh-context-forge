@@ -14,7 +14,7 @@ function importsOf(file) {
   // 只认真正的 import 语句（同行的 from "…" / 裸副作用 import "…" / 动态 import("…")），避免注释里的 from 误匹配
   for (const m of src.matchAll(/^\s*import\b[^\n]*?\bfrom\s*["']([^"']+)["']/gm)) out.push(m[1]);
   for (const m of src.matchAll(/^\s*import\s+["']([^"']+)["']/gm)) out.push(m[1]);
-  for (const m of src.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)) out.push(m[1]);
+  for (const m of src.matchAll(/\bimport\s*\(\s*["']([^"']+)["']/g)) out.push(m[1]);
   return out;
 }
 
@@ -27,7 +27,7 @@ function walk(dir, filter, out = []) {
   return out;
 }
 
-test("workspace 结构：一个 SDK 包 packages/sdk（contract/ + algorithms/ + service/authoring）；根主包只依赖它", () => {
+test("workspace 结构：SDK 只含通用层（contract/ + service/authoring），内置算法在根主包 algorithms/", () => {
   const ws = read("pnpm-workspace.yaml");
   assert.match(ws, /packages:\s*\n\s*-\s*["']?packages\/\*["']?/);
   assert.equal(fs.existsSync(path.join(root, "packages", "contract")), false, "packages/contract 已合并进 packages/sdk/contract");
@@ -40,30 +40,37 @@ test("workspace 结构：一个 SDK 包 packages/sdk（contract/ + algorithms/ +
   assert.equal(rootPkg.exports["./contract"], "./contract-shim.mjs");
   assert.ok(rootPkg.files.includes("contract-shim.mjs"));
   assert.equal(rootPkg.files.includes("contract"), false, "根 package 不再带旧的 contract/ 目录");
-  assert.equal(rootPkg.files.includes("algorithms"), false, "根 package 不再带旧的 algorithms/ 目录");
+  // v1.9.11：内置算法是根主包自己的 provider，随根包发布；SDK 里不再有 algorithms/
+  assert.equal(rootPkg.files.includes("algorithms"), true, "根 package 要带 algorithms/（内置算法）");
+  assert.equal(rootPkg.exports["./algorithms"], "./algorithms/index.mjs");
+  assert.equal(rootPkg.exports["./algorithms/*"], "./algorithms/*");
 
   const corePkg = JSON.parse(read("packages", "sdk", "package.json"));
   assert.equal(corePkg.name, "@morning-start/dsh-context-forge-sdk");
-  assert.equal(corePkg.dependencies, undefined, "SDK 一个包自含两层，不再依赖其它包");
+  assert.equal(corePkg.dependencies, undefined, "SDK 零第三方依赖（只 import node: 与自身 contract）");
   assert.equal(corePkg.exports["."], "./index.mjs");
   assert.equal(corePkg.exports["./contract"], "./contract/index.mjs");
-  assert.equal(corePkg.exports["./algorithms"], "./algorithms/index.mjs");
   assert.equal(corePkg.exports["./contract/*"], "./contract/*");
-  assert.equal(corePkg.exports["./algorithms/*"], "./algorithms/*");
   assert.equal(corePkg.exports["./service.mjs"], "./service.mjs");
   assert.equal(corePkg.exports["./authoring.mjs"], "./authoring.mjs");
-  assert.deepEqual(corePkg.files, ["*.mjs", "contract", "algorithms"]);
+  assert.equal(corePkg.exports["./algorithms"], undefined, "SDK 不再导出 algorithms");
+  assert.equal(corePkg.exports["./algorithms/*"], undefined, "SDK 不再导出 algorithms/*");
+  assert.deepEqual(corePkg.files, ["*.mjs", "contract"]);
+  assert.equal(fs.existsSync(path.join(root, "packages", "sdk", "algorithms")), false, "SDK 内不得再有 algorithms/");
   assert.equal(fs.existsSync(path.join(root, "packages", "sdk", "contract", "names.mjs")), true);
-  assert.equal(fs.existsSync(path.join(root, "packages", "sdk", "algorithms", "memory-lexical.mjs")), true);
   assert.equal(fs.existsSync(path.join(root, "packages", "sdk", "service.mjs")), true);
   assert.equal(fs.existsSync(path.join(root, "packages", "sdk", "authoring.mjs")), true);
+  assert.equal(fs.existsSync(path.join(root, "algorithms", "memory-lexical.mjs")), true);
+  assert.equal(fs.existsSync(path.join(root, "algorithms", "index.mjs")), true);
   const indexSrc = read("packages", "sdk", "index.mjs");
-  for (const line of ['export * from "./contract/index.mjs"', 'export * from "./algorithms/index.mjs"', 'export * from "./service.mjs"', 'export * from "./authoring.mjs"']) {
+  for (const line of ['export * from "./contract/index.mjs"', 'export * from "./service.mjs"', 'export * from "./authoring.mjs"']) {
     assert.ok(indexSrc.includes(line), `SDK 入口缺 ${line}`);
   }
+  assert.equal(indexSrc.includes('export * from "./algorithms/index.mjs"'), false, "SDK 入口不得再重导出算法");
+  assert.equal(/from\s+["'][^"']*algorithms/.test(indexSrc.replace(/\/\*[\s\S]*?\*\//g, "")), false);
 });
 
-test("边界：contract 层零跨层依赖（只 import node: 或 contract 内的相对模块）；algorithms 层只 import ../contract/ 或 node:", () => {
+test("边界：SDK contract 零跨层依赖；根 algorithms 只 import node: / ./ / SDK contract；SDK 不引用内置算法", () => {
   const contractDir = path.join(root, "packages", "sdk", "contract");
   const contractFiles = walk(contractDir, (n) => n.endsWith(".mjs"));
   assert.ok(contractFiles.length >= 18, `expected many contract modules, got ${contractFiles.length}`);
@@ -74,47 +81,63 @@ test("边界：contract 层零跨层依赖（只 import node: 或 contract 内�
     }
   }
 
-  const algDir = path.join(root, "packages", "sdk", "algorithms");
+  // SDK 通用层（顶层 *.mjs + contract/）只允许 import node:、./ 相对、或自身的 contract 子路径
+  const sdkFiles = [
+    ...walk(path.join(root, "packages", "sdk"), (n) => n.endsWith(".mjs"), []),
+  ];
+  for (const file of sdkFiles) {
+    for (const spec of importsOf(file)) {
+      const ok = spec.startsWith("node:") || spec.startsWith("./") || spec.startsWith("@morning-start/dsh-context-forge-sdk/contract/");
+      assert.equal(ok, true, `${path.relative(root, file)} 只能 import node:/./ /SDK contract，却 import 了 ${spec}`);
+    }
+  }
+
+  const algDir = path.join(root, "algorithms");
   const algFiles = walk(algDir, (n) => n.endsWith(".mjs"));
   assert.ok(algFiles.length >= 6, `expected builtin algorithms, got ${algFiles.length}`);
   for (const file of algFiles) {
     for (const spec of importsOf(file)) {
-      const ok = spec.startsWith("node:") || spec.startsWith("../contract/") || spec.startsWith("./");
-      assert.equal(ok, true, `algorithms/${path.basename(file)} 只能 import ../contract/ 或 node:，却 import 了 ${spec}`);
+      const ok = spec.startsWith("node:") || spec.startsWith("./") || spec.startsWith("@morning-start/dsh-context-forge-sdk/contract/");
+      assert.equal(ok, true, `algorithms/${path.basename(file)} 只能 import SDK contract / 本目录 ./ / node:，却 import 了 ${spec}`);
     }
   }
 });
 
-test("引用：根与子包不再引用已删除的 -contract 包名或跨包相对路径；旧 ./contract 出口仍经 shim 转发到 core/contract", () => {
+test("引用：根与子包不再引用已删除的 -contract 包名；旧 ./contract 出口经 shim 转发；宿主/脚本/测试不再经 SDK 拿内置算法", () => {
   const files = [
     path.join(root, "index.js"),
     path.join(root, "contract-shim.mjs"),
     ...walk(path.join(root, "plugin"), (n) => n.endsWith(".mjs")),
     ...walk(path.join(root, "scripts"), (n) => n.endsWith(".mjs")),
     ...walk(path.join(root, "test"), (n) => n.endsWith(".mjs")),
+    ...walk(path.join(root, "algorithms"), (n) => n.endsWith(".mjs")),
     ...walk(path.join(root, "packages", "sdk"), (n) => n.endsWith(".mjs")),
   ];
   const OLD_PKG = "@morning-start/dsh-context-forge-" + "contract";
+  const SDK_ALG = "@morning-start/dsh-context-forge-sdk/" + "algorithms";
   for (const file of files) {
     const src = fs.readFileSync(file, "utf8");
     assert.equal(src.includes(OLD_PKG), false, `${path.relative(root, file)} 还引用已合并掉的 -contract 包名`);
-    // 测试可自由用 ../ 相对导入；algorithms/ 在本包内用 ../contract/ 是合法形态（上面单独守它的边界）
+    assert.equal(src.includes(SDK_ALG), false, `${path.relative(root, file)} 还在经 SDK 拿内置算法`);
+    // 测试与根 scripts/ 可用 ../ 相对导入本包模块（脚本本来就在根包内，直接引 ../algorithms/ 是合法消费）；
+    // 其余生产文件（plugin/index.js/sdk/algorithms）不得再用跨包相对 ../contract/ 或 ../algorithms/
     if (file.includes(`${path.sep}test${path.sep}`)) continue;
-    if (file.startsWith(path.join(root, "packages", "sdk", "algorithms"))) continue;
     assert.equal(/from\s+["']\.\.\/contract\//.test(src), false, `${path.relative(root, file)} 还有跨包相对 ../contract/ import`);
-    assert.equal(/from\s+["']\.\.\/algorithms\//.test(src), false, `${path.relative(root, file)} 还有跨包相对 ../algorithms/ import`);
+    if (!file.startsWith(path.join(root, "scripts") + path.sep)) {
+      assert.equal(/from\s+["']\.\.\/algorithms\//.test(src), false, `${path.relative(root, file)} 还有跨包相对 ../algorithms/ import`);
+    }
   }
   const shim = read("contract-shim.mjs");
   assert.match(shim, /export \* from "@morning-start\/dsh-context-forge-sdk\/contract\/index\.mjs"/);
-  // 根脚本/插件里的裸包名只应指向 -core 的 contract/ 或 algorithms/ 子路径
-  const coreSpecs = new Set();
+  // 根脚本/插件里的 SDK 裸包名只应指向通用层：入口、contract/*、service/authoring
+  const sdkSpecs = new Set();
   for (const file of [...walk(path.join(root, "plugin"), (n) => n.endsWith(".mjs")), ...walk(path.join(root, "scripts"), (n) => n.endsWith(".mjs")), path.join(root, "index.js")]) {
-    for (const spec of importsOf(file)) if (spec.startsWith("@morning-start/dsh-context-forge-sdk")) coreSpecs.add(spec);
+    for (const spec of importsOf(file)) if (spec.startsWith("@morning-start/dsh-context-forge-sdk")) sdkSpecs.add(spec);
   }
-  assert.ok(coreSpecs.size > 0);
-  for (const spec of coreSpecs) {
+  assert.ok(sdkSpecs.size > 0);
+  for (const spec of sdkSpecs) {
     const rest = spec.slice("@morning-start/dsh-context-forge-sdk".length);
-    const ok = rest === "" || rest === "/index.mjs" || rest === "/contract" || rest.startsWith("/contract/") || rest.startsWith("/algorithms/");
-    assert.equal(ok, true, `非法的 core 子路径: ${spec}`);
+    const ok = rest === "" || rest === "/index.mjs" || rest === "/contract" || rest.startsWith("/contract/");
+    assert.equal(ok, true, `非法的 SDK 子路径: ${spec}`);
   }
 });

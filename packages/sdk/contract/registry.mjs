@@ -2,7 +2,8 @@
  * contract/registry.mjs —— 算法注册表（按 kind 分表）。
  *
  * 为什么是"每个宿主自己 createRegistry()"而不是模块级单例：
- * 测试、插件、第三方包各注册各的，互不污染；内置算法由 `algorithms/index.mjs` 显式注册进去。
+ * 测试、插件、第三方包各注册各的，互不污染；本 SDK 只提供 createRegistry，不含任何内置实现。
+ * 本仓的内置算法由根主包 `algorithms/index.mjs` 显式注册进去（那是插件自己的 provider，不属于 SDK）。
  *
  * 规则：
  *   · register(kind, def)：def 先过 define* 校验（provider/invalid），再查重（provider/duplicate）；

@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { checkExtractionConformance, checkMemoryConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
-import { recall } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-lexical.mjs";
-import { recallRuleRecency } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-rule-recency.mjs";
+import { recall } from "../algorithms/memory-lexical.mjs";
+import { recallRuleRecency } from "../algorithms/memory-rule-recency.mjs";
 
 const events = [{ type: "user/message", seq: 1, data: { content: [{ type: "text", text: "提交前必须跑测试" }] } }];
 const mkClaim = (id, kind, scopeKey, text) => ({

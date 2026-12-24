@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { defineAlgorithmPlugin, createProviderService, CONTEXT_FORGE_SERVICE, BUILTIN } from "@morning-start/dsh-context-forge-sdk";
+import { defineAlgorithmPlugin, createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk";
+import { BUILTIN } from "../algorithms/index.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
 import { buildCatalog, effectiveSelection } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
 import { resolveSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";

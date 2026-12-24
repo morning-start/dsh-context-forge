@@ -18,7 +18,8 @@
 import os from "node:os";
 import path from "node:path";
 
-import { REGISTRY, createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";

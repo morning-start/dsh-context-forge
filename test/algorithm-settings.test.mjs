@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { REGISTRY, BUILTIN } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY, BUILTIN } from "../algorithms/index.mjs";
 import {
   validateSettingsSchema,
   defaultAlgorithmSettings,
@@ -14,11 +14,11 @@ import {
 } from "@morning-start/dsh-context-forge-sdk/contract/algorithm-settings.mjs";
 import { validateAlgorithmDescriptor, defineCompressionAlgorithm } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
 import { buildCatalog } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
-import { compressSession } from "@morning-start/dsh-context-forge-sdk/algorithms/compression-failure-first.mjs";
-import { compressUserConstraintFirst } from "@morning-start/dsh-context-forge-sdk/algorithms/compression-user-constraint-first.mjs";
-import { recall } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-lexical.mjs";
-import { recallRuleRecency } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-rule-recency.mjs";
-import { extractUserConstraints } from "@morning-start/dsh-context-forge-sdk/algorithms/extraction-constraint.mjs";
+import { compressSession } from "../algorithms/compression-failure-first.mjs";
+import { compressUserConstraintFirst } from "../algorithms/compression-user-constraint-first.mjs";
+import { recall } from "../algorithms/memory-lexical.mjs";
+import { recallRuleRecency } from "../algorithms/memory-rule-recency.mjs";
+import { extractUserConstraints } from "../algorithms/extraction-constraint.mjs";
 
 import { handleApi } from "../plugin/api.mjs";
 import { effectiveSettingsFor, allEffectiveAlgorithmSettings, readAlgorithmSettings } from "../plugin/algorithm-settings.mjs";

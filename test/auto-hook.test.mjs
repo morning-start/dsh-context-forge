@@ -7,9 +7,9 @@ import path from "node:path";
 import { createAutoPreStep, readAutoPolicy, readSelection } from "../plugin/auto-hook.mjs";
 import { createCompressTool } from "../plugin/compress-tool.mjs";
 import { loadAutoState, autoStatePath } from "../plugin/auto-state.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { DEFAULT_AUTO_POLICY } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
-import { compressSession } from "@morning-start/dsh-context-forge-sdk/algorithms/compression-failure-first.mjs";
+import { compressSession } from "../algorithms/compression-failure-first.mjs";
 import { renderDigestMessage, renderDigestText, digestHash } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 
 const POLICY_ON = { ...DEFAULT_AUTO_POLICY, enabled: true };

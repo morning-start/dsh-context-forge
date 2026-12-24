@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closedSet, CONTRACT_VERSION, REQUIRED } from "@morning-start/dsh-context-forge-sdk/contract/names.mjs";
-import { REGISTRY, DEFAULT_SELECTION } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { defaultSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import { buildCatalog } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
 

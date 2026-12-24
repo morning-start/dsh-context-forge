@@ -10,7 +10,7 @@ import { memoryStoreRoot } from "../plugin/memory-store.mjs";
 import { recallOnce } from "../plugin/recall-inject.mjs";
 import { runMemoryCli, renderMemoryCli } from "../scripts/memory.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { REGISTRY } from "../algorithms/index.mjs";
 
 const SID = "session-aaaa0000-bbbb-cccc-dddd-eeeeeeeeeeee";
 const tmpDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));

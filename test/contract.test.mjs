@@ -6,7 +6,7 @@ import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/re
 import { resolveSelection, defaultSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import { checkCompressionConformance, checkMemoryConformance, checkRetentionConformance, checkExtractionConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
 import { validate } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
-import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { BUILTIN, REGISTRY, DEFAULT_SELECTION, DEFAULT_COMPRESSION, DEFAULT_MEMORY, compressSession, recall } from "../algorithms/index.mjs";
 
 const realUser = (seq, text) => ({ type: "user/message", seq, time: seq, data: { content: [{ type: "text", text }], source: { kind: "user" } } });
 const toolResult = (seq, text) => ({ type: "tool/result", seq, time: seq, data: { message: { content: [{ type: "text", text }] } } });
