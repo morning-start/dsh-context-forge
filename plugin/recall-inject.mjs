@@ -30,6 +30,7 @@ import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract
 import { validateRecall } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 import { readSelection } from "./auto-hook.mjs";
+import { effectiveSettingsFor } from "./algorithm-settings.mjs";
 
 /** 召回策略默认：开；每次预算 300 tokens / 5 条；每会话同一 claim 只注入一次。 */
 export const DEFAULT_RECALL_POLICY = Object.freeze({
@@ -219,7 +220,9 @@ export async function recallOnce({ home, registry, query, scopeKey, now = Date.n
   if (candidates.length === 0) return { ok: true, skipped: "all-injected", selection: sel, totalClaims: loaded.total, candidates: 0, hits: [], result: null };
   let result;
   try {
-    result = await provider.run({ claims: candidates, query: String(query), scopeKey: scope, budgetTokens: pol.budgetTokens, limit: pol.limit, now });
+    // v1.10：这个记忆算法自己的可调参数（配置 algorithmSettings.memory[id]，schema 默认值兜底）。
+    const settings = effectiveSettingsFor(home, "memory", provider);
+    result = await provider.run({ claims: candidates, query: String(query), scopeKey: scope, budgetTokens: pol.budgetTokens, limit: pol.limit, settings, now });
   } catch (error) {
     return { ok: false, skipped: "algorithm-error", error: String(error?.message ?? error), selection: sel };
   }

@@ -18,16 +18,31 @@ import { eventText, normalizeText } from "../contract/session-log.mjs";
 export const name = "user-constraint-first";
 export const version = 1;
 
+/** v1.10：每算法可调参数（宿主把有效值放进 run 的 input.settings）。 */
+export const SETTINGS = Object.freeze([
+  Object.freeze({
+    key: "maxQuoteChars", label: "引文最长字数", type: "number", integer: true, default: 200, min: 20, max: 2000, step: 10, unit: "字符",
+    hint: "每条保留的用户原话最多取前多少字（去 ANSI/空白折叠后逐字前缀，不加省略号）。",
+  }),
+]);
+
+function pickCount(...candidates) {
+  for (const c of candidates) if (Number.isInteger(c) && c >= 0) return c;
+  return undefined;
+}
+
 function clipChars(text, max) {
   const chars = [...String(text ?? "")];
   return chars.length <= max ? String(text ?? "") : chars.slice(0, Math.max(1, max)).join("");
 }
 
 /**
- * @param {{events:any[], graph?:any|null, episode?:string, budgetTokens?:number, maxQuoteChars?:number, now?:number}} input
+ * @param {{events:any[], graph?:any|null, episode?:string, budgetTokens?:number, maxQuoteChars?:number, settings?:any, now?:number}} input
  */
-export function compressUserConstraintFirst({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = 200, now = Date.now() } = {}) {
+export function compressUserConstraintFirst({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = undefined, settings = null, now = Date.now() } = {}) {
   const list = Array.isArray(events) ? events : [];
+  const configured = settings && typeof settings === "object" ? settings : {};
+  const quoteChars = pickCount(maxQuoteChars, configured.maxQuoteChars) ?? 200;
   // v1.6：digest.covers = 本次输入事件覆盖的 seq 区间（首尾）。
   const seqs = list.map((ev) => ev?.seq).filter((n) => Number.isInteger(n));
   const covers = seqs.length > 0 ? { startSeq: Math.min(...seqs), endSeq: Math.max(...seqs) } : undefined;
@@ -35,7 +50,7 @@ export function compressUserConstraintFirst({ events = [], graph = null, episode
   const users = list
     .filter(isRealUser)
     .filter((ev) => Number.isInteger(ev?.seq))
-    .map((ev) => ({ seq: ev.seq, role: "user", reason: "user-constraint", text: clipChars(normalizeText(eventText(ev)), maxQuoteChars) }))
+    .map((ev) => ({ seq: ev.seq, role: "user", reason: "user-constraint", text: clipChars(normalizeText(eventText(ev)), quoteChars) }))
     .filter((it) => it.text !== "");
 
   const render = (items) => items.map((it) => `[seq ${it.seq} · ${it.role}] ${it.text}`).join("\n");

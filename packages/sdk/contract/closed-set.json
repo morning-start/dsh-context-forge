@@ -1,5 +1,5 @@
 {
-  "version": 1.9,
+  "version": 2,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -70,6 +70,11 @@
     "digestModes": [
       "extractive",
       "generative"
+    ],
+    "settingTypes": [
+      "number",
+      "boolean",
+      "select"
     ]
   },
   "required": {
@@ -239,6 +244,7 @@
     "memory/write-failed",
     "memory/store-unavailable",
     "store/busy",
-    "session/not-found"
+    "session/not-found",
+    "settings/invalid"
   ]
 }

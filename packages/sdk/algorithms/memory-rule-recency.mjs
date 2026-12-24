@@ -26,6 +26,23 @@ import { tokenize } from "./memory-lexical.mjs";
 export const name = "rule-recency-recall";
 export const version = 1;
 
+/** v1.10：每算法可调参数（宿主把有效值放进 run 的 input.settings）。 */
+export const SETTINGS = Object.freeze([
+  Object.freeze({
+    key: "maxTextChars", label: "每条命中最多字数", type: "number", integer: true, default: 200, min: 20, max: 2000, step: 10, unit: "字符",
+    hint: "召回卡片里记忆正文最多保留的字符数（超出截断，不改写、也不影响引文 quote）。",
+  }),
+  Object.freeze({
+    key: "halfLifeDays", label: "时间半衰期", type: "number", default: 14, min: 1, max: 365, step: 1, unit: "天",
+    hint: "新近度因子 = 0.5 + 0.5·e^(−ageDays / 半衰期)；越大衰减越慢、越重视新近的决定。",
+  }),
+]);
+
+function pickCount(...candidates) {
+  for (const c of candidates) if (Number.isInteger(c) && c >= 0) return c;
+  return undefined;
+}
+
 const RECALLABLE_STATES = new Set(["observed", "candidate", "semantic"]);
 const ALLOWED_KINDS = new Set(["rule", "preference", "fact", "pattern"]);
 const KIND_WEIGHT = { rule: 1.3, preference: 1.2, fact: 1.0, pattern: 1.0 };
@@ -59,10 +76,15 @@ export function claimOccurredAt(claim) {
 }
 
 /**
- * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number, now?:number|null}} input
+ * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number, settings?:any, now?:number|null}} input
  */
-export function recallRuleRecency({ claims = [], query = "", scopeKey = null, budgetTokens = 300, limit = 5, now = null } = {}) {
+export function recallRuleRecency({ claims = [], query = "", scopeKey = null, budgetTokens = 300, limit = 5, settings = null, now = null } = {}) {
   const list = Array.isArray(claims) ? claims.filter((c) => c && typeof c === "object") : [];
+  const configured = settings && typeof settings === "object" ? settings : {};
+  const textChars = pickCount(configured.maxTextChars) ?? 200;
+  const halfLifeDays = typeof configured.halfLifeDays === "number" && Number.isFinite(configured.halfLifeDays) && configured.halfLifeDays > 0
+    ? configured.halfLifeDays
+    : HALF_LIFE_DAYS;
   const queryTokens = [...new Set(tokenize(query))];
   const pool = list.filter((c) => {
     if (scopeKey && !isScopeVisible(c.scopeKey, scopeKey)) return false; // v1.8 可见性（u: 全局 / w: 祖先）
@@ -85,7 +107,7 @@ export function recallRuleRecency({ claims = [], query = "", scopeKey = null, bu
     const at = claimOccurredAt(claim);
     if (at === null) return 1;
     const ageDays = Math.max(0, (Number(now) - at) / DAY_MS);
-    return 0.5 + 0.5 * Math.exp(-ageDays / HALF_LIFE_DAYS);
+    return 0.5 + 0.5 * Math.exp(-ageDays / halfLifeDays);
   };
 
   const scored = [];
@@ -109,7 +131,7 @@ export function recallRuleRecency({ claims = [], query = "", scopeKey = null, bu
     }
     const support = Array.isArray(claim.support) ? claim.support[0] : null;
     if (!support) continue;
-    const text = clipChars(claim.text || support.quote || "", 200);
+    const text = clipChars(claim.text || support.quote || "", textChars);
     const hit = {
       rank: hits.length + 1,
       claimId: String(claim.id ?? ""),

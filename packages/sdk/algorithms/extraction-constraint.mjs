@@ -30,6 +30,19 @@ export const version = 1;
 /** limit 缺省：一次最多产这么多条 claim。 */
 export const DEFAULT_LIMIT = 12;
 
+/** v1.10：每算法可调参数（宿主把有效值放进 run 的 input.settings）。 */
+export const SETTINGS = Object.freeze([
+  Object.freeze({
+    key: "maxQuoteChars", label: "每条引文最多字数", type: "number", integer: true, default: 200, min: 20, max: 2000, step: 10, unit: "字符",
+    hint: "每条 claim 的 quote 最多取句子的前多少字（逐字前缀，不加省略号，仍须是事件原文子串）。",
+  }),
+]);
+
+function pickCount(...candidates) {
+  for (const c of candidates) if (Number.isInteger(c) && c >= 0) return c;
+  return undefined;
+}
+
 /** 硬约束词：命中 → kind "rule"。 */
 const HARD_RE = /(必须|务必|不要|不能|不许|禁止|只能|一定要|永远|绝不|千万|别改|别动|别删|别写|别用|never|must|do not|don't|shall not|always|only)/i;
 /** 软约束词：只命中它 → kind "preference"。 */
@@ -65,13 +78,15 @@ function idFor(scopeKey, episode, seq, quote) {
 }
 
 /**
- * @param {{events?:any[], episode?:string, scopeKey?:string, limit?:number, maxQuote?:number}} [input]
+ * @param {{events?:any[], episode?:string, scopeKey?:string, limit?:number, maxQuote?:number, settings?:any}} [input]
  * @returns {{id:string, kind:"rule"|"preference", scopeKey:string, state:"observed", text:string, support:{episode:string, seq:number, quote:string}[]}[]}
  */
-export function extractUserConstraints({ events = [], episode = "", scopeKey = "", limit = DEFAULT_LIMIT, maxQuote = 200 } = {}) {
+export function extractUserConstraints({ events = [], episode = "", scopeKey = "", limit = DEFAULT_LIMIT, maxQuote = undefined, settings = null } = {}) {
   if (typeof scopeKey !== "string" || scopeKey.trim() === "") return [];
   const list = Array.isArray(events) ? events : [];
   const max = Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_LIMIT;
+  const configured = settings && typeof settings === "object" ? settings : {};
+  const quoteMax = pickCount(maxQuote, configured.maxQuoteChars) ?? 200;
   const seen = new Set();
   const out = [];
   // 最新的一条真人 user 消息先装；同一条消息里从后往前（越新的句子越先装）。
@@ -93,7 +108,7 @@ export function extractUserConstraints({ events = [], episode = "", scopeKey = "
         const hard = HARD_RE.test(raw);
         const soft = !hard && SOFT_RE.test(raw);
         if (!hard && !soft) continue;
-        const quote = clipChars(raw, maxQuote);
+        const quote = clipChars(raw, quoteMax);
         if (!quote || seen.has(quote)) continue;
         seen.add(quote);
         const hasTime = ev.time !== undefined && ev.time !== null && Number.isFinite(Number(ev.time));

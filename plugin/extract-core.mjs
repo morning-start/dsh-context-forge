@@ -3,6 +3,7 @@
  * run → checkExtractionConformance。手动（extract:once）与自动（plugin/memory-auto.mjs）共用这一份，不再各写一遍。
  */
 import { checkExtractionConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
+import { effectiveSettingsFor } from "./algorithm-settings.mjs";
 
 /**
  * 会话 id → episode id：去掉可选 `session-` 前缀、只留字母数字、取前 8 位、小写（与 longmemory R00
@@ -17,11 +18,11 @@ export function episodeIdForSession(sessionId) {
 }
 
 /**
- * @param {{events?:any[], episode:string, scopeKey:string, limit?:number, providerId?:string|null, registry:any, now?:number}} input
+ * @param {{home?:string|null, events?:any[], episode:string, scopeKey:string, limit?:number, providerId?:string|null, registry:any, now?:number}} input
  * @returns {Promise<{ok:boolean, provider:string|null, episode:string|null, scopeKey:string|null, limit:number|null,
  *   claims:any[], accepted:number, errors:{code:string,path:string,message:string}[], error?:string}>}
  */
-export async function runExtractionCore({ events, episode, scopeKey, limit = 12, providerId = null, registry, now = Date.now() } = {}) {
+export async function runExtractionCore({ home = null, events, episode, scopeKey, limit = 12, providerId = null, registry, now = Date.now() } = {}) {
   const base = { ok: false, provider: providerId ?? null, episode: episode ?? null, scopeKey: scopeKey ?? null, limit, claims: [], accepted: 0, errors: [] };
   if (!registry || typeof registry.select !== "function") return { ...base, error: "没有 registry" };
   if (typeof scopeKey !== "string" || scopeKey.trim() === "") return { ...base, error: "缺少 scopeKey：extraction 需要 scopeKey（例如 w:e:/your/workspace）" };
@@ -32,7 +33,10 @@ export async function runExtractionCore({ events, episode, scopeKey, limit = 12,
   } catch (error) {
     return { ...base, error: String(error?.message ?? error) };
   }
-  const sample = { events: Array.isArray(events) ? events : [], episode, scopeKey, limit, now };
+  // v1.10：这个提取算法自己的可调参数（配置 algorithmSettings.extraction[id]，schema 默认值兜底）。
+  // 没给 home（直接调 runExtractionCore 的测试/库调用）→ 用 schema 默认值。
+  const settings = home ? effectiveSettingsFor(home, "extraction", provider) : {};
+  const sample = { events: Array.isArray(events) ? events : [], episode, scopeKey, limit, settings, now };
   let claims;
   try {
     claims = await provider.run(sample);

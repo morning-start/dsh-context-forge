@@ -21,6 +21,7 @@ import { validateDigest, verifyDigest } from "@morning-start/dsh-context-forge-s
 import { estimateTokens } from "@morning-start/dsh-context-forge-sdk/contract/tokens.mjs";
 import { planSurfaceReplacement } from "./surface-range.mjs";
 import { safeSessionId } from "./auto-state.mjs";
+import { effectiveSettingsFor } from "./algorithm-settings.mjs";
 
 export const COMPRESS_TIMEOUT_CODE = "context-forge/timeout";
 
@@ -117,12 +118,14 @@ export async function attemptCompression({
   const graph = readSessionGraph(home, sessionId);
   const episode = `ep-${String(sessionId).replace(/^session-/, "").slice(0, 8)}`;
   const budgetTokens = digestBudgetTokens(windowTokens);
+  // v1.10：这个压缩算法自己的可调参数（配置 algorithmSettings.compression[id]，schema 默认值兜底）。
+  const settings = effectiveSettingsFor(home, "compression", algorithm);
 
   let timed;
   try {
     timed = await runWithTimeout(
       algorithm.run,
-      { events: scopedEvents, graph, episode, budgetTokens, now: now(), manual },
+      { events: scopedEvents, graph, episode, budgetTokens, settings, now: now(), manual },
       timeoutMs,
     );
   } catch (error) {

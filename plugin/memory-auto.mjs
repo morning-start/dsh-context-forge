@@ -173,7 +173,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     for (let round = 0; round < 1000; round += 1) {
       const batch = upperSeq === Infinity ? events : events.filter((e) => e.seq < upperSeq);
       if (batch.length === 0) break;
-      const core = await runExtractionCore({ events: batch, episode, scopeKey, limit, providerId, registry, now: now() });
+      const core = await runExtractionCore({ home, events: batch, episode, scopeKey, limit, providerId, registry, now: now() });
       if (core.error || core.ok !== true) {
         return {
           ...core,

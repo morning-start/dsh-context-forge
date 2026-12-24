@@ -21,6 +21,19 @@ import { isScopeVisible } from "../contract/scope.mjs";
 export const name = "lexical-claim-recall";
 export const version = 1;
 
+/** v1.10：每算法可调参数（宿主把有效值放进 run 的 input.settings）。 */
+export const SETTINGS = Object.freeze([
+  Object.freeze({
+    key: "maxTextChars", label: "每条命中最多字数", type: "number", integer: true, default: 200, min: 20, max: 2000, step: 10, unit: "字符",
+    hint: "召回卡片里记忆正文最多保留的字符数（超出截断，不改写、也不影响引文 quote）。",
+  }),
+]);
+
+function pickCount(...candidates) {
+  for (const c of candidates) if (Number.isInteger(c) && c >= 0) return c;
+  return undefined;
+}
+
 /** 可被召回的状态（其余视为被遮蔽）。缺 state 的旧 claim 按 observed 处理。 */
 const RECALLABLE_STATES = new Set(["observed", "candidate", "semantic"]);
 const KIND_WEIGHT = { antipattern: 1.3, rule: 1.15, preference: 1.0, fact: 1.0, pattern: 1.0 };
@@ -47,13 +60,15 @@ function clipChars(text, max) {
 }
 
 /**
- * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number, now?:number}} input
+ * @param {{claims:any[], query:string, scopeKey?:string|null, budgetTokens?:number, limit?:number, settings?:any, now?:number}} input
  * @returns {{algorithm:string, version:number, query:string, scopeKey:string|null, totalClaims:number, matched:number,
  *            hits:{rank:number, claimId:string, kind:string, score:number, text:string, cite:{episode:string, seq:number, quote:string}}[],
  *            budgetTokens:number, tokensEstimate:number, dropped:{count:number}}}
  */
-export function recall({ claims = [], query = "", scopeKey = null, budgetTokens = 300, limit = 5 } = {}) {
+export function recall({ claims = [], query = "", scopeKey = null, budgetTokens = 300, limit = 5, settings = null } = {}) {
   const list = Array.isArray(claims) ? claims.filter((c) => c && typeof c === "object") : [];
+  const configured = settings && typeof settings === "object" ? settings : {};
+  const textChars = pickCount(configured.maxTextChars) ?? 200;
   const queryTokens = [...new Set(tokenize(query))];
 
   // 先按作用域 + 活性过滤（宁可少给，不许跨域）。
@@ -97,7 +112,7 @@ export function recall({ claims = [], query = "", scopeKey = null, budgetTokens 
     }
     const support = Array.isArray(claim.support) ? claim.support[0] : null;
     if (!support) continue;
-    const text = clipChars(claim.text || support.quote || "", 200);
+    const text = clipChars(claim.text || support.quote || "", textChars);
     const hit = {
       rank: hits.length + 1,
       claimId: String(claim.id ?? ""),

@@ -24,6 +24,27 @@ import { eventText, normalizeText } from "../contract/session-log.mjs";
 export const name = "failure-first-extractive";
 export const version = 1;
 
+/**
+ * v1.10：每算法可调参数（设置页卡片详情页按这份 schema 生成表单；宿主把有效值放进 run 的 input.settings）。
+ * 常量名保持与实现里的既有入参一致（maxQuoteChars）；recentUserMessages 是新增的可调项（原硬编码 2）。
+ */
+export const SETTINGS = Object.freeze([
+  Object.freeze({
+    key: "maxQuoteChars", label: "引文最长字数", type: "number", integer: true, default: 200, min: 20, max: 2000, step: 10, unit: "字符",
+    hint: "每条保留项最多取事件原文的前多少字（逐字截取，不加省略号，仍是原文子串）。",
+  }),
+  Object.freeze({
+    key: "recentUserMessages", label: "保留最近几条真人消息", type: "number", integer: true, default: 2, min: 0, max: 10, step: 1, unit: "条",
+    hint: "中段里取最近几条真人 user/message 的原文前缀（新的优先装预算）；0 = 不保留用户消息。",
+  }),
+]);
+
+/** 取第一个合法的非负整数（显式入参 > settings > 默认）。 */
+function pickCount(...candidates) {
+  for (const c of candidates) if (Number.isInteger(c) && c >= 0) return c;
+  return undefined;
+}
+
 /** 取文本最多 max 个码点（**不加省略号** —— 截断结果必须仍是原文子串）。 */
 function clipChars(text, max) {
   const chars = [...String(text ?? "")];
@@ -50,14 +71,17 @@ export function pickQuoteLine(rawText, max = 200) {
 }
 
 /**
- * @param {{events: any[], graph?: any|null, episode?: string, budgetTokens?: number, maxQuoteChars?: number, now?: number}} input
+ * @param {{events: any[], graph?: any|null, episode?: string, budgetTokens?: number, maxQuoteChars?: number, recentUserMessages?: number, settings?: any, now?: number}} input
  * @returns {{algorithm:string, version:number, episode:string, budgetTokens:number, tokensEstimate:number,
  *            items:{seq:number, role:"failure"|"user", reason:string, text:string}[],
  *            dropped:{failures:number[], users:number[], count:number},
  *            stats:{failureCandidates:number, userCandidates:number, kept:number}}}
  */
-export function compressSession({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = 200, now = Date.now() } = {}) {
+export function compressSession({ events = [], graph = null, episode = "", budgetTokens = 500, maxQuoteChars = undefined, recentUserMessages = undefined, settings = null, now = Date.now() } = {}) {
   const list = Array.isArray(events) ? events : [];
+  const configured = settings && typeof settings === "object" ? settings : {};
+  const quoteChars = pickCount(maxQuoteChars, configured.maxQuoteChars) ?? 200;
+  const userCount = pickCount(recentUserMessages, configured.recentUserMessages) ?? 2;
   // v1.6：digest.covers = 本次输入事件覆盖的 seq 区间（首尾）。增量 fold 用它声明「我摘了哪一段」。
   const seqs = list.map((ev) => ev?.seq).filter((n) => Number.isInteger(n));
   const covers = seqs.length > 0 ? { startSeq: Math.min(...seqs), endSeq: Math.max(...seqs) } : undefined;
@@ -85,7 +109,7 @@ export function compressSession({ events = [], graph = null, episode = "", budge
     }
     if (seq === null || seen.has(seq)) continue;
     const raw = eventText(bySeq.get(seq));
-    const text = pickQuoteLine(raw, maxQuoteChars);
+    const text = pickQuoteLine(raw, quoteChars);
     if (!text) continue;
     seen.add(seq);
     failures.push({
@@ -100,10 +124,10 @@ export function compressSession({ events = [], graph = null, episode = "", budge
   // 只要**真人**说的：user/message 里混着大量注入（chess-context 热清单、agent-instructions、
   // runtime-context…）。判据与 longmemory 的 isUserMessage 同源：source.kind === 'user'（缺 source 时按 user 算）。
   const isRealUser = (ev) => ev?.type === "user/message" && (ev?.data?.source?.kind ?? "user") === "user";
-  const users = list
+  const users = (userCount <= 0 ? [] : list
     .filter(isRealUser)
-    .slice(-2)
-    .map((ev) => ({ seq: ev.seq, role: "user", reason: "recent-user", text: pickQuoteLine(eventText(ev), maxQuoteChars) }))
+    .slice(-userCount))
+    .map((ev) => ({ seq: ev.seq, role: "user", reason: "recent-user", text: pickQuoteLine(eventText(ev), quoteChars) }))
     .filter((item) => item.text && Number.isInteger(item.seq));
 
   // ── 3. 预算：failure 新的优先，再 user 新的优先 ─────────────

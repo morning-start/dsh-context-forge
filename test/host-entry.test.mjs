@@ -78,7 +78,7 @@ test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（
   assert.ok(provided, "apply 应调用 ctx.provide");
   assert.equal(provided.name, "contextForge");
   assert.equal(provided.value.apiVersion, 1);
-  assert.equal(provided.value.contractVersion, 1.9);
+  assert.equal(provided.value.contractVersion, 2);
   assert.equal(typeof provided.value.register, "function");
   assert.ok(provided.value.list("compression").some((d) => d.id === "failure-first-extractive"));
   assert.ok(provided.value.list("memory").some((d) => d.id === "lexical-claim-recall"));

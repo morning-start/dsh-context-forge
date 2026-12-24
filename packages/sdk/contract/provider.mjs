@@ -16,6 +16,7 @@
  * 校验失败一律抛 ContractError（code: provider/invalid，path 指到字段）。
  */
 import { DIGEST_ROLES, DIGEST_MODES } from "./names.mjs";
+import { validateSettingsSchema } from "./algorithm-settings.mjs";
 
 export const PROVIDER_KINDS = Object.freeze(["compression", "memory", "extraction"]);
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -98,6 +99,12 @@ export function validateAlgorithmDescriptor(kind, def) {
     if (!Array.isArray(d.guarantees) || d.guarantees.some((x) => typeof x !== "string" || !DIGEST_ROLES.includes(x)) || new Set(d.guarantees).size !== d.guarantees.length) {
       bad("guarantees", `guarantees must be an array of distinct digest roles (${DIGEST_ROLES.join("|")}) when present`);
     }
+  }
+  // v1.10：每算法可调参数 —— 描述符里声明的 settings schema（只声明；用户值在配置 algorithmSettings）。
+  // 校验器把字段级错误原样带出（path=settings[i].…），错误码统一 provider/invalid（描述符不合格）。
+  if (d.settings !== undefined) {
+    const schemaCheck = validateSettingsSchema(d.settings);
+    for (const e of schemaCheck.errors) errors.push({ path: e.path, code: "provider/invalid", message: e.message });
   }
   return { ok: errors.length === 0, errors };
 }

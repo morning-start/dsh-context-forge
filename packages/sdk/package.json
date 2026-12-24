@@ -1,7 +1,7 @@
 {
   "name": "@morning-start/dsh-context-forge-sdk",
-  "version": "0.1.3",
-  "description": "Context Forge SDK（一包两层）：contract = 封闭集/校验/JSON Schema/作用域/端口/注册表/一致性/自动策略纯函数；algorithms = 内置压缩 FFE/UCF、召回 LCR/RPR、提取 UCE 与 REGISTRY —— 零第三方依赖、不 import DSH；第三方实现算法只依赖本包并复用同一套契约与一致性闸",
+  "version": "0.2.0",
+  "description": "Context Forge SDK（一包两层）：contract = 封闭集/校验/JSON Schema/作用域/端口/注册表/一致性/自动策略纯函数、每算法可调参数（settings schema）；algorithms = 内置压缩 FFE/UCF、召回 LCR/RPR、提取 UCE 与 REGISTRY —— 零第三方依赖、不 import DSH；第三方实现算法只依赖本包并复用同一套契约与一致性闸",
   "author": "morning-start",
   "repository": {
     "type": "git",

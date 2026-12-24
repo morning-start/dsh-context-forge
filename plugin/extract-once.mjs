@@ -122,7 +122,7 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   }
   if (!id) return finish({ ...base, error: "没有选中 extraction provider（设置页「记忆提取」里选一个，或加 --provider <id>）" });
   const episode = episodeIdForSession(hit.sid);
-  const core = await runExtractionCore({ events: log.events, episode, scopeKey, limit, providerId: id, registry, now });
+  const core = await runExtractionCore({ home: dshHome, events: log.events, episode, scopeKey, limit, providerId: id, registry, now });
   if (core.error) return finish({ ...base, provider: id, sessionId: hit.sid, episode, scopeKey, error: core.error });
   let written = 0;
   let writeOk = true;

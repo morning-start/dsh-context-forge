@@ -18,6 +18,14 @@ import fs from "node:fs";
 import { buildCatalog, effectiveSelection } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
 import { resolveSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import { validate } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
+import { PROVIDER_KINDS } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
+import {
+  allEffectiveAlgorithmSettings,
+  defaultAlgorithmSettings,
+  normalizeAlgorithmSettings,
+  sameAlgorithmSettings,
+  validateAlgorithmSettings,
+} from "./algorithm-settings.mjs";
 import { validateAutoPolicy } from "@morning-start/dsh-context-forge-sdk/contract/auto.mjs";
 import { validateMemoryPolicy } from "@morning-start/dsh-context-forge-sdk/contract/memory-auto.mjs";
 import { extractOnce, readLastExtraction } from "./extract-once.mjs";
@@ -60,7 +68,25 @@ export function stateResponse({ home, registry }) {
     // v1.9（自包含）：读侧召回策略（默认开 / 300 tokens / 5 条）与最近一次召回
     recall: readRecallPolicy(home),
     lastRecall: readLastRecall(home),
+    // v1.10：每算法可调参数的有效值（schema 默认值 ← 配置 algorithmSettings 里合法的值）
+    algorithmSettings: allEffectiveAlgorithmSettings(home, registry),
   };
+}
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 原子写配置（保留 version:1 与调用方给的全部顶层字段）。 */
+function writeConfigObject(home, obj) {
+  fs.mkdirSync(home, { recursive: true });
+  const file = selectionPath(home);
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify({ ...obj, version: 1 }, null, 2)}\n`, "utf8");
+  fs.renameSync(tmp, file);
+  try {
+    fs.rmSync(legacyConfigPath(home), { force: true });
+  } catch { /* 旧文件删不掉不影响新配置 */ }
 }
 
 /**
@@ -168,6 +194,90 @@ export function handleApi(input, { home, registry, ctx = null }) {
       fs.writeFileSync(tmp, `${JSON.stringify({ ...prev, version: 1, autoPolicy: next.autoPolicy, memoryAuto: next.memoryAuto, recall: next.recall }, null, 2)}\n`, "utf8");
       fs.renameSync(tmp, file);
       try { fs.rmSync(legacyConfigPath(home), { force: true }); } catch { /* 旧文件删不掉不影响新配置 */ }
+    } catch (error) {
+      return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
+    }
+    return { status: 200, body: stateResponse({ home, registry }) };
+  }
+
+  if (action === "saveAlgorithmSettings") {
+    // v1.10：只改某个算法自己的可调参数（algorithmSettings[kind][id]）。
+    //   入参 { kind, id, settings }（settings 可只给部分字段，与当前有效值合并）；校验 schema 后原子写盘，保留其它顶层字段。
+    const kind = typeof input?.kind === "string" ? input.kind.trim() : "";
+    const id = typeof input?.id === "string" ? input.id.trim() : "";
+    if (!PROVIDER_KINDS.includes(kind)) {
+      return { status: 400, body: { ok: false, error: { code: "settings/invalid", path: "kind", message: `kind 必须是 ${PROVIDER_KINDS.join(" / ")}` } } };
+    }
+    let descriptor = null;
+    try {
+      descriptor = registry.get(kind, id);
+    } catch {
+      descriptor = null;
+    }
+    if (!descriptor) {
+      return { status: 400, body: { ok: false, error: { code: "selection/unknown", path: "id", message: `没有 ${kind} 算法：${id}` } } };
+    }
+    const schema = Array.isArray(descriptor.settings) ? descriptor.settings : [];
+    if (schema.length === 0) {
+      return { status: 400, body: { ok: false, error: { code: "settings/invalid", path: "settings", message: `「${descriptor.title ?? id}」没有可调参数` } } };
+    }
+    const check = validateAlgorithmSettings(schema, input?.settings);
+    if (!check.ok) {
+      const first = check.errors[0];
+      return { status: 400, body: { ok: false, error: { code: first.code, path: first.path, message: first.message } } };
+    }
+    const prev = readConfigObject(home);
+    const prevObj = isPlainObject(prev) ? prev : {};
+    const savedAll = isPlainObject(prevObj.algorithmSettings) ? prevObj.algorithmSettings : {};
+    const savedKind = isPlainObject(savedAll[kind]) ? savedAll[kind] : {};
+    const current = normalizeAlgorithmSettings(schema, savedKind[id]);
+    const merged = normalizeAlgorithmSettings(schema, { ...current, ...input.settings });
+    const defaults = defaultAlgorithmSettings(schema);
+    const nextKind = { ...savedKind };
+    // 全部回到默认值 → 不留条目（配置干净：只存「动过的算法」）。
+    if (sameAlgorithmSettings(schema, merged, defaults)) delete nextKind[id];
+    else nextKind[id] = merged;
+    const nextAll = { ...savedAll };
+    if (Object.keys(nextKind).length > 0) nextAll[kind] = nextKind;
+    else delete nextAll[kind];
+    const nextObj = { ...prevObj };
+    if (Object.keys(nextAll).length > 0) nextObj.algorithmSettings = nextAll;
+    else delete nextObj.algorithmSettings;
+    try {
+      writeConfigObject(home, nextObj);
+    } catch (error) {
+      return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
+    }
+    return { status: 200, body: stateResponse({ home, registry }) };
+  }
+
+  if (action === "resetAlgorithmSettings") {
+    // v1.10：清掉某个算法的参数（{kind,id}）、某类全部参数（{kind}）或全部（无参）→ 回到 schema 默认值。
+    const kind = input?.kind;
+    const id = input?.id;
+    if ((kind !== undefined || id !== undefined) && !PROVIDER_KINDS.includes(kind)) {
+      return { status: 400, body: { ok: false, error: { code: "settings/invalid", path: "kind", message: `kind 必须是 ${PROVIDER_KINDS.join(" / ")}` } } };
+    }
+    const prev = readConfigObject(home);
+    const prevObj = isPlainObject(prev) ? prev : {};
+    const savedAll = isPlainObject(prevObj.algorithmSettings) ? prevObj.algorithmSettings : null;
+    if (!savedAll) return { status: 200, body: stateResponse({ home, registry }) };
+    const nextAll = { ...savedAll };
+    if (kind === undefined && id === undefined) {
+      for (const k of Object.keys(nextAll)) delete nextAll[k];
+    } else if (id === undefined) {
+      delete nextAll[kind];
+    } else {
+      const nextKind = { ...(isPlainObject(nextAll[kind]) ? nextAll[kind] : {}) };
+      delete nextKind[id];
+      if (Object.keys(nextKind).length > 0) nextAll[kind] = nextKind;
+      else delete nextAll[kind];
+    }
+    const nextObj = { ...prevObj };
+    if (Object.keys(nextAll).length > 0) nextObj.algorithmSettings = nextAll;
+    else delete nextObj.algorithmSettings;
+    try {
+      writeConfigObject(home, nextObj);
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }

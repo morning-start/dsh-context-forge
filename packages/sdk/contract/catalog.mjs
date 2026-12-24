@@ -56,6 +56,10 @@ export function buildCatalog(registry, { selection = null } = {}) {
       usesModel: d.usesModel,
       ...(d.lossless !== undefined ? { lossless: d.lossless } : {}),
       recommendation,
+      // v1.10：每算法可调参数的 schema（页面按它生成表单；没有就是空数组）。
+      settings: Array.isArray(d.settings)
+        ? d.settings.map((f) => ({ ...f, ...(Array.isArray(f.options) ? { options: f.options.map((o) => ({ ...o })) } : {}) }))
+        : [],
     };
     // 自动触发阀位（只对压缩算法有意义）：算法自带优先，否则默认 0.35。
     if (kind === "compression") {
