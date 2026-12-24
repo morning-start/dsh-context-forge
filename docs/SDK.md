@@ -92,6 +92,8 @@ export const { name, apply, providers } = defineAlgorithmPlugin({
 - 宿主不在：`apply` 静默（不报错）；`providers` 仍可给 conformance CLI / 测试用。
 - 校验：`defineAlgorithmPlugin` 在创建期就过 `define*`（不合格直接抛）；
   `npm run conformance -- <模块路径>` 对三类各跑一遍 `check*Conformance`。
+  compression / memory 同时支持两种形态：对象形态（`createSession` → 独立会话的 `compress` / `recall`，每次调用后 `dispose`）
+  与简单形态（`run`）；extraction 仍只 `run`。
 
 ### B · 不接宿主，独立跑基础流程
 

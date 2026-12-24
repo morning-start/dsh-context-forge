@@ -2,6 +2,7 @@
  * contract/conformance.mjs —— 任何注册进注册表的算法都应通过的一致性检查（宿主用它验收）。
  *
  * 压缩端口（checkCompressionConformance(provider, sample)，**async**）：
+ *   · 两种 provider 形态都验：对象形态（createSession → session.compress）优先，简单形态走 run；
  *   · extractive（缺省）：run 必须同步；跑两次结果必须逐字节相同（deterministic 声明的兑现）；
  *   · generative：可 async、不要求确定性（只跑一次）；digest.mode 必须写 "generative"（与 provider.mode 一致）；
  *   · 两轨都要：过 validateDigest（形状）、过 verifyDigest（extractive 全项逐字；generative 只有 quoted:true 的项逐字）；
@@ -15,6 +16,7 @@
  *   5. sample.limit 给了就 claims.length ≤ limit（否则 extract/limit）。
  *
  * 记忆端口（checkMemoryConformance(provider, sample)，v1.9 起 **async**）：
+ *   · 两种 provider 形态都验：对象形态（createSession → session.recall）优先，简单形态走 run；
  *   1. deterministic !== false 的提供方连跑两次结果必须逐字节相同；deterministic:false / usesModel 异步只跑一次；
  *      run 可以同步返回也可以返回 Promise（与 compression/extraction 端口一致）；
  *   2. 输出过 validateRecall（形状 + 预算）；
@@ -27,6 +29,77 @@
 import { validateDigest, verifyDigest, validateRecall, validateClaim } from "./validate.mjs";
 import { eventTextsBySeq, normalizeText } from "./session-log.mjs";
 import { isScopeVisible, normalizeScopeKey } from "./scope.mjs";
+import { validateProviderSession } from "./provider.mjs";
+
+function noopJobBag() {
+  return {
+    after() { return () => {}; },
+    every() { return () => {}; },
+    cancel() {},
+    clear() {},
+    pending() { return 0; },
+  };
+}
+
+function memoryStatePort() {
+  const map = new Map();
+  return {
+    load(key) { return map.has(key) ? map.get(key) : null; },
+    save(key, value) { map.set(key, value); return true; },
+    remove(key) { return map.delete(key); },
+    keys() { return [...map.keys()]; },
+  };
+}
+
+/** 给对象形态 provider 的最小会话上下文（与 SessionContext 交给 createSession 的字段同形）。 */
+function conformanceContext(kind, provider, sample) {
+  const now = Number.isFinite(sample?.now) ? sample.now : Date.now();
+  return {
+    sessionId: typeof sample?.sessionId === "string" ? sample.sessionId : "conformance-session",
+    scopeKey: typeof sample?.scopeKey === "string" ? sample.scopeKey : null,
+    episode: typeof sample?.episode === "string" ? sample.episode : null,
+    settings: sample?.settings && typeof sample.settings === "object" ? sample.settings : {},
+    config: sample?.config && typeof sample.config === "object" ? sample.config : {},
+    clock: { now: () => now },
+    now: () => now,
+    logger: { warn() {} },
+    state: memoryStatePort(),
+    store: { read: () => (kind === "memory" && Array.isArray(sample?.claims) ? sample.claims : []) },
+    session: null,
+    jobs: noopJobBag(),
+    providerId: provider?.id ?? null,
+  };
+}
+
+/**
+ * 调一个对象形态 provider 的必需方法；每次调用新建会话并在结束后 dispose（确定性检查要两次等价于两次独立运行）。
+ * @returns {Promise<{value?:any, errors?:{code:string,path:string,message:string}[]}>}
+ */
+async function invokeObjectMethod(kind, provider, method, sample, { requireSync = false } = {}) {
+  let session;
+  try {
+    session = provider.createSession(conformanceContext(kind, provider, sample));
+  } catch (error) {
+    return { errors: [{ code: "conformance/throw", path: "createSession", message: String(error?.message ?? error) }] };
+  }
+  if (session && typeof session.then === "function") {
+    return { errors: [{ code: "provider/invalid", path: "session", message: "createSession must return a session object synchronously (not a Promise)" }] };
+  }
+  const check = validateProviderSession(kind, session);
+  if (!check.ok) return { errors: check.errors };
+  try {
+    let value = session[method](sample);
+    if (requireSync && value && typeof value.then === "function") {
+      return { errors: [{ code: "conformance/async-unsupported", path: "", message: `${kind} session.${method} must be synchronous for extractive providers; declare mode:"generative" to go async` }] };
+    }
+    if (value && typeof value.then === "function") value = await value;
+    return { value };
+  } catch (error) {
+    return { errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
+  } finally {
+    try { if (typeof session?.dispose === "function") await session.dispose(); } catch { /* ignore */ }
+  }
+}
 
 /**
  * 压缩端口一致性（v1.6-c：async，双轨）。
@@ -40,32 +113,36 @@ import { isScopeVisible, normalizeScopeKey } from "./scope.mjs";
 export async function checkCompressionConformance(provider, sample) {
   /** @type {{code:string,path:string,message:string}[]} */
   const errors = [];
-  if (!provider || typeof provider.run !== "function") {
-    return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider.run must be a function" }] };
+  const useSession = Boolean(provider && typeof provider.createSession === "function");
+  if (!provider || (!useSession && typeof provider.run !== "function")) {
+    return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider must provide run() or createSession()" }] };
   }
   const mode = provider.mode === "generative" ? "generative" : "extractive";
   let a;
-  try {
-    const first = provider.run(sample);
-    if (first && typeof first.then === "function") {
-      if (mode !== "generative") {
-        return { ok: false, errors: [{ code: "conformance/async-unsupported", path: "", message: "extractive provider.run must be synchronous (returned a Promise); declare mode:\"generative\" to go async" }] };
+  const callOnce = async () => {
+    if (useSession) return invokeObjectMethod("compression", provider, "compress", sample, { requireSync: mode !== "generative" });
+    try {
+      const first = provider.run(sample);
+      if (first && typeof first.then === "function") {
+        if (mode !== "generative") {
+          return { errors: [{ code: "conformance/async-unsupported", path: "", message: "extractive provider.run must be synchronous (returned a Promise); declare mode:\"generative\" to go async" }] };
+        }
+        return { value: await first };
       }
-      a = await first;
-    } else {
-      a = first;
+      return { value: first };
+    } catch (error) {
+      return { errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
     }
-    if (mode === "extractive") {
-      const second = provider.run(sample);
-      if (second && typeof second.then === "function") {
-        return { ok: false, errors: [{ code: "conformance/async-unsupported", path: "", message: "extractive provider.run must be synchronous (returned a Promise)" }] };
-      }
-      if (JSON.stringify(a) !== JSON.stringify(second)) {
-        errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
-      }
+  };
+  const first = await callOnce();
+  if (first.errors) return { ok: false, errors: first.errors };
+  a = first.value;
+  if (mode === "extractive") {
+    const second = await callOnce();
+    if (second.errors) return { ok: false, errors: second.errors };
+    if (JSON.stringify(a) !== JSON.stringify(second.value)) {
+      errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
     }
-  } catch (error) {
-    return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
   }
   const digestMode = a?.mode === undefined ? "extractive" : a.mode;
   if (digestMode !== mode) {
@@ -93,22 +170,30 @@ export async function checkCompressionConformance(provider, sample) {
 export async function checkMemoryConformance(provider, sample) {
   /** @type {{code:string,path:string,message:string}[]} */
   const errors = [];
-  if (!provider || typeof provider.run !== "function") {
-    return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider.run must be a function" }] };
+  const useSession = Boolean(provider && typeof provider.createSession === "function");
+  if (!provider || (!useSession && typeof provider.run !== "function")) {
+    return { ok: false, errors: [{ code: "provider/invalid", path: "run", message: "provider must provide run() or createSession()" }] };
   }
   const deterministic = provider.deterministic !== false;
   let a;
-  try {
-    // v1.9：等待（同步/异步都支持）；deterministic:false 的调用方只跑一次（与 extraction 端口同口径）
-    a = await provider.run(sample);
-    if (deterministic) {
-      const b = await provider.run(sample);
-      if (JSON.stringify(a) !== JSON.stringify(b)) {
-        errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
-      }
+  const callOnce = async () => {
+    if (useSession) return invokeObjectMethod("memory", provider, "recall", sample);
+    try {
+      // v1.9：等待（同步/异步都支持）；deterministic:false 的调用方只跑一次（与 extraction 端口同口径）
+      return { value: await provider.run(sample) };
+    } catch (error) {
+      return { errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
     }
-  } catch (error) {
-    return { ok: false, errors: [{ code: "conformance/throw", path: "", message: String(error?.message ?? error) }] };
+  };
+  const first = await callOnce();
+  if (first.errors) return { ok: false, errors: first.errors };
+  a = first.value;
+  if (deterministic) {
+    const second = await callOnce();
+    if (second.errors) return { ok: false, errors: second.errors };
+    if (JSON.stringify(a) !== JSON.stringify(second.value)) {
+      errors.push({ code: "conformance/nondeterministic", path: "", message: "two runs with the same input differ" });
+    }
   }
   errors.push(...validateRecall(a).errors);
 

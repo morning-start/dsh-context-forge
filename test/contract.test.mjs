@@ -92,6 +92,57 @@ test("一致性子集：内置压缩/记忆提供方在自己的样本上全过"
   assert.equal(m.ok, true, JSON.stringify(m.errors));
 });
 
+test("一致性支持对象形态 provider（createSession）：压缩走 session.compress、记忆走 session.recall，会话被 dispose，坏会话/异步抽取式被拒", async () => {
+  const baseC = REGISTRY.select("compression", "failure-first-extractive");
+  const baseM = REGISTRY.select("memory", "lexical-claim-recall");
+  const lifecycle = [];
+  const objC = {
+    id: "obj-comp", version: 1, title: "obj comp", deterministic: true, usesModel: false,
+    createSession(ctx) {
+      lifecycle.push("compression.create");
+      assert.equal(typeof ctx.jobs?.after, "function", "对象会话拿到最小 JobsPort");
+      assert.equal(typeof ctx.state?.load, "function", "对象会话拿到状态端口");
+      return {
+        compress(input) { return baseC.run(input); },
+        dispose() { lifecycle.push("compression.dispose"); },
+      };
+    },
+  };
+  const rc = await checkCompressionConformance(objC, compSample());
+  assert.equal(rc.ok, true, JSON.stringify(rc.errors));
+  assert.ok(lifecycle.includes("compression.dispose"), "每次调用后应 dispose 会话");
+
+  const objM = {
+    id: "obj-mem", version: 1, title: "obj mem", deterministic: true, usesModel: false,
+    createSession() {
+      lifecycle.push("memory.create");
+      return {
+        async recall(input) { return baseM.run(input); },
+        refresh() { return { ok: true }; },
+        dispose() { lifecycle.push("memory.dispose"); },
+      };
+    },
+  };
+  const rm = await checkMemoryConformance(objM, memSample());
+  assert.equal(rm.ok, true, JSON.stringify(rm.errors));
+  assert.ok(lifecycle.includes("memory.dispose"));
+
+  const badSession = {
+    id: "bad-comp", version: 1, title: "bad", deterministic: true, usesModel: false,
+    createSession() { return {}; },
+  };
+  const rb = await checkCompressionConformance(badSession, compSample());
+  assert.equal(rb.ok, false);
+  assert.ok(rb.errors.some((e) => e.code === "provider/invalid" && e.path === "session.compress"), JSON.stringify(rb.errors));
+
+  const asyncExtractive = {
+    id: "async-comp", version: 1, title: "async", deterministic: true, usesModel: false,
+    createSession() { return { async compress(input) { return baseC.run(input); } }; },
+  };
+  const ra = await checkCompressionConformance(asyncExtractive, compSample());
+  assert.ok(ra.errors.some((e) => e.code === "conformance/async-unsupported"), JSON.stringify(ra.errors));
+});
+
 test("一致性会红：不确定 / 抛错 / 篡改引文 / 跨作用域泄漏 / 引用不存在的 claim", async () => {
   const base = REGISTRY.select("compression", "failure-first-extractive");
   let tick = 0;
