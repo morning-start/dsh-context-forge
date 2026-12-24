@@ -39,6 +39,8 @@ v1.9.3 的输入是「把契约和核心合成一个 SDK」（见 [14-SDK与第�
 
 - 当前 SDK 里的「通用编排」是**纯策略**（`contract/auto.mjs` 的 `shouldAutoCompress`/`recordAutoRun` 等、`contract/memory-auto.mjs`），以及注册/注销的第三方插件生命周期（`service.mjs` + `authoring.mjs`）。
 - 真正驱动 DSH 的自动压缩/召回/提取编排仍在 `plugin/`（`auto-hook.mjs` / `recall-inject.mjs` / `memory-auto.mjs` / `compress-core.mjs` …），因为它们依赖 DSH 的 `ctx`、`agent/pre-step`、`session` API。若要让「编排」也成为 SDK 的对外能力，需要把 host 无关的核心（`attemptCompression`、`runExtractionCore` 等）抽到 SDK、DSH 适配层留在 `plugin/` —— 这次没有动，等确认。
+
+> 2026-12-24 后续：这一步已在 [23-SDK模式优化-独立半与接入半.md](23-SDK模式优化-独立半与接入半.md) 完成——SDK 增加 ports / infra / engine / flows / testing；`attemptCompression`、`runExtraction`、`runRecall` 等已下沉，宿主适配层保留在 `plugin/`。
 - npm 上仍是 0.1.2 旧版；本轮未发布。
 
 ## 5 · 验证

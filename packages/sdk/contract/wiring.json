@@ -40,11 +40,11 @@
     },
     "memory": {
       "providers": 2,
-      "callers": 1
+      "callers": 2
     },
     "extraction": {
       "providers": 1,
-      "callers": 1
+      "callers": 2
     }
   }
 }

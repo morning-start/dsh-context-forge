@@ -95,7 +95,8 @@ test("E 段 · 写侧能力：extraction providers/callers 可机读，与 wirin
   assert.ok(sec, "E 段在");
   const ext = sec.items.find((i) => i.name.includes("写侧能力 extraction"));
   assert.ok(ext, "extraction 的能力行在");
-  assert.match(ext.name, /providers=1 · callers=1/);
+  // v1.9.12：生产调用者 = 宿主适配层（plugin/extract-core）+ SDK 流程门面（packages/sdk/flows）
+  assert.match(ext.name, /providers=1 · callers=2/);
   assert.equal(ext.ok, true);
   assert.ok(sec.items.some((i) => i.name.includes("extraction-unwired") && i.ok));
 });

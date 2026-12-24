@@ -25,47 +25,16 @@ import { randomUUID } from "node:crypto";
 import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 import { memoryStoreRoot } from "./memory-store.mjs";
 import { readClaimsFromStore } from "./claim-store.mjs";
-import { baseDirFromScope, fileExistsPreconditionOk } from "./claim-validity.mjs";
+import { baseDirFromScope } from "./claim-validity.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { validateRecall } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contract/digest-message.mjs";
 import { readSelection } from "./auto-hook.mjs";
 import { effectiveSettingsFor } from "./algorithm-settings.mjs";
+import { runRecall } from "@morning-start/dsh-context-forge-sdk/engine/recall.mjs";
 
-/** 召回策略默认：开；每次预算 300 tokens / 5 条；每会话同一 claim 只注入一次。 */
-export const DEFAULT_RECALL_POLICY = Object.freeze({
-  enabled: true,
-  budgetTokens: 300,
-  limit: 5,
-  perClaimOnce: true,
-});
-
-/** 校验/合并 recall 配置（partial 与默认合并；类型不对的字段回默认）。 @param {any} raw */
-export function normalizeRecallPolicy(raw) {
-  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  return {
-    enabled: typeof src.enabled === "boolean" ? src.enabled : DEFAULT_RECALL_POLICY.enabled,
-    budgetTokens: Number.isInteger(src.budgetTokens) && src.budgetTokens > 0 ? src.budgetTokens : DEFAULT_RECALL_POLICY.budgetTokens,
-    limit: Number.isInteger(src.limit) && src.limit > 0 ? src.limit : DEFAULT_RECALL_POLICY.limit,
-    perClaimOnce: typeof src.perClaimOnce === "boolean" ? src.perClaimOnce : DEFAULT_RECALL_POLICY.perClaimOnce,
-  };
-}
-
-/** 校验一份完整的 recall 策略（savePolicy 用）：错误码 recall/policy + 字段路径。 @param {unknown} policy */
-export function validateRecallPolicy(policy) {
-  /** @type {{path:string, code:string, message:string}[]} */
-  const errors = [];
-  const bad = (path, message) => errors.push({ path, code: "recall/policy", message });
-  if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
-    return { ok: false, errors: [{ path: "", code: "recall/policy", message: "recall policy must be an object" }] };
-  }
-  const p = /** @type {any} */ (policy);
-  if (typeof p.enabled !== "boolean") bad("enabled", "enabled must be boolean");
-  if (!Number.isInteger(p.budgetTokens) || p.budgetTokens <= 0) bad("budgetTokens", "budgetTokens must be a positive integer");
-  if (!Number.isInteger(p.limit) || p.limit <= 0) bad("limit", "limit must be a positive integer");
-  if (typeof p.perClaimOnce !== "boolean") bad("perClaimOnce", "perClaimOnce must be boolean");
-  return errors.length === 0 ? { ok: true, errors, policy: p } : { ok: false, errors };
-}
+// 召回策略的封闭形状/归一化/校验在 SDK 契约层（contract/recall.mjs）；这里只转发，旧导入面不变。
+import { DEFAULT_RECALL_POLICY, normalizeRecallPolicy, validateRecallPolicy } from "@morning-start/dsh-context-forge-sdk/contract/recall.mjs";
+export { DEFAULT_RECALL_POLICY, normalizeRecallPolicy, validateRecallPolicy };
 
 /** 读 `recall` 策略（`<home>/context-forge.json` 的 `recall` 字段；缺/坏 → 默认）。 @param {string} home */
 export function readRecallPolicy(home) {
@@ -209,36 +178,28 @@ export async function recallOnce({ home, registry, query, scopeKey, now = Date.n
   }
   if (!loaded || loaded.ok !== true) return { ok: false, skipped: "no-store", error: loaded?.error, selection: sel };
   if (!Array.isArray(loaded.claims) || loaded.claims.length === 0) return { ok: false, skipped: "empty-store", selection: sel, totalClaims: 0 };
-  // B2：召回前核验 claim 的 file-exists 适用条件（方向感知；无法核验的放行）。
-  const baseDir = baseDirFromScope(scope);
-  const usable = loaded.claims.filter((c) => fileExistsPreconditionOk(c, { baseDir }));
-  if (usable.length === 0) {
-    return { ok: true, skipped: "no-usable-claims", selection: sel, totalClaims: loaded.total, candidates: 0, hits: [], result: null };
-  }
-  const already = new Set((Array.isArray(injectedIds) ? injectedIds : []).map((x) => String(x)));
-  const candidates = pol.perClaimOnce ? usable.filter((c) => !already.has(String(c?.id ?? ""))) : usable;
-  if (candidates.length === 0) return { ok: true, skipped: "all-injected", selection: sel, totalClaims: loaded.total, candidates: 0, hits: [], result: null };
-  let result;
-  try {
-    // v1.10：这个记忆算法自己的可调参数（配置 algorithmSettings.memory[id]，schema 默认值兜底）。
-    const settings = effectiveSettingsFor(home, "memory", provider);
-    result = await provider.run({ claims: candidates, query: String(query), scopeKey: scope, budgetTokens: pol.budgetTokens, limit: pol.limit, settings, now });
-  } catch (error) {
-    return { ok: false, skipped: "algorithm-error", error: String(error?.message ?? error), selection: sel };
-  }
-  const check = validateRecall(result);
-  if (!check.ok) {
-    return { ok: false, skipped: "invalid-recall", error: (check.errors?.[0]?.code ?? "recall/invalid"), errors: check.errors, selection: sel };
-  }
-  return {
-    ok: true,
-    algorithm: String(result.algorithm ?? memoryId),
-    algorithmVersion: result.version ?? null,
-    selection: sel,
+  // 核心召回编排（适用条件过滤 → 已注入去重 → provider.run → validateRecall）在 SDK engine/recall.mjs；
+  // 这里只负责宿主侧的选择/策略/读库/参数读取。
+  // v1.10：这个记忆算法自己的可调参数（配置 algorithmSettings.memory[id]，schema 默认值兜底）。
+  const settings = effectiveSettingsFor(home, "memory", provider);
+  const outcome = await runRecall({
+    provider,
+    claims: loaded.claims,
     totalClaims: loaded.total,
-    candidates: candidates.length,
-    hits: result.hits,
-    result,
+    query: String(query),
+    scopeKey: scope,
+    budgetTokens: pol.budgetTokens,
+    limit: pol.limit,
+    perClaimOnce: Boolean(pol.perClaimOnce),
+    injectedIds,
+    settings,
+    now,
+    baseDir: baseDirFromScope(scope),
+  });
+  return {
+    ...outcome,
+    ...(outcome.ok ? { algorithm: String(outcome.algorithm ?? memoryId) } : {}),
+    selection: sel,
     elapsedMs: Math.max(0, now - started),
   };
 }

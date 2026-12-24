@@ -229,7 +229,7 @@ function pushSection(title, items) {
 function scanCapability() {
   const files = [];
   if (fs.existsSync(path.join(repoRoot, "index.js"))) files.push(path.join(repoRoot, "index.js"));
-  for (const dir of ["plugin", "scripts"]) files.push(...listFiles(path.join(repoRoot, dir), (n) => n.endsWith(".mjs") || n.endsWith(".js")));
+  for (const dir of ["plugin", "scripts", "packages/sdk/flows"]) files.push(...listFiles(path.join(repoRoot, dir), (n) => n.endsWith(".mjs") || n.endsWith(".js")));
   const out = {};
   for (const kind of PROVIDER_KINDS) {
     const re = new RegExp(`(?:select|register)\\(\\s*["']${kind}["']`, "g");
@@ -296,7 +296,17 @@ function resolveImport(file, spec) {
   if (spec.startsWith(".")) return path.resolve(path.dirname(file), spec);
   for (const [name, dir] of Object.entries(WORKSPACE_PACKAGES)) {
     if (spec === name) return path.join(dir, "index.mjs");
-    if (spec.startsWith(`${name}/`)) return path.join(dir, spec.slice(name.length + 1));
+    if (spec.startsWith(`${name}/`)) {
+      const resolved = path.join(dir, spec.slice(name.length + 1));
+      // 子路径可以指向目录（例如 …-sdk/flows → flows/index.mjs）：resolver 对目录补 index.mjs，
+      // 否则后面的 readFileSync 会 EISDIR。
+      try {
+        if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) return path.join(resolved, "index.mjs");
+      } catch {
+        /* 让调用方按文件处理 */
+      }
+      return resolved;
+    }
   }
   if (spec === ROOT_PACKAGE) return path.join(repoRoot, "index.js");
   if (spec === `${ROOT_PACKAGE}/contract`) return path.join(repoRoot, "contract-shim.mjs");

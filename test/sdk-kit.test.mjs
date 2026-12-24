@@ -1,0 +1,187 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// 全部从 SDK 公开子路径导入（不经过宿主插件、不 import DSH）—— 就是第三方作者 / 独立使用者的视角。
+import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
+import { createContextForgeEngine, resolveAutoPolicy } from "@morning-start/dsh-context-forge-sdk/flows";
+import { createMemoryStateStore, createFileStateStore } from "@morning-start/dsh-context-forge-sdk/infra";
+import { createClock, createLogger, createNullLogger, createHostPorts } from "@morning-start/dsh-context-forge-sdk/ports";
+import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-forge-sdk/testing";
+import { providers as acme } from "../examples/acme-context-algos/index.mjs";
+
+const SELECTION = {
+  compression: "acme-first-verbatim",
+  memory: "acme-lexical-recall",
+  extraction: "acme-constraint-extractive",
+};
+
+function kitRegistry() {
+  return createRegistry({ compression: acme.compression, memory: acme.memory, extraction: acme.extraction });
+}
+
+const LONG = "第一轮目标：不要动 app/ 下的任务，也不要改 examples/ 的配置。".repeat(160);
+function sampleMessages() {
+  return [
+    { role: "system", id: "sys", content: [{ type: "text", text: "sys prompt" }], source: { kind: "system-prompt" } },
+    { role: "user", id: "u1", content: [{ type: "text", text: LONG }], source: { kind: "user" } },
+    { role: "assistant", id: "a1", content: [{ type: "text", text: "收到，先看配置。".repeat(200) }], source: { kind: "model" } },
+    { role: "user", id: "u2", content: [{ type: "text", text: "第二轮：再加一个接口。" }], source: { kind: "user" } },
+    { role: "assistant", id: "a2", content: [{ type: "text", text: "好的。" }], source: { kind: "model" } },
+    { role: "user", id: "u3", content: [{ type: "text", text: "第三轮：补测试。" }], source: { kind: "user" } },
+    { role: "assistant", id: "a3", content: [{ type: "text", text: "在做。" }], source: { kind: "model" } },
+  ];
+}
+
+test("独立使用 · flows：beforeModelStep 自动压缩一步（state 端口记账，不依赖 DSH）", async () => {
+  const registry = kitRegistry();
+  const host = createFakeHost();
+  const { session } = createFakeSession({ id: "session-kit-1", messages: sampleMessages() });
+  const engine = createContextForgeEngine({ registry, ports: host });
+  const before = session.surface.nodes.length;
+
+  const res = await engine.beforeModelStep({
+    sessionId: "session-kit-1",
+    session,
+    events: session.snapshotEvents(),
+    usage: { promptTokens: 8000, windowTokens: 20000 },
+  });
+  assert.equal(res.ok, true, `压缩应成功，实际 ${res.reason}`);
+  assert.equal(res.ran, true);
+  assert.ok(session.surface.nodes.length < before, "旧的中段节点应被 digest 原位替换");
+  const st = host.state.load("auto:session-kit-1");
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastDecision.reason, "compressed");
+  assert.equal(st.lastDecision.algorithm, SELECTION.compression);
+});
+
+test("独立使用 · flows：compressNow 不过阈值；usage 不可用/无事件 → 结构化原因", async () => {
+  const registry = kitRegistry();
+  const host = createFakeHost();
+  const { session } = createFakeSession({ id: "session-kit-2", messages: sampleMessages() });
+  const engine = createContextForgeEngine({ registry, ports: host });
+
+  const bad = await engine.compressNow({ sessionId: "session-kit-2", session, events: session.snapshotEvents(), windowTokens: 0 });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.reason, "usage-unknown");
+
+  const res = await engine.compressNow({
+    sessionId: "session-kit-2",
+    session,
+    events: session.snapshotEvents(),
+    windowTokens: 20000,
+  });
+  assert.equal(res.ok, true, `手动压缩应成功，实际 ${res.reason ?? res.error}`);
+  assert.equal(res.algorithm, SELECTION.compression);
+  assert.equal(host.state.load("auto:session-kit-2").lastManualOutcome.ok, true);
+});
+
+test("独立使用 · flows：recall 选算法 → 读库 → 去重；extract 运行并写入 store 端口", async () => {
+  const registry = kitRegistry();
+  const claim = {
+    id: "claim-kit-1",
+    kind: "rule",
+    scopeKey: "w:e:/demo",
+    state: "observed",
+    text: "测试必须用 pnpm test",
+    support: [{ episode: "ep-kit", seq: 0, quote: "测试必须用 pnpm test" }],
+  };
+  const host = createFakeHost({ claims: [claim] });
+  const engine = createContextForgeEngine({
+    registry,
+    config: { selection: SELECTION },
+    ports: host,
+  });
+
+  const recalled = await engine.recall({ sessionId: "session-kit-3", query: "测试怎么跑", scopeKey: "w:e:/demo" });
+  assert.equal(recalled.ok, true, `召回应成功，实际 ${recalled.skipped ?? recalled.error}`);
+  assert.equal(recalled.hits.length, 1);
+  assert.equal(recalled.hits[0].claimId, "claim-kit-1");
+  const again = await engine.recall({ sessionId: "session-kit-3", query: "测试怎么跑", scopeKey: "w:e:/demo" });
+  assert.equal(again.skipped, "all-injected", "perClaimOnce：同一 claim 不再注入");
+
+  const events = [
+    { type: "user/message", seq: 0, data: { role: "user", content: [{ type: "text", text: "必须使用 pnpm 跑测试。" }], source: { kind: "user" } } },
+  ];
+  const extracted = await engine.extract({ sessionId: "session-kit-3", events, scopeKey: "w:e:/demo" });
+  assert.equal(extracted.ok, true, `提取应成功，实际 ${extracted.error}`);
+  assert.equal(extracted.claims, 1);
+  assert.equal(extracted.written, 1);
+  assert.equal(host.claims.length, 2);
+});
+
+test("独立使用 · ports/infra：状态端口内存版 / 文件版（version + migrate）与端口默认值", () => {
+  const mem = createMemoryStateStore();
+  mem.save("auto:sid", { a: 1 });
+  const copy = mem.load("auto:sid");
+  copy.a = 2;
+  assert.equal(mem.load("auto:sid").a, 1, "内存版保存/读取是拷贝，不共享引用");
+  assert.equal(mem.remove("auto:sid"), true);
+  assert.equal(mem.load("auto:sid"), null);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cf-kit-state-"));
+  const raw = createFileStateStore({ dir });
+  raw.save("a/b", { v: 1 });
+  assert.deepEqual(raw.load("a/b"), { v: 1 });
+  assert.equal(fs.existsSync(path.join(dir, "a_b.json")), true, "key 被消毒成安全文件名");
+
+  const versioned = createFileStateStore({
+    dir,
+    version: 2,
+    migrate: (old) => (old.version === 1 ? { ...old.data, migrated: true } : null),
+  });
+  fs.writeFileSync(path.join(dir, "legacy.json"), JSON.stringify({ version: 1, data: { n: 7 } }));
+  assert.deepEqual(versioned.load("legacy"), { n: 7, migrated: true });
+  versioned.save("fresh", { n: 1 });
+  assert.deepEqual(versioned.load("fresh"), { n: 1 });
+  assert.equal(versioned.load("missing"), null);
+
+  const ports = createHostPorts();
+  assert.equal(typeof ports.clock.now(), "number");
+  assert.equal(typeof ports.logger.error, "function");
+  assert.equal(typeof ports.state.load, "function");
+  assert.equal(ports.store, null);
+  assert.equal(createLogger().warn("测试日志不抛"), undefined);
+  assert.equal(createNullLogger().info("siletn"), undefined);
+  assert.equal(createClock({ now: () => 42 }).now(), 42);
+  assert.equal(resolveAutoPolicy(undefined).enabled, true);
+  assert.equal(resolveAutoPolicy({ enabled: false }).enabled, false);
+});
+
+test("独立使用 · engine：attemptCompression 只认注入的 plan/apply，不碰文件/DSH", async () => {
+  const { attemptCompression } = await import("@morning-start/dsh-context-forge-sdk/engine");
+  const calls = [];
+  const session = {
+    surface: { nodes: [] },
+    eventAt: () => undefined,
+    deriveEventMessage: () => null,
+    snapshotEvents: () => [],
+  };
+  const planReplacement = () => ({
+    ok: true,
+    messages: [],
+    middle: [],
+    shadowedSeqs: [],
+    startSeq: 0,
+    endSeq: 0,
+  });
+  const res = await attemptCompression({
+    session,
+    sessionId: "session-engine-1",
+    algorithm: {
+      id: "noop",
+      run: async (input) => {
+        calls.push(input);
+        return { items: [] };
+      },
+    },
+    events: [],
+    windowTokens: 10000,
+    planReplacement,
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, "no-events");
+  assert.equal(calls.length, 0);
+});

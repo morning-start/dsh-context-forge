@@ -32,6 +32,19 @@ npm run conformance -- ./examples/acme-context-algos/index.mjs
 # 或：node scripts/conformance.mjs <你的模块> [--json]
 ```
 
+## 另一条路：不接宿主，直接用 SDK 的基础流程
+
+`standalone-kit/run.mjs` 演示目标 B：只 import SDK 的 `contract/`、`flows`、`testing`，
+注入 registry 与端口（clock/state/store），在普通 Node 里跑完自动压缩判定 → 召回 → 提取写库，
+不装 DSH、不装宿主、不读环境变量：
+
+```bash
+node examples/standalone-kit/run.mjs
+# → { "ok": true, "dshLoaded": false, "steps": [ ... ] }
+```
+
+分层与端口说明见 [docs/SDK.md](../docs/SDK.md)。
+
 CLI 对三类分别跑 `checkCompressionConformance` / `checkMemoryConformance`（async，支持 `deterministic:false`）/ `checkExtractionConformance`，
 用内置合成样本（一条真人约束消息 + 一条 assistant + 一条 tool/result；3 条 claim，含一个跨 scope 与一个已失效的）。
 它只证明「合契约」，不评价算法质量。
