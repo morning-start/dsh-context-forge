@@ -282,21 +282,24 @@ function createRecallStatePort(home) {
  * @param {{home:string, registry:any, now?:()=>number, readClaims?:Function|null}} deps
  * @returns {(payload:any, next:()=>Promise<any>)=>Promise<any>}
  */
-export function createRecallInjector({ home, registry, now = () => Date.now(), readClaims = null } = {}) {
+export function createRecallInjector({ home, registry, now = () => Date.now(), readClaims = null, sessionCache = null } = {}) {
   // 召回领域服务（SDK openSession(...).memory.recall）：选算法 / 读库 / 已注入去重 / 校验都在 SDK；
   // 本适配器只做：从 DSH payload 取 query 与 cwd scope、拼 recall 消息插进 decision.messages、写诊断文件与状态。
-  const runtime = createSessionRuntime({
-    registry,
-    config: () => readConfigObject(home) ?? {},
-    ports: {
-      clock: { now },
-      state: createRecallStatePort(home),
-      store: {
-        read: () => (typeof readClaims === "function" ? readClaims(memoryStoreRoot(home)) : readClaimsFromStore(memoryStoreRoot(home))),
-      },
-    },
-  });
-  const sessions = createSessionCache(runtime);
+  const ownsCache = !(sessionCache && typeof sessionCache.get === "function");
+  const runtime = ownsCache
+    ? createSessionRuntime({
+        registry,
+        config: () => readConfigObject(home) ?? {},
+        ports: {
+          clock: { now },
+          state: createRecallStatePort(home),
+          store: {
+            read: () => (typeof readClaims === "function" ? readClaims(memoryStoreRoot(home)) : readClaimsFromStore(memoryStoreRoot(home))),
+          },
+        },
+      })
+    : null;
+  const sessions = ownsCache ? createSessionCache(runtime) : sessionCache;
   const sessionFor = (sid, session, scopeKey) => sessions.get({ sessionId: sid, session, scopeKey });
 
   function sessionOf(payload) {
@@ -325,9 +328,14 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
         if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: state.lastAt, last: skippedLast });
         return decision;
       }
-      const outcome = sid
-        ? await sessionFor(sid, session, scopeKey).memory.recall({ query, scopeKey, policy })
-        : await recallOnce({ home, registry, query, scopeKey, now: now(), injectedIds: state.injected, readClaims, policy });
+      let ctxSession = null;
+      let outcome;
+      if (sid) {
+        ctxSession = sessionFor(sid, session, scopeKey);
+        outcome = await ctxSession.memory.recall({ query, scopeKey, policy });
+      } else {
+        outcome = await recallOnce({ home, registry, query, scopeKey, now: now(), injectedIds: state.injected, readClaims, policy });
+      }
       const hits = Array.isArray(outcome.hits) ? outcome.hits : [];
       const last = {
         ok: outcome.ok === true && hits.length > 0,
@@ -351,7 +359,19 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
       const after = sid ? loadRecallState(home, sid) : state;
       if (sid) saveRecallState(home, sid, { injected: after.injected, lastAt: now(), last });
       if (!outcome.ok || hits.length === 0) return decision;
-      const message = buildRecallMessage(outcome.result, { scopeKey });
+      // 注入消息统一走记忆能力契约的 Injection（对象形态 provider 可自带 inject；简单形态用 SDK 默认渲染）；
+      // 万一 provider 没给出可用消息，仍回退到本适配器的 buildRecallMessage（兼容兜底）。
+      let message = null;
+      if (ctxSession) {
+        try {
+          const injected = await ctxSession.memory.inject(outcome, { query, scopeKey });
+          const first = Array.isArray(injected?.injections) ? injected.injections[0] : null;
+          if (injected?.ok && first?.message) message = first.message;
+        } catch {
+          /* fallback below */
+        }
+      }
+      if (!message) message = buildRecallMessage(outcome.result, { scopeKey });
       const messages = insertAfterClaimed(decision.messages, claimed, message);
       if (!messages) return decision;
       return { ...decision, messages };
@@ -363,7 +383,7 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
 
   /** 插件卸载 / 测试清理：释放各会话的 SessionContext（对象形态 provider 的 dispose 会被调用）。 */
   onPreStep.dispose = () => {
-    sessions.dispose();
+    if (ownsCache) sessions.dispose();
     return true;
   };
   return onPreStep;

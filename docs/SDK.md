@@ -165,6 +165,11 @@ engine.resetSession({ sessionId });                                             
   旧无 version 文件按 legacy 迁移，迁移失败/版本不认识 → `null`（当空状态），不抛。
 - **会话状态**：`flows.resetSession` 清三类流程状态；`flows/memory-auto.mjs` 的 `createMemoryAutoFlow` 负责自动记忆的计数/游标/状态；官方宿主的 `agent/created`（仅 `clear`）与
   `/forge reset-session` 做备份式复位（在 `plugin/lifecycle.mjs`）。
+- **共享会话上下文**：宿主为每个会话维护一个 `SessionContext`（压缩适配器与召回适配器共用）；`session/event` 转 `observe`，
+  `agent/status` idle 转 `idle`，`agent/turn-stopping` 转 `turnEnd`，`agent/disposed` 与 `agent/created` clear 释放上下文。
+  对象 provider 的命名空间状态 `cap:<kind>:<id>:<sid>:<key>` 走同一 state 端口（宿主实现于 `plugin/state-port.mjs`）。
+- **记忆注入**：`session.memory.inject(recallOutcome)` 对对象形态 provider 调它的 `inject`；对简单形态（`run`）记忆 provider
+  用 `buildRecallInjection` 渲染标准召回消息。宿主召回消息插入优先用该 Injection，provider 侧失败才回退本地渲染。
 
 ---
 

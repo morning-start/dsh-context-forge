@@ -436,11 +436,20 @@ test("独立使用 · flows：openSession 兼容简单形态（run）provider + 
   const recalled = await ctx.memory.recall({ query: "测试怎么跑", scopeKey: "w:e:/demo" });
   assert.equal(recalled.ok, true, `简单形态召回应成功：${recalled.skipped ?? recalled.error}`);
   assert.equal(recalled.hits[0].claimId, "claim-session-simple-1");
+  const injected = await ctx.memory.inject(recalled, { query: "测试怎么跑", scopeKey: "w:e:/demo" });
+  assert.equal(injected.ok, true);
+  assert.equal(injected.injections.length, 1, "简单形态（run）记忆 provider 也通过 Injection 契约产出标准召回注入");
+  assert.equal(injected.injections[0].message.source.form, "recall");
+  assert.match(injected.injections[0].message.content[0].text, /测试必须用 pnpm test/);
 
   // cache 淘汰：max=2，第 3 个会话挤掉最老的
+  assert.equal(cache.peek({ sessionId: "session-kit-simple-1", session: fakeSession }), ctx, "peek：已存在的会话上下文");
   cache.get({ sessionId: "session-kit-simple-2", session: { id: "session-kit-simple-2" } });
   cache.get({ sessionId: "session-kit-simple-3", session: { id: "session-kit-simple-3" } });
   assert.equal(cache.size(), 2);
+  assert.equal(cache.peek({ sessionId: "session-kit-simple-1", session: fakeSession }), null, "被淘汰后 peek 拿不到");
+  assert.equal(cache.evict("session-kit-simple-3"), true);
+  assert.equal(cache.size(), 1);
   cache.dispose();
   assert.equal(cache.size(), 0);
 });

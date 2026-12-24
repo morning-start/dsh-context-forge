@@ -19,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { createProviderService, CONTEXT_FORGE_SERVICE } from "@morning-start/dsh-context-forge-sdk/index.mjs";
+import { createSessionCache, createSessionRuntime } from "@morning-start/dsh-context-forge-sdk/flows/session.mjs";
 import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
@@ -28,6 +29,11 @@ import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
 import { registerForgeCommands } from "./plugin/commands.mjs";
 import { createAgentCreatedHandler } from "./plugin/lifecycle.mjs";
+import { createHostStatePort } from "./plugin/state-port.mjs";
+import { readConfigObject } from "./plugin/paths.mjs";
+import { readSessionGraph } from "./plugin/compress-core.mjs";
+import { readClaimsFromStore } from "./plugin/claim-store.mjs";
+import { memoryStoreRoot } from "./plugin/memory-store.mjs";
 
 export const name = "dsh-context-forge";
 // tools 也声明（v1.9.8）：DSH 的 cordis 上下文只允许访问**已注入**的服务属性，未声明时读 ctx.tools 会抛
@@ -46,24 +52,81 @@ export function apply(ctx) {
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
   // v1.9.9：agent/created —— 只有 source === "clear" 会复位本会话状态（先备份）；startup/resume/compact 不动（见 lifecycle.mjs）。
   const onAgentCreated = createAgentCreatedHandler({ home });
-  const recallInjector = createRecallInjector({ home, registry: REGISTRY });
+  // 共享的领域服务运行时 + 每会话缓存：compression / recall / 观察 / 生命周期都走同一个 SessionContext。
+  // 状态仍落在宿主既有文件布局（plugin/state-port.mjs 分发 auto:/recall:/memory: + cap: 命名空间）。
+  const hostState = createHostStatePort({ home });
+  const sessionRuntime = createSessionRuntime({
+    registry: REGISTRY,
+    config: () => readConfigObject(home) ?? {},
+    ports: {
+      state: hostState,
+      store: { read: () => readClaimsFromStore(memoryStoreRoot(home)) },
+    },
+    engineOptions: { readGraph: (sessionId) => readSessionGraph(home, sessionId) },
+  });
+  const sessionCache = createSessionCache(sessionRuntime);
+  const recallInjector = createRecallInjector({ home, registry: REGISTRY, sessionCache });
   const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
-  const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid) });
+  const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid), sessionCache });
   // B1：记忆管理工具（memory_search / memory_mark）；C1：手动压缩工具（context_compress_now）。
   const memoryTools = createMemoryTools({ home });
   const compressTool = createCompressTool({ autoPreStep });
 
   const registerHook = () => {
     const offs = [];
+    const sessionOfPayload = (payload) => {
+      const agent = payload?.agent ?? null;
+      const session = agent?.session ?? null;
+      const sid = String(agent?.id ?? session?.id ?? "");
+      return { session, sid };
+    };
     const handleAgentCreated = (payload) => {
       const res = onAgentCreated(payload);
       // clear：会话历史被清空 —— 清本会话状态文件之外，也释放适配层缓存的 SessionContext（对象 provider dispose）。
       if (res?.source === "clear" && res?.handled) {
-        try { autoPreStep.dispose?.(); } catch { /* ignore */ }
-        try { recallInjector.dispose?.(); } catch { /* ignore */ }
+        try {
+          const sid = String(payload?.agent?.id ?? payload?.agent?.session?.id ?? "");
+          if (sid) sessionCache.evict(sid);
+        } catch { /* ignore */ }
       }
       return res;
+    };
+    // session/event → SessionContext.observe（对象形态 provider 的跨步记账；简单形态 provider 无 observe，开销极小）
+    const onSessionEvent = (session, event) => {
+      try {
+        const sid = String(session?.id ?? "");
+        if (!sid) return;
+        const ctxSession = sessionCache.get({ sessionId: sid, session });
+        try { void Promise.resolve(ctxSession.observe(event)).catch(() => {}); } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    };
+    // agent/status: idle → SessionContext.idle（已存在的会话才触发，避免无端建会话）
+    const onAgentStatus = (payload) => {
+      try {
+        if (payload?.status !== "idle") return;
+        const { session, sid } = sessionOfPayload(payload);
+        if (!sid || !session) return;
+        const ctxSession = sessionCache.peek({ sessionId: sid, session });
+        if (!ctxSession) return;
+        try { void Promise.resolve(ctxSession.idle({ status: "idle" })).catch(() => {}); } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    };
+    // agent/turn-stopping → SessionContext.turnEnd（对象 provider 的轮末钩子；记忆自动提取仍由 memoryAuto flow 负责）
+    const onTurnStopping = async (payload) => {
+      try {
+        const { session, sid } = sessionOfPayload(payload);
+        if (!sid || !session) return;
+        const ctxSession = sessionCache.peek({ sessionId: sid, session });
+        if (ctxSession) await ctxSession.turnEnd();
+      } catch { /* ignore */ }
+    };
+    // agent/disposed → 释放本会话 SessionContext（provider dispose / 后台任务清理）
+    const onAgentDisposed = (payload) => {
+      try {
+        const { sid } = sessionOfPayload(payload);
+        if (sid) sessionCache.evict(sid);
+      } catch { /* ignore */ }
     };
     try {
       if (typeof ctx.on === "function") {
@@ -79,7 +142,11 @@ export function apply(ctx) {
         attach("agent/pre-step", memoryAuto.onPreStep);
         attach("agent/pre-step", recallInjector);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
+        attach("agent/turn-stopping", onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
+        attach("agent/disposed", onAgentDisposed);
+        attach("agent/status", onAgentStatus);
+        attach("session/event", onSessionEvent);
         attach("agent/created", handleAgentCreated);
       }
     } catch {
@@ -111,6 +178,7 @@ export function apply(ctx) {
     return () => {
       try { autoPreStep.dispose?.(); } catch { /* ignore */ }
       try { recallInjector.dispose?.(); } catch { /* ignore */ }
+      try { sessionCache.dispose(); } catch { /* ignore */ }
       for (const off of offs) {
         try { off(); } catch { /* ignore */ }
       }

@@ -21,6 +21,8 @@
  *
  * 边界：不 import DSH / Cordis；只 import SDK 内部模块与 node: 内置。
  */
+import { randomUUID } from "node:crypto";
+
 import { createContextForgeEngine } from "./create-engine.mjs";
 import { createHostPorts, createJobBag } from "../ports/index.mjs";
 import { effectiveSelection } from "../contract/catalog.mjs";
@@ -95,6 +97,43 @@ function normalizeContributions(raw) {
     } catch {
       return item; // 让 mergeInjections 报告错误并丢弃
     }
+  });
+}
+
+/**
+ * 通用「召回结果 → 默认注入贡献」（compression/memory 能力契约的一部分）：
+ * 把任何符合 Recall 契约的召回结果渲染成一条 user 消息的 Injection。
+ * 对象形态 provider 可以自己实现 `inject(recallOutcome)` 覆盖它；简单形态（`run`）用这个默认实现。
+ *
+ * @param {{result?:any, hits?:any[], algorithm?:string, algorithmVersion?:any, tokensEstimate?:number}} recallOutcome
+ * @param {{scopeKey?:string|null, slot?:string, kind?:string, form?:string, priority?:number, tokens?:number}} [options]
+ */
+export function buildRecallInjection(recallOutcome, { scopeKey = null, slot = "memory:recall", kind = "dsh-context-forge", form = "recall", priority = 0, tokens } = {}) {
+  const result = recallOutcome?.result ?? null;
+  const hits = Array.isArray(result?.hits) ? result.hits : Array.isArray(recallOutcome?.hits) ? recallOutcome.hits : [];
+  if (hits.length === 0) return null;
+  const algorithm = result?.algorithm ?? recallOutcome?.algorithm ?? "memory";
+  const version = result?.version ?? recallOutcome?.algorithmVersion ?? null;
+  const lines = [];
+  lines.push(`[context-forge · 长期记忆召回 · ${algorithm}${version ? ` v${version}` : ""} · scope=${scopeKey ?? "(未过滤)"}]`);
+  lines.push("下面是从以前会话里记下的长期记忆（每条带出处，仅作参考；与当前用户消息冲突时以当前消息为准）：");
+  for (const hit of hits) lines.push(`- [${hit.kind}] ${hit.text} — (${hit.cite.episode} seq ${hit.cite.seq})`);
+  const tokensEstimate = result?.tokensEstimate ?? recallOutcome?.tokensEstimate;
+  return makeInjection({
+    slot,
+    kind,
+    form,
+    priority,
+    ...(Number.isInteger(tokens) ? { tokens } : {}),
+    id: randomUUID(),
+    text: lines.join("\n"),
+    source: {
+      algorithm,
+      algorithmVersion: version,
+      scopeKey: scopeKey ?? null,
+      claimIds: hits.map((h) => String(h.claimId ?? "")),
+      tokensEstimate: Number.isFinite(tokensEstimate) ? tokensEstimate : null,
+    },
   });
 }
 
@@ -419,13 +458,22 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
     async function memoryInject(recallOutcome, input = {}) {
       if (disposed) return { ok: false, injections: [], dropped: [], errors: [] };
       const ps = providerSession("memory");
-      if (!ps || typeof ps.object?.inject !== "function") return { ok: true, injections: [], dropped: [], errors: [] };
       let raw = [];
-      try {
-        raw = await ps.object.inject(recallOutcome, { query: input.query ?? null, scopeKey: input.scopeKey ?? scope, now: basePorts.clock.now(), ...input });
-      } catch (error) {
-        basePorts.logger.warn(`provider memory/${ps.id} inject failed`, { error: String(error?.message ?? error) });
-        return { ok: false, injections: [], dropped: [], errors: [{ path: "", code: "injection/invalid", message: String(error?.message ?? error) }] };
+      if (ps && typeof ps.object?.inject === "function") {
+        try {
+          raw = await ps.object.inject(recallOutcome, { query: input.query ?? null, scopeKey: input.scopeKey ?? scope, now: basePorts.clock.now(), ...input });
+        } catch (error) {
+          basePorts.logger.warn(`provider memory/${ps.id} inject failed`, { error: String(error?.message ?? error) });
+          return { ok: false, injections: [], dropped: [], errors: [{ path: "", code: "injection/invalid", message: String(error?.message ?? error) }] };
+        }
+      } else {
+        // 简单形态（run）provider：用通用默认渲染，让任何记忆算法都能拿到标准 Injection。
+        const built = buildRecallInjection(recallOutcome, {
+          scopeKey: input.scopeKey ?? scope,
+          ...(Number.isInteger(input.priority) ? { priority: input.priority } : {}),
+          ...(Number.isInteger(input.tokens) ? { tokens: input.tokens } : {}),
+        });
+        raw = built ? [built] : [];
       }
       return mergeInjections(normalizeContributions(raw), { budgetTokens: input.budgetTokens ?? null });
     }
@@ -440,7 +488,7 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       if (typeof input.query === "string" && input.query.trim() !== "") {
         recall = await memoryRecall({ query: input.query, claims: input.claims, policy: input.recallPolicy, scopeKey: input.scopeKey });
         if (recall?.ok && Array.isArray(recall.hits) && recall.hits.length > 0) {
-          memoryInjections = await memoryInject({ query: input.query, scopeKey: input.scopeKey }, input);
+          memoryInjections = await memoryInject(recall, { query: input.query, scopeKey: input.scopeKey, priority: input.recallPriority, budgetTokens: input.recallBudgetTokens ?? null });
         }
       }
       const allRaw = [...(compressionInjections.injections ?? []), ...(memoryInjections.injections ?? [])];
@@ -574,6 +622,20 @@ export function createSessionCache(runtime, { max = 64 } = {}) {
       entries.set(sid, { session, ctx });
       return ctx;
     },
+    /** 已存在的会话上下文（不新建）；会话对象不同则视为没有。 */
+    peek({ sessionId = "", session = null } = {}) {
+      const sid = String(sessionId || session?.id || "");
+      const cached = entries.get(sid);
+      return cached && cached.session === session ? cached.ctx : null;
+    },
+    /** 释放并移除一个会话上下文（agent/created clear / disposed 用）。 */
+    evict(sessionId = "") {
+      const sid = String(sessionId ?? "");
+      const entry = entries.get(sid);
+      if (!entry) return false;
+      try { entry.ctx.dispose(); } catch { /* ignore */ }
+      return entries.delete(sid);
+    },
     dispose() {
       for (const entry of entries.values()) {
         try { entry.ctx.dispose(); } catch { /* ignore */ }
@@ -585,4 +647,4 @@ export function createSessionCache(runtime, { max = 64 } = {}) {
   });
 }
 
-export default { createSessionRuntime, openSession, createSessionCache };
+export default { createSessionRuntime, openSession, createSessionCache, buildRecallInjection };

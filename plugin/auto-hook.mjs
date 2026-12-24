@@ -90,17 +90,20 @@ function createAutoStatePort(home) {
  * @param {{home:string, registry:any, ctx?:any, readUsage?:(payload:any)=>any, now?:()=>number, onCompressed?:(sessionId:string)=>any}} deps
  * @returns {((payload:any, next:()=>Promise<any>)=>Promise<any>) & {compressNow:(payload:any)=>Promise<any>}}
  */
-export function createAutoPreStep({ home, registry, ctx = null, readUsage, now = () => Date.now(), onCompressed = null } = {}) {
+export function createAutoPreStep({ home, registry, ctx = null, readUsage, now = () => Date.now(), onCompressed = null, sessionCache = null } = {}) {
   const usageReader = typeof readUsage === "function" ? readUsage : (payload) => readUsageFromHost(ctx, payload);
   // 领域服务（SDK openSession）：压缩生命周期的判定/状态/压缩/替换仍由 SDK 内 engine 执行；
   // 适配器只负责 DSH payload / usage / 配置 / 状态文件布局与事件翻译。
-  const runtime = createSessionRuntime({
-    registry,
-    config: () => readConfigObject(home) ?? {},
-    ports: { clock: { now }, state: createAutoStatePort(home) },
-    engineOptions: { readGraph: (sessionId) => readSessionGraph(home, sessionId) },
-  });
-  const sessions = createSessionCache(runtime);
+  const ownsCache = !(sessionCache && typeof sessionCache.get === "function");
+  const runtime = ownsCache
+    ? createSessionRuntime({
+        registry,
+        config: () => readConfigObject(home) ?? {},
+        ports: { clock: { now }, state: createAutoStatePort(home) },
+        engineOptions: { readGraph: (sessionId) => readSessionGraph(home, sessionId) },
+      })
+    : null;
+  const sessions = ownsCache ? createSessionCache(runtime) : sessionCache;
   const sessionFor = (sessionId, session) => sessions.get({ sessionId, session });
 
   async function autoPreStep(payload, next) {
@@ -169,7 +172,7 @@ export function createAutoPreStep({ home, registry, ctx = null, readUsage, now =
   autoPreStep.compressNow = compressNow;
   /** 插件卸载 / 测试清理：释放各会话的 SessionContext（对象形态 provider 的 dispose 会被调用）。 */
   autoPreStep.dispose = () => {
-    sessions.dispose();
+    if (ownsCache) sessions.dispose();
     return true;
   };
   return autoPreStep;
