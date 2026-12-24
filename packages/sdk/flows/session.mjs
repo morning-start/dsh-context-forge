@@ -1,0 +1,548 @@
+/**
+ * flows/session.mjs —— 领域服务层：SessionContext（压缩 / 记忆的整套流程收进一个会话对象）。
+ *
+ * 设计见 docs/design/24-领域服务契约-压缩与记忆的生命周期.md。
+ * 这一层是 SDK 独立半的**新对外主入口**（v2.1 起逐步演进）：
+ *
+ *   const runtime = createSessionRuntime({ registry, config, ports });
+ *   const session = runtime.openSession({ sessionId, session, scopeKey });
+ *   session.observe(event);                          // 每事件（可选）
+ *   const step = await session.beforeStep({ usage, query, events, messages });
+ *     → { compression, recall, injections, injectionTokens, droppedInjections }
+ *   await session.turnEnd(); await session.idle(); await session.archive(); session.dispose();
+ *   session.compression.compress(...); session.compression.reinject(...);
+ *   session.memory.recall(...); session.memory.extract(...); session.memory.inject(...);
+ *
+ * 宿主适配层只做：把 DSH 事件 / payload 翻译成上面这些方法调用（不再自己拼压缩/记忆流程）。
+ * 对象形态的 provider（descriptor.createSession）的会话由这里实例化并按领域生命周期驱动：
+ *   · compression 会话：observe / shouldCompress / compress / reinject / turnEnd / idle / archive / dispose
+ *   · memory 会话：      observe / recall / inject / turnEnd / refresh / consolidate / idle / archive / dispose
+ * 纯算法（descriptor.run）仍走既有 engine 流程；两种形态可以混用（按各自选中的 provider 判定）。
+ *
+ * 边界：不 import DSH / Cordis；只 import SDK 内部模块与 node: 内置。
+ */
+import { createContextForgeEngine } from "./create-engine.mjs";
+import { createHostPorts } from "../ports/index.mjs";
+import { effectiveSelection } from "../contract/catalog.mjs";
+import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
+import { workspaceScopeKey } from "../contract/scope.mjs";
+import { validate } from "../contract/validate.mjs";
+import { episodeIdForSession } from "../engine/extract.mjs";
+import { validateProviderSession } from "../contract/provider.mjs";
+import { makeInjection, mergeInjections } from "../contract/injection.mjs";
+
+function isObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function safeDispose(object) {
+  try {
+    if (object && typeof object.dispose === "function") object.dispose();
+  } catch {
+    /* dispose 尽力而为 */
+  }
+}
+
+/** 把基础 StatePort 包成某 provider / 某会话的命名空间视图（key 自动加前缀）。 */
+function namespacedState(baseState, prefix) {
+  return {
+    load(key) {
+      return baseState.load(`${prefix}${key}`);
+    },
+    save(key, value) {
+      return baseState.save(`${prefix}${key}`, value);
+    },
+    remove(key) {
+      if (typeof baseState.remove !== "function") return false;
+      return baseState.remove(`${prefix}${key}`);
+    },
+    keys() {
+      if (typeof baseState.keys !== "function") return [];
+      const pfx = String(prefix);
+      return baseState.keys().filter((k) => typeof k === "string" && k.startsWith(pfx)).map((k) => k.slice(pfx.length));
+    },
+  };
+}
+
+/** provider hook 返回值 → 注入贡献列表（数组，或 {injections:[...]}，或 null/undefined）。 */
+function toInjectionList(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && Array.isArray(raw.injections)) return raw.injections;
+  return [];
+}
+
+/** 把贡献规范化为 Injection（makeInjection）；已规范化的原样保留；非法条目交给 mergeInjections 报错。 */
+function normalizeContributions(raw) {
+  const list = toInjectionList(raw);
+  return list.map((item) => {
+    if (isObject(item) && isObject(item.message)) return item;
+    try {
+      return makeInjection(item);
+    } catch {
+      return item; // 让 mergeInjections 报告错误并丢弃
+    }
+  });
+}
+
+/**
+ * 造会话服务运行时（同一个 runtime 可开多个会话；会话之间通过 sessionId 隔离状态）。
+ * @param {{registry:any, config?:object|(()=>object), ports?:any, engineOptions?:object}} input
+ */
+export function createSessionRuntime({ registry, config = null, ports = null, engineOptions = null } = {}) {
+  if (!registry || typeof registry.select !== "function") throw new Error("createSessionRuntime: 需要 registry.select(kind, id)");
+  const basePorts = createHostPorts(ports ?? {});
+  const extraEngineOptions = isObject(engineOptions) ? engineOptions : {};
+
+  const cfgNow = () => {
+    const value = typeof config === "function" ? config() : config;
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  };
+
+  function selectionOf(cfg) {
+    try {
+      return effectiveSelection(registry, cfg.selection ?? null).selection ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function descriptorOf(kind, id) {
+    try {
+      return typeof registry.get === "function" ? registry.get(kind, id) ?? null : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function settingsOf(cfg, kind, descriptor) {
+    const schema = Array.isArray(descriptor?.settings) ? descriptor.settings : [];
+    if (schema.length === 0) return {};
+    return normalizeAlgorithmSettings(schema, cfg.algorithmSettings?.[kind]?.[descriptor.id]);
+  }
+
+  /**
+   * 打开一个会话对象。
+   * @param {{sessionId?:string, session?:any, scopeKey?:string|null, episode?:string|null}} [input]
+   */
+  function openSession({ sessionId = "", session = null, scopeKey = null, episode = null } = {}) {
+    const sid = String(sessionId || session?.id || "");
+    if (!sid) throw new Error("openSession: 需要 sessionId");
+    const scope = scopeKey ?? workspaceScopeKey(session?.header?.cwd ?? session?.cwd) ?? null;
+    const ep = episode ?? episodeIdForSession(sid);
+    const observed = [];
+    const instances = new Map(); // kind → { id, descriptor, object|null }
+    let disposed = false;
+
+    const info = { sessionId: sid, scopeKey: scope, episode: ep };
+
+    function describeProvider(kind, d) {
+      return {
+        id: d.id,
+        version: d.version,
+        title: d.title,
+        form: typeof d.createSession === "function" ? "session" : "run",
+      };
+    }
+
+    /** 当前选中的 provider；选择变了会 dispose 旧会话对象并重建。 */
+    function providerSession(kind) {
+      const cfg = cfgNow();
+      const sel = selectionOf(cfg);
+      const id = sel?.[kind] ?? null;
+      const current = instances.get(kind) ?? null;
+      if (!id) {
+        if (current) {
+          safeDispose(current.object);
+          instances.delete(kind);
+        }
+        return null;
+      }
+      const d = descriptorOf(kind, id);
+      if (!d || typeof d.createSession !== "function") {
+        if (current) {
+          safeDispose(current.object);
+          instances.delete(kind);
+        }
+        return null;
+      }
+      if (current && current.id === id && current.descriptor === d) return current.object ? current : null;
+      if (current) {
+        safeDispose(current.object);
+        instances.delete(kind);
+      }
+      let object = null;
+      try {
+        object = d.createSession({
+          sessionId: sid,
+          scopeKey: scope,
+          episode: ep,
+          settings: settingsOf(cfg, kind, d),
+          config: cfg,
+          clock: basePorts.clock,
+          now: () => basePorts.clock.now(),
+          logger: basePorts.logger,
+          state: namespacedState(basePorts.state, `cap:${kind}:${id}:${sid}:`),
+          store: basePorts.store,
+          session,
+        });
+      } catch (error) {
+        basePorts.logger.warn(`provider ${kind}/${id} createSession failed`, { error: String(error?.message ?? error) });
+      }
+      if (object !== null && object !== undefined) {
+        const check = validateProviderSession(kind, object);
+        if (!check.ok) {
+          basePorts.logger.warn(`provider ${kind}/${id} session invalid`, { error: check.errors[0]?.message });
+          safeDispose(object);
+          object = null;
+        }
+      } else {
+        object = null;
+      }
+      const entry = { id, descriptor: d, object };
+      instances.set(kind, entry);
+      return object ? entry : null;
+    }
+
+    /** 给 engine 用的 registry 代理：对象形态 provider 被包装成 run，其余原样。 */
+    function selectForEngine(kind, id) {
+      const def = registry.select(kind, id);
+      if (!def || typeof def.createSession !== "function") return def;
+      const method = kind === "compression" ? "compress" : kind === "memory" ? "recall" : "extract";
+      return {
+        ...def,
+        run: async (input) => {
+          const ps = providerSession(kind);
+          if (ps && ps.id === id && typeof ps.object?.[method] === "function") return await ps.object[method](input);
+          if (typeof def.run === "function") return await def.run(input);
+          throw new Error(`provider ${kind}/${id} 的 createSession 会话没有 ${method}()，也没有 run()`);
+        },
+      };
+    }
+
+    const sessionRegistry = {
+      select(kind, id) {
+        return selectForEngine(kind, id);
+      },
+      get: (...args) => (typeof registry.get === "function" ? registry.get(...args) : null),
+      list: (...args) => (typeof registry.list === "function" ? registry.list(...args) : []),
+      ids: (...args) => (typeof registry.ids === "function" ? registry.ids(...args) : []),
+      register: (...args) => (typeof registry.register === "function" ? registry.register(...args) : null),
+      unregister: (...args) => (typeof registry.unregister === "function" ? registry.unregister(...args) : false),
+    };
+
+    const engine = createContextForgeEngine({
+      registry: sessionRegistry,
+      config,
+      ports: basePorts,
+      ...extraEngineOptions,
+    });
+
+    // ── 会话数据视图 ──────────────────────────────────────────────
+    function liveEvents() {
+      try {
+        if (typeof session?.snapshotEvents === "function") {
+          const ev = session.snapshotEvents();
+          if (Array.isArray(ev)) return ev;
+        }
+      } catch {
+        /* ignore */
+      }
+      return [];
+    }
+
+    function currentEvents(events) {
+      if (Array.isArray(events)) return events;
+      const live = liveEvents();
+      if (observed.length === 0) return live;
+      const seen = new Set(live.map((e) => e?.seq).filter(Number.isInteger));
+      const extra = observed.filter((e) => !Number.isInteger(e?.seq) || !seen.has(e.seq));
+      return [...live, ...extra];
+    }
+
+    function snapshot() {
+      return Object.freeze({
+        sessionId: sid,
+        scopeKey: scope,
+        episode: ep,
+        events: currentEvents().slice(),
+        compression: selectionOf(cfgNow())?.compression ? describeProvider("compression", descriptorOf("compression", selectionOf(cfgNow()).compression) ?? { id: selectionOf(cfgNow()).compression, version: null, title: "" }) : null,
+        memory: selectionOf(cfgNow())?.memory ? describeProvider("memory", descriptorOf("memory", selectionOf(cfgNow()).memory) ?? { id: selectionOf(cfgNow()).memory, version: null, title: "" }) : null,
+      });
+    }
+
+    // ── 生命周期钩子调用 ───────────────────────────────────────────
+    async function callHook(kind, method, input) {
+      const ps = providerSession(kind);
+      if (!ps || typeof ps.object?.[method] !== "function") return { ran: false };
+      try {
+        await ps.object[method](input);
+        return { ran: true };
+      } catch (error) {
+        basePorts.logger.warn(`provider ${kind}/${ps.id} ${method} failed`, { error: String(error?.message ?? error) });
+        return { ran: true, error: String(error?.message ?? error) };
+      }
+    }
+
+    // ── observe：事件进入会话上下文 + 转发 provider 的 observe 钩子 ──
+    async function observe(eventOrEvents) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const batch = Array.isArray(eventOrEvents) ? eventOrEvents : [eventOrEvents];
+      const results = {};
+      for (const event of batch) {
+        if (event !== undefined && event !== null) observed.push(event);
+        for (const kind of ["compression", "memory"]) {
+          const ps = providerSession(kind);
+          if (ps && typeof ps.object?.observe === "function") {
+            try {
+              await ps.object.observe(event);
+            } catch (error) {
+              basePorts.logger.warn(`provider ${kind}/${ps.id} observe failed`, { error: String(error?.message ?? error) });
+            }
+          }
+        }
+      }
+      results.observed = batch.filter((e) => e !== undefined && e !== null).length;
+      return { ok: true, ...results };
+    }
+
+    // ── 压缩侧 ────────────────────────────────────────────────────
+    async function compressionBeforeStep(input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const evs = currentEvents(input.events);
+      const cfg = cfgNow();
+      const cps = providerSession("compression");
+      if (cps && typeof cps.object?.shouldCompress === "function") {
+        try {
+          const decision = await cps.object.shouldCompress({
+            events: evs,
+            usage: input.usage ?? null,
+            policy: cfg.autoPolicy ?? null,
+            settings: settingsOf(cfg, "compression", cps.descriptor),
+            now: basePorts.clock.now(),
+          });
+          if (decision && decision.due === false) {
+            return { ok: false, ran: false, reason: "not-due", reasons: Array.isArray(decision.reasons) ? decision.reasons : [] };
+          }
+        } catch (error) {
+          basePorts.logger.warn(`provider compression/${cps.id} shouldCompress failed`, { error: String(error?.message ?? error) });
+          /* 失败时退回 engine 的策略判定（不吞掉本轮压缩） */
+        }
+      }
+      return engine.beforeModelStep({
+        sessionId: sid,
+        session,
+        events: evs,
+        usage: input.usage,
+        selection: input.selection,
+        policy: input.policy,
+        keepRecentTurns: input.keepRecentTurns,
+        timeoutMs: input.timeoutMs,
+        graph: input.graph,
+        settings: input.settings,
+      });
+    }
+
+    async function compressionCompress(input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const evs = currentEvents(input.events);
+      const windowTokens = input.windowTokens ?? input.usage?.windowTokens;
+      return engine.compressNow({
+        sessionId: sid,
+        session,
+        events: evs,
+        windowTokens,
+        selection: input.selection,
+        keepRecentTurns: input.keepRecentTurns,
+        timeoutMs: input.timeoutMs,
+        graph: input.graph,
+        settings: input.settings,
+      });
+    }
+
+    async function compressionReinject(input = {}) {
+      if (disposed) return { ok: false, injections: [], dropped: [], errors: [] };
+      const ps = providerSession("compression");
+      if (!ps || typeof ps.object?.reinject !== "function") return { ok: true, injections: [], dropped: [], errors: [] };
+      let raw = [];
+      try {
+        raw = await ps.object.reinject({
+          events: currentEvents(input.events),
+          compression: input.compression ?? null,
+          now: basePorts.clock.now(),
+          ...input,
+        });
+      } catch (error) {
+        basePorts.logger.warn(`provider compression/${ps.id} reinject failed`, { error: String(error?.message ?? error) });
+        return { ok: false, injections: [], dropped: [], errors: [{ path: "", code: "injection/invalid", message: String(error?.message ?? error) }] };
+      }
+      const merged = mergeInjections(normalizeContributions(raw), { budgetTokens: input.budgetTokens ?? null });
+      return merged;
+    }
+
+    // ── 记忆侧 ────────────────────────────────────────────────────
+    async function memoryRecall(input = {}) {
+      if (disposed) return { ok: false, skipped: "disposed" };
+      return engine.recall({
+        sessionId: sid,
+        claims: input.claims ?? null,
+        query: input.query,
+        scopeKey: input.scopeKey ?? scope,
+        policy: input.policy ?? null,
+        injectedIds: input.injectedIds ?? null,
+        now: input.now ?? null,
+      });
+    }
+
+    async function memoryExtract(input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      return engine.extract({
+        sessionId: sid,
+        events: currentEvents(input.events),
+        scopeKey: input.scopeKey ?? scope,
+        providerId: input.providerId ?? null,
+        limit: input.limit ?? 12,
+        episode: input.episode ?? ep,
+        write: input.write ?? null,
+        store: input.store ?? null,
+      });
+    }
+
+    async function memoryInject(recallOutcome, input = {}) {
+      if (disposed) return { ok: false, injections: [], dropped: [], errors: [] };
+      const ps = providerSession("memory");
+      if (!ps || typeof ps.object?.inject !== "function") return { ok: true, injections: [], dropped: [], errors: [] };
+      let raw = [];
+      try {
+        raw = await ps.object.inject(recallOutcome, { query: input.query ?? null, scopeKey: input.scopeKey ?? scope, now: basePorts.clock.now(), ...input });
+      } catch (error) {
+        basePorts.logger.warn(`provider memory/${ps.id} inject failed`, { error: String(error?.message ?? error) });
+        return { ok: false, injections: [], dropped: [], errors: [{ path: "", code: "injection/invalid", message: String(error?.message ?? error) }] };
+      }
+      return mergeInjections(normalizeContributions(raw), { budgetTokens: input.budgetTokens ?? null });
+    }
+
+    // ── 步前流水线：压缩一步 → 压缩重注入 → 记忆召回 → 记忆注入 → 合并 ──
+    async function beforeStep(input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const compression = await compressionBeforeStep(input);
+      const compressionInjections = compression?.ok ? await compressionReinject({ events: input.events, compression, budgetTokens: input.reinjectBudgetTokens ?? null }) : { injections: [], dropped: [], errors: [] };
+      let recall = null;
+      let memoryInjections = { injections: [], dropped: [], errors: [] };
+      if (typeof input.query === "string" && input.query.trim() !== "") {
+        recall = await memoryRecall({ query: input.query, claims: input.claims, policy: input.recallPolicy, scopeKey: input.scopeKey });
+        if (recall?.ok && Array.isArray(recall.hits) && recall.hits.length > 0) {
+          memoryInjections = await memoryInject({ query: input.query, scopeKey: input.scopeKey }, input);
+        }
+      }
+      const allRaw = [...(compressionInjections.injections ?? []), ...(memoryInjections.injections ?? [])];
+      const merged = mergeInjections(allRaw, { budgetTokens: input.injectionBudgetTokens ?? null });
+      return {
+        ok: true,
+        compression,
+        recall,
+        injections: merged.injections,
+        injectionTokens: merged.tokensEstimate,
+        droppedInjections: [...(compressionInjections.dropped ?? []), ...(memoryInjections.dropped ?? []), ...merged.dropped],
+        errors: [...(compressionInjections.errors ?? []), ...(memoryInjections.errors ?? []), ...merged.errors],
+      };
+    }
+
+    async function turnEnd(input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const evs = currentEvents(input.events);
+      const results = {};
+      for (const kind of ["compression", "memory"]) results[kind] = await callHook(kind, "turnEnd", { events: evs, now: basePorts.clock.now(), ...input });
+      return { ok: true, results };
+    }
+
+    async function lifecyclePhase(method, input = {}) {
+      if (disposed) return { ok: false, error: "session disposed" };
+      const results = {};
+      for (const kind of ["compression", "memory"]) results[kind] = await callHook(kind, method, { sessionId: sid, scopeKey: scope, episode: ep, now: basePorts.clock.now(), ...input });
+      return { ok: true, results };
+    }
+
+    function dispose() {
+      if (disposed) return { ok: true, already: true };
+      disposed = true;
+      for (const [kind, entry] of instances) {
+        try {
+          if (entry?.object && typeof entry.object.dispose === "function") entry.object.dispose();
+        } catch (error) {
+          basePorts.logger.warn(`provider ${kind}/${entry?.id} dispose failed`, { error: String(error?.message ?? error) });
+        }
+      }
+      instances.clear();
+      observed.length = 0;
+      return { ok: true };
+    }
+
+    function reset() {
+      const removed = engine.resetSession({ sessionId: sid });
+      for (const [kind, entry] of instances) {
+        try {
+          if (entry?.object && typeof entry.object.dispose === "function") entry.object.dispose();
+        } catch {
+          /* ignore */
+        }
+      }
+      instances.clear();
+      observed.length = 0;
+      // 清对象形态 provider 的命名空间状态（state.keys 可用时）
+      try {
+        if (typeof basePorts.state.keys === "function" && typeof basePorts.state.remove === "function") {
+          for (const key of basePorts.state.keys()) {
+            if (typeof key === "string" && key.startsWith("cap:") && key.includes(`:${sid}:`)) {
+              try {
+                if (basePorts.state.remove(key)) removed.push(key);
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      return removed;
+    }
+
+    const compression = Object.freeze({
+      beforeStep: compressionBeforeStep,
+      compress: compressionCompress,
+      reinject: compressionReinject,
+    });
+    const memory = Object.freeze({
+      recall: memoryRecall,
+      extract: memoryExtract,
+      inject: memoryInject,
+    });
+
+    return Object.freeze({
+      sessionId: sid,
+      scopeKey: scope,
+      episode: ep,
+      engine,
+      compression,
+      memory,
+      snapshot,
+      observe,
+      beforeStep,
+      turnEnd,
+      idle: (input = {}) => lifecyclePhase("idle", input),
+      archive: (input = {}) => lifecyclePhase("archive", input),
+      dispose,
+      reset,
+    });
+  }
+
+  return Object.freeze({ openSession, selection: () => selectionOf(cfgNow()), config: cfgNow });
+}
+
+/** 便捷入口：开一个会话。 */
+export function openSession(input = {}) {
+  const { registry, config = null, ports = null, engineOptions = null, ...sessionInput } = input;
+  return createSessionRuntime({ registry, config, ports, engineOptions }).openSession(sessionInput);
+}
+
+export default { createSessionRuntime, openSession };

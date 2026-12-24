@@ -1,6 +1,6 @@
-# 契约 v2.0（dsh-context-forge）
+# 契约 v2.1（dsh-context-forge）
 
-> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本 **2.0**（v1.9 → v2.0 见下方摘要）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
+> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本 **2.1**（v1.9 → v2.0 → v2.1 见下方摘要）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -15,13 +15,15 @@
 
 > **v2.0（每算法可调参数，2026-12-24）**：新 `contract/algorithm-settings.mjs` —— 算法描述符可选 `settings`（`number` / `boolean` / `select`，含 `min/max/step/integer/unit/options/hint`）；`validateSettingsSchema`（描述符级，`provider/invalid`）/ `defaultAlgorithmSettings` / `normalizeAlgorithmSettings`（坏值静默回落默认）/ `validateAlgorithmSettings`（保存前严格校验 → 新码 `settings/invalid`）/ `sameAlgorithmSettings`；`names.mjs` 加 `SETTING_TYPES` 枚举（closed-set 13 组）与 `settings/invalid`（**87 码**）；`CONTRACT_VERSION 2.0`。取值不在描述符里：用户值存 `<home>/context-forge.json` 的 `algorithmSettings[kind][id]`，宿主把有效值放进 `run(input).settings`。
 
+> **v2.1（领域服务层，2026-12-24）**：compression / memory 描述符可选对象形态 `createSession(context) → 会话对象`（纯函数 `run` 保持；extraction 暂只 `run`），`validateProviderSession` + `COMPRESSION_SESSION_METHODS` / `MEMORY_SESSION_METHODS`；新 `contract/injection.mjs`：`makeInjection` / `validateInjection` / `validateInjections` / `mergeInjections`（slot / priority / placement / tokens / source 标记；单步 priority 降序 → slot 去重 → 预算截断）；`names.mjs` 加 `injection/invalid`（**88 码**）；`CONTRACT_VERSION 2.1`。领域服务入口在 `flows/session.mjs`（`openSession` → `SessionContext` 的 `.compression` / `.memory` / 生命周期），详见 design 24。
+
 ## 1. 这份契约固定了什么
 
 | 层 | 模块 | 内容 |
 |---|---|---|
-| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、**13 组枚举**（多 `digestRoles`、`digestModes`、`scopeKinds`、`settingTypes`）、**87 个错误码**（全部只从 `names.mjs` 出；v1.7-b 多 `selection/extraction`，v1.8 多 `scope/format`，v1.9 多 10 个管理/策略码，v2.0 多 `settings/invalid`） |
+| 数据形状 | `contract/names.mjs` · `validate.mjs` · `schema.json` | 14 种形状、**13 组枚举**（多 `digestRoles`、`digestModes`、`scopeKinds`、`settingTypes`）、**88 个错误码**（全部只从 `names.mjs` 出；v1.7-b 多 `selection/extraction`，v1.8 多 `scope/format`，v1.9 多 10 个管理/策略码，v2.0 多 `settings/invalid`，v2.1 多 `injection/invalid`） |
 | 封闭集 | `closed-set.json`（由 `names.mjs` 生成） | 名字漂移即红：`npm run names -- --check` |
-| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm` / `defineExtractionAlgorithm`（**v1.7 写侧**）：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字）；**v1.7 加第三类 kind `extraction`（记忆写侧：`run(...) → claims[]`）**；**v2.0 加可选 `settings`**（每算法可调参数 schema，见 `algorithm-settings.mjs`） |
+| 算法端口 | `provider.mjs` | `defineCompressionAlgorithm` / `defineMemoryAlgorithm` / `defineExtractionAlgorithm`（**v1.7 写侧**）：描述符 + 必需声明 + `run(input)`；v1.4 加 `summary/bestFor/pairedWith`；v1.5 加压缩算法的 `autoTrigger.pressureThreshold`（没有就用默认 0.35）与 `autoTrigger.growthFloorTokens`（覆盖增长闸的绝对上限；没写用策略的）；v1.6 给 digest 加可选 `covers` / `digestItem.ref` + `digestItem.role` 扩六类 + 压缩算法可选 `guarantees`（重注入契约）+ digest 可选 `retention`；v1.6-c 加压缩算法 `mode`（extractive\|generative）+ `digest.mode` + `digestItem.quoted`（generative 只有 `quoted:true` 的项要逐字）；**v1.7 加第三类 kind `extraction`（记忆写侧：`run(...) → claims[]`）**；**v2.0 加可选 `settings`**（每算法可调参数 schema，见 `algorithm-settings.mjs`）；**v2.1 加对象形态**（compression / memory 可选 `createSession(context)`；`validateProviderSession`）与 `contract/injection.mjs`（Injection 契约） |
 | 注册表 | `registry.mjs` | `createRegistry(seed)`：`register / list / get / ids / select`；每个宿主各一个，不共享全局 |
 | 用户选择 | `selection.mjs` · `validateSelection` | `{compression:"<id>", memory:"<id>", extraction?:"<id>"}` → 描述符；v1.8 默认 = **三类各取 id 排序第一个**（FFE + LCR + 内置 UCE；没有 extraction provider 时不加该字段）；显式 `extraction:null/""` = 关闭；老配置缺字段 → 补默认 UCE |
 | 记忆作用域（v1.8） | `scope.mjs` | `claim.scopeKey` 只能是 `w:<规范化工作区路径>` 或 `u:<用户>`（默认 `u:owner`）；会话层 `s:` 不进长期 claim store；`isScopeVisible(entry, viewer)`：同 scope / `u:` 对任意 `w:` / `w:` 祖先对子路径 可见；`parseScopeKey` 不合法 → `scope/format` |

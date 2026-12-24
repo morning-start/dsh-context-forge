@@ -13,3 +13,4 @@ export * from "./create-engine.mjs";
 export { default } from "./create-engine.mjs";
 export * from "./memory-auto.mjs";
 export * from "./lifecycle.mjs";
+export * from "./session.mjs";

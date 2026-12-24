@@ -13,7 +13,7 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 2.0; // v1.7: 记忆写侧 kind `extraction`；v1.8: 作用域（w:/u:）契约；v1.9: 管理面错误码；v2.0: 每算法可调参数（描述符 settings schema + settings/invalid + SETTING_TYPES + normalize/validate；1.10 数值等于 1.1，故记 2.0） // v1.0 → v1.1 → … → v1.4 → v1.6 → v1.7 → v1.8 → v1.9 → v2.0
+export const CONTRACT_VERSION = 2.1; // v1.7: 记忆写侧 kind `extraction`；v1.8: 作用域（w:/u:）契约；v1.9: 管理面错误码；v2.0: 每算法可调参数；v2.1: 领域服务层（provider createSession / Injection 契约 / injection/invalid） // v1.0 → v1.1 → … → v1.4 → v1.6 → v1.7 → v1.8 → v1.9 → v2.0 → v2.1
 
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;
@@ -149,6 +149,7 @@ export const ERROR_CODES = Object.freeze([
   "extract/duplicate-id",
   "extract/limit",
   "auto/policy",
+  "injection/invalid",
   "provider/pair-unresolved",
   "storage/write-failed",
   "api/unknown-action",

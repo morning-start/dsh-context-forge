@@ -19,6 +19,9 @@ import { createMemoryStateStore, createFileStateStore } from "@morning-start/dsh
 import { createClock, createLogger, createNullLogger, createHostPorts } from "@morning-start/dsh-context-forge-sdk/ports";
 import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-forge-sdk/testing";
 import { providers as acme } from "../examples/acme-context-algos/index.mjs";
+import { makeInjection, mergeInjections, validateInjection } from "@morning-start/dsh-context-forge-sdk/contract/injection.mjs";
+import { validateAlgorithmDescriptor, validateProviderSession } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
+import { createSessionRuntime, openSession } from "@morning-start/dsh-context-forge-sdk/flows";
 
 const SELECTION = {
   compression: "acme-first-verbatim",
@@ -270,4 +273,137 @@ test("独立使用 · flows/lifecycle：状态文件清单 / 备份式重置 / �
     assert.equal(fs.existsSync(`${f}.bak-${now}`), true);
   }
   assert.equal(resetSessionState({ home, sessionId: "" }).ok, false);
+});
+
+test("独立使用 · contract：Injection 形状 / 校验 / 单步合并（priority 降序、slot 去重、预算截断）", () => {
+  const a = makeInjection({ slot: "memory:recall", kind: "dsh-context-forge", form: "recall", text: "记忆卡", priority: 5 });
+  const b = makeInjection({ slot: "compression:hot", kind: "dsh-context-forge", form: "hot", text: "热清单", priority: 10, tokens: 4 });
+  assert.equal(validateInjection(a).ok, true);
+  assert.equal(a.tokens, 1, "缺省按 estimateTokens(ceil(len/3))：'记忆卡' 3 字符 → 1");
+  assert.equal(a.message.source.kind, "dsh-context-forge");
+  assert.equal(a.message.source.form, "recall");
+  assert.equal(validateInjection({ ...a, slot: "" }).ok, false);
+  assert.throws(() => makeInjection({ slot: "bad", kind: "", text: "x" }), (e) => e.code === "injection/invalid");
+
+  const merged = mergeInjections([a, b, { ...a, text: "重复 slot" }], {});
+  assert.deepEqual(merged.injections.map((x) => x.slot), ["compression:hot", "memory:recall"], "priority 大的在前，重复 slot 先到先得");
+  assert.equal(merged.dropped.some((d) => d.slot === "memory:recall" && d.reason === "duplicate-slot"), true);
+
+  const budgeted = mergeInjections([b, a], { budgetTokens: 4 });
+  assert.deepEqual(budgeted.injections.map((x) => x.slot), ["compression:hot"], "budget 4：热清单 4 留下，记忆卡 2 超预算丢弃");
+  assert.equal(budgeted.dropped.some((d) => d.slot === "memory:recall" && d.reason === "budget"), true);
+
+  // 贡献形状（没有 message）也能直接合并
+  const contrib = mergeInjections([{ slot: "x", kind: "dsh-context-forge", text: "贡献形状" }], {});
+  assert.equal(contrib.ok, true);
+  assert.equal(contrib.injections.length, 1);
+});
+
+test("独立使用 · contract：对象形态 provider 描述符（createSession）校验", () => {
+  const base = { id: "acme-session-x", version: 1, title: "x", deterministic: true, usesModel: false };
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, createSession: () => ({ compress() {} }) }).ok, true);
+  assert.equal(validateAlgorithmDescriptor("memory", { ...base, createSession: () => ({ recall() {} }) }).ok, true);
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, run: "nope" }).errors[0].path, "run", "旧的坏 run 仍报 run");
+  assert.equal(validateAlgorithmDescriptor("compression", { ...base, createSession: "nope" }).errors[0].path, "createSession");
+  assert.equal(validateAlgorithmDescriptor("extraction", { ...base, createSession: () => ({}) }).errors[0].path, "run", "extraction 暂只接受 run");
+
+  assert.equal(validateProviderSession("compression", { compress() {}, observe() {} }).ok, true);
+  assert.equal(validateProviderSession("compression", {}).errors[0].path, "session.compress");
+  assert.equal(validateProviderSession("memory", { recall() {}, inject: 3 }).errors[0].path, "session.inject");
+  assert.equal(validateProviderSession("memory", { recall() {} }).ok, true);
+});
+
+test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provider 的 observe/压缩/召回/注入/生命周期", async () => {
+  const hooksCalled = [];
+  const seen = { compressionObserved: 0, memoryObserved: 0 };
+  const sessionCompression = {
+    id: "acme-session-compression",
+    version: 1,
+    title: "Session compression",
+    deterministic: true,
+    usesModel: false,
+    createSession(_ctx) {
+      return {
+        observe() { seen.compressionObserved += 1; },
+        shouldCompress() { return { due: true, reasons: ["kit"] }; },
+        async compress(input) { return acme.compression[0].run(input); },
+        reinject() { return [{ slot: "compression:hot", kind: "dsh-context-forge", form: "hot", text: "热清单一条", priority: 10, tokens: 5 }]; },
+        turnEnd() { hooksCalled.push("compression.turnEnd"); },
+        idle() { hooksCalled.push("compression.idle"); },
+        archive() { hooksCalled.push("compression.archive"); },
+        dispose() { hooksCalled.push("compression.dispose"); },
+      };
+    },
+  };
+  const sessionMemory = {
+    id: "acme-session-memory",
+    version: 1,
+    title: "Session memory",
+    deterministic: true,
+    usesModel: false,
+    createSession(_ctx) {
+      return {
+        observe() { seen.memoryObserved += 1; },
+        async recall(input) { return acme.memory[0].run(input); },
+        inject() { return [{ slot: "memory:recall", kind: "dsh-context-forge", form: "recall", text: "召回卡一条", priority: 5, tokens: 7 }]; },
+        turnEnd() { hooksCalled.push("memory.turnEnd"); },
+        dispose() { hooksCalled.push("memory.dispose"); },
+      };
+    },
+  };
+  const selection = {
+    compression: "acme-session-compression",
+    memory: "acme-session-memory",
+    extraction: "acme-constraint-extractive",
+  };
+  const sessionClaim = {
+    id: "claim-session-kit-1",
+    kind: "rule",
+    scopeKey: "w:e:/demo",
+    state: "observed",
+    text: "测试必须用 pnpm test",
+    support: [{ episode: "ep-kit", seq: 0, quote: "测试必须用 pnpm test" }],
+  };
+  const registry = createRegistry({
+    compression: [sessionCompression],
+    memory: [sessionMemory],
+    extraction: acme.extraction,
+  });
+  const host = createFakeHost({ claims: [sessionClaim] });
+  const { session: fakeSession } = createFakeSession({ id: "session-kit-session-1", messages: sampleMessages() });
+  const runtime = createSessionRuntime({ registry, config: { selection }, ports: host });
+  const session = runtime.openSession({ sessionId: "session-kit-session-1", session: fakeSession, scopeKey: "w:e:/demo" });
+
+  const event = { type: "user/message", seq: 0, data: { role: "user", content: [{ type: "text", text: "测试必须用 pnpm test" }], source: { kind: "user" } } };
+  await session.observe(event);
+  assert.equal(seen.compressionObserved, 1);
+  assert.equal(seen.memoryObserved, 1);
+  assert.equal(session.snapshot().events.length, fakeSession.snapshotEvents().length + (fakeSession.snapshotEvents().some((e) => e.seq === 0) ? 0 : 1), "observed 事件进入会话数据视图");
+
+  const step = await session.beforeStep({
+    usage: { promptTokens: 8000, windowTokens: 20000 },
+    query: "测试怎么跑",
+    events: fakeSession.snapshotEvents(),
+  });
+  assert.equal(step.compression.ok, true, `对象形态压缩应成功：${step.compression.reason ?? step.compression.error}`);
+  assert.equal(step.recall.ok, true, `对象形态召回应成功：${step.recall.skipped ?? step.recall.error}`);
+  assert.deepEqual(step.injections.map((x) => x.slot), ["compression:hot", "memory:recall"], "priority 降序合并");
+  assert.equal(step.injectionTokens, 12);
+  assert.equal(host.state.load("auto:session-kit-session-1").lastDecision.algorithm, "acme-session-compression");
+
+  // 注入预算：8 留热清单（5）、丢记忆卡（7）—— 新会话避免自动压缩的步数闸
+  const { session: fakeSession2 } = createFakeSession({ id: "session-kit-session-2", messages: sampleMessages() });
+  const session2 = runtime.openSession({ sessionId: "session-kit-session-2", session: fakeSession2, scopeKey: "w:e:/demo" });
+  const tight = await session2.beforeStep({ usage: { promptTokens: 8000, windowTokens: 20000 }, query: "测试怎么跑", events: fakeSession2.snapshotEvents(), injectionBudgetTokens: 8 });
+  assert.deepEqual(tight.injections.map((x) => x.slot), ["compression:hot"]);
+  assert.equal(tight.droppedInjections.some((d) => d.reason === "budget"), true);
+  session2.dispose();
+
+  await session.turnEnd();
+  await session.idle();
+  await session.archive();
+  session.dispose();
+  for (const h of ["compression.turnEnd", "memory.turnEnd", "compression.idle", "compression.archive", "compression.dispose", "memory.dispose"]) {
+    assert.equal(hooksCalled.includes(h), true, `应调用 ${h}`);
+  }
 });

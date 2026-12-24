@@ -7,6 +7,11 @@
  *   compression: { id, version, title, description?, deterministic, usesModel, lossless?, run({events, graph, episode, budgetTokens, ...}) → digest }
  *   memory:      { id, version, title, description?, deterministic, usesModel, run({claims, query, scopeKey, budgetTokens, limit}) → recall }
  *
+ * v2.1（领域服务层）：compression / memory 可以改用**对象形态** —— 提供
+ *   createSession(context) → 会话对象（生命周期方法见 validateProviderSession），
+ * 而不是纯函数 run；简单算法继续用 run，两种形态由同一份描述符校验接受（至少给一个）。
+ * 对象会话由 SDK flows/session.mjs 的 openSession 驱动（observe / beforeStep / turnEnd / idle / archive / dispose）。
+ *
  * 规则：
  *   · id = kebab-case（`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`），全局唯一（由 registry 保证）；
  *   · version 是正整数；改语义 = 升 version（不升 = 契约违规，由使用方自己承担）；
@@ -68,7 +73,18 @@ export function validateAlgorithmDescriptor(kind, def) {
   if (d.pairedWith !== undefined && d.pairedWith !== null && (typeof d.pairedWith !== "string" || !ID_PATTERN.test(d.pairedWith))) {
     bad("pairedWith", "pairedWith must be a kebab-case id or null when present");
   }
-  if (typeof d.run !== "function") bad("run", "run must be a function");
+  const hasRun = typeof d.run === "function";
+  const hasCreateSession = typeof d.createSession === "function";
+  if (kind === "extraction") {
+    // v2.1：写侧提取暂只支持纯函数 run（对象形态留给压缩/记忆）
+    if (!hasRun) bad("run", "run must be a function");
+  } else if (!hasRun && !hasCreateSession) {
+    if (d.run !== undefined) bad("run", "run must be a function");
+    else if (d.createSession !== undefined) bad("createSession", "createSession must be a function");
+    else bad("run", "run must be a function (or provide createSession)");
+  } else if (d.createSession !== undefined && !hasCreateSession) {
+    bad("createSession", "createSession must be a function when present");
+  }
   if (typeof d.deterministic !== "boolean") bad("deterministic", "deterministic must be declared (boolean)");
   if (typeof d.usesModel !== "boolean") bad("usesModel", "usesModel must be declared (boolean)");
   if (kind === "compression" && d.lossless !== undefined && typeof d.lossless !== "boolean") {
@@ -137,4 +153,35 @@ export function defineMemoryAlgorithm(def) {
  */
 export function defineExtractionAlgorithm(def) {
   return define("extraction", def);
+}
+
+/** v2.1：对象形态会话的必需/可选方法（由 flows/session.mjs 调用；宿主只按这里列出的名字调）。 */
+export const COMPRESSION_SESSION_METHODS = Object.freeze({
+  required: Object.freeze(["compress"]),
+  optional: Object.freeze(["observe", "shouldCompress", "reinject", "turnEnd", "idle", "archive", "dispose"]),
+});
+
+export const MEMORY_SESSION_METHODS = Object.freeze({
+  required: Object.freeze(["recall"]),
+  optional: Object.freeze(["observe", "inject", "turnEnd", "refresh", "consolidate", "idle", "archive", "dispose"]),
+});
+
+/**
+ * v2.1：校验 createSession(context) 返回的对象（不抛）。
+ * 必需方法缺失 / 存在但非函数 → provider/invalid（path = session.<method>）。
+ * @param {"compression"|"memory"} kind
+ * @param {unknown} session
+ */
+export function validateProviderSession(kind, session) {
+  const spec = kind === "compression" ? COMPRESSION_SESSION_METHODS : kind === "memory" ? MEMORY_SESSION_METHODS : null;
+  if (!spec) return { ok: false, errors: [{ path: "", code: "provider/unknown-kind", message: `unknown kind: ${String(kind)}` }] };
+  if (typeof session !== "object" || session === null || Array.isArray(session)) {
+    return { ok: false, errors: [{ path: "session", code: "provider/invalid", message: "createSession must return an object" }] };
+  }
+  /** @type {{path:string, code:string, message:string}[]} */
+  const errors = [];
+  const bad = (method, message) => errors.push({ path: `session.${method}`, code: "provider/invalid", message });
+  for (const m of spec.required) if (typeof session[m] !== "function") bad(m, `session.${m} must be a function (required)`);
+  for (const m of spec.optional) if (session[m] !== undefined && typeof session[m] !== "function") bad(m, `session.${m} must be a function when present`);
+  return { ok: errors.length === 0, errors };
 }

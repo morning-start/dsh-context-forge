@@ -1,6 +1,6 @@
 {
   "name": "@morning-start/dsh-context-forge",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "DSH 上下文层（Context Forge）：上下文压缩（会话内）与记忆（跨会话写入/召回）——内置算法、DSH 适配、自动触发、接线闸门与左侧导航配置页；SDK 提供契约/端口/编排/流程/基础设施",
   "author": "morning-start",
   "repository": {

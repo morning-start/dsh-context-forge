@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 2.1,
   "generatedFrom": "contract/names.mjs",
   "graphVersion": 1,
   "enums": {
@@ -227,6 +227,7 @@
     "extract/duplicate-id",
     "extract/limit",
     "auto/policy",
+    "injection/invalid",
     "provider/pair-unresolved",
     "storage/write-failed",
     "api/unknown-action",

@@ -26,6 +26,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 │                   beforeModelStep / compressNow / recall / extract / resetSession
 │                   + createMemoryAutoFlow（preStep / compression / turnStopping / sessionEnd / agentCall / runOnce）
 │                   + lifecycle（STATE_KINDS / sessionStateFiles / resetSessionState / pruneSessionStates）
+│                   + session（openSession：SessionContext 领域服务，.compression / .memory / 生命周期 / Injection 合并）
 ├─ testing/       测试支撑：conformance 重导出、fake session、fake host
 ├─ service.mjs    接入半：宿主对第三方的 `contextForge` 服务（register / unregister / list / get / ids）
 ├─ authoring.mjs  接入半：`defineAlgorithmPlugin`（注册 → 回滚 → effect 清理）
