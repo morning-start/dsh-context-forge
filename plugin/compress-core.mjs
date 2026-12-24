@@ -137,9 +137,19 @@ export async function attemptCompression({
   const digest = timed.value;
   if (!digest || typeof digest !== "object") return { ok: false, reason: "digest-invalid", elapsedMs };
 
-  // covers：算法声明了就必须恰好等于我们要替换的边界；没声明（旧提供方）由宿主补上。
-  const covers = digest.covers === undefined ? { startSeq: plan.startSeq, endSeq: plan.endSeq } : digest.covers;
-  const coversOk = covers && covers.startSeq === plan.startSeq && covers.endSeq === plan.endSeq
+  // covers：算法声明了就必须恰好等于这次要替换的「事件 seq 跨度」；没声明（旧提供方）由宿主补上。
+  // v1.9.6：surface 的节点顺序不一定等于 seq 的数值顺序 —— 早先某次 replace 落下的节点（seq 大）
+  //   在 surface 上后面可能跟着更早 append 的节点（seq 小）。所以 seq 跨度要按 shadowedSeqs 的
+  //   min/max 取，不能用 surface 首尾节点（plan.startSeq / plan.endSeq 是给 surfaceOp 的位置边界）。
+  //   实测 13.6MB 长会话：plan.startSeq=11581（一个 replace 节点），shadowedSeqs 的 min=11573 →
+  //   算法按输入事件取 min/max 得 covers 11573..13581，被判 covers-mismatch，白白记一次无收益。
+  const shadowedSeqs = plan.shadowedSeqs.filter((seq) => Number.isInteger(seq));
+  const span = shadowedSeqs.length > 0
+    ? { startSeq: Math.min(...shadowedSeqs), endSeq: Math.max(...shadowedSeqs) }
+    : { startSeq: plan.startSeq, endSeq: plan.endSeq };
+  const covers = digest.covers === undefined ? span : digest.covers;
+  const coversOk = Boolean(covers) && Number.isInteger(covers.startSeq) && Number.isInteger(covers.endSeq)
+    && covers.startSeq === span.startSeq && covers.endSeq === span.endSeq
     && plan.shadowedSeqs.every((seq) => seq >= covers.startSeq && seq <= covers.endSeq);
   const digestWithCovers = coversOk && digest.covers === undefined ? { ...digest, covers } : digest;
   if (!coversOk) return { ok: false, reason: "covers-mismatch", elapsedMs };

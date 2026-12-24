@@ -12,10 +12,10 @@
 本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.4（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.5（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（230 条）
+├─ test/                                node:test 用例（231 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
@@ -37,7 +37,7 @@ SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，230 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+常用：`pnpm install`、`pnpm test`（根，231 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -68,7 +68,7 @@ export const { name, apply } = defineAlgorithmPlugin({
 ## 常用命令
 
 ```bash
-npm test        # 230 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
+npm test        # 231 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -162,6 +162,15 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.6 · 长会话自动压缩修复：covers 按 seq 跨度（不再误报 `covers-mismatch`）
+
+- **真机发现**：把真实 13.6 MB 长会话（13688 events，surface 762 节点）迁进 `verify` 沙盒，发「请只回复一个字：好。」一测 —— 自动压缩**触发了**（usage 595508 / 1,000,000 = 59.55% ≥ 硬顶 50%，`autoRuns:1`）却 2 ms 就回 `covers-mismatch`（`lastDigestHash:null`）。
+- **根因**：那局早先有一次宿主原生 compaction（seq 11581 的 `user/message` replace 掉 9185..11570）——surface 上 11581 之后跟着更早 append、seq 更小的节点（11573…）；`plan.startSeq=11581`（surface 位置边界）≠ `min(shadowedSeqs)=11573`。FFE 按输入事件 min/max 算 `covers {11573,13581}`；`compress-core` 却拿它跟 `plan.startSeq/endSeq` 比 → 拒。`covers` 是 seq 跨度，`surfaceOp` 才是位置边界。
+- **修**：`plugin/compress-core.mjs` 的 covers 校验 / 宿主补值都改用 `shadowedSeqs` 的 min/max 跨度（`span`）；`surfaceOp` 与 `sourceEventSeqs` 不变；`covers` 与 span 不符（如 `{1,99}`）仍拒。
+- **复验**（verify 沙盒真机，同一局）：`lastDecision.reason "compressed"`、`removedTokens 393472 / digestTokens 92 / droppedTokens 393380`、`replacedSeqs` 723、`covers {11573,13581}`、`lastDigestHash 46aff04dc2196a5c`；seq 13699 的 digest（`source.form:"digest"`，`surfaceOp replace 11581..13581`，723 个 `sourceEventSeqs`）落盘 → 下一请求 `inputTokens 30446 / totalTokens 38271`（压前 595508）→ 模型回「好」、`turn/end completed`；surface 762 → 40（+本步新消息 48）。会话视图卡显示「已压缩 · 1 分钟前 / 无收益 · 净省 393380 tokens / 自动 1 次 · 冷却 0 步 · 连续无收益 1」。
+- **注意**：这次 `benefit:false` 是 `recordAutoRun` 的记账（dropped/compressible 66% > `maxDropRatio 0.50`，保留 < `minRetainRatio 0.40` → `drop-cap-exceeded` + `retain-floor-broken`）；压缩照样生效。是否调这两个默认值是另一件事，未动。
+- 单测 +1（v1.9.6 回归：先 replace 再压，surface 非数值序）；**231 tests / gate PASS**；root **0.1.5**；SDK 0.1.2；契约 1.9 未变。设计：`docs/design/17-covers跨度修复.md`；台账：`docs/caption/covers-span-fix.md`。
 
 ### v1.9.5 · 会话视图「压缩与记忆」（`conversation.view`）
 

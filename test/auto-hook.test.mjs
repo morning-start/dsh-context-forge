@@ -456,6 +456,45 @@ test("v1.6 兼容：旧提供方不返回 covers → 宿主按将要替换的区
   assert.equal(st.consecutiveNoBenefit, 1);
 });
 
+test("v1.9.6：surface 顺序 ≠ seq 数值顺序（先前 replace 的检查点节点后面跟着更早 append 的节点）→ covers 按 seq 跨度校验，照样能压", async () => {
+  const home = homeWith(POLICY_ON);
+  const u4 = { role: "user", id: "m-u4", content: [{ type: "text", text: "第四轮：收尾。" }], source: { kind: "user" } };
+  const a4 = { role: "assistant", id: "m-a4", content: [{ type: "text", text: "好。" }], source: { kind: "model" } };
+  const s = makeSession(baseMessages()); // seq 0=sys,1=u1,2=a1,3=u2,4=a2,5=u3,6=a3
+  // 宿主先前做过一次原生 compaction：一个 compact-checkpoint（user/message）replace 掉 seq 1..2。
+  // 之后 nodes = [0, 7, 3, 4, 5, 6]：7 是新的 replace 节点，后面跟着 seq 更小的 3/4/5/6。
+  const checkpoint = {
+    role: "user", id: "m-ckpt",
+    content: [{ type: "text", text: LONG.repeat(2) }],
+    source: { kind: "compact-checkpoint", compactionId: "c-1" },
+  };
+  s.session.append("user/message", checkpoint, { surfaceOp: { op: "replace", startSeq: 1, endSeq: 2 }, sourceEventSeqs: [1, 2] });
+  s.session.push(u4); // seq 8
+  s.session.push(a4); // seq 9
+  assert.deepEqual(s.session.surface.nodes, [0, 7, 3, 4, 5, 6, 8, 9], "surface 顺序：7(replace) 之后是更早的 3/4/5/6");
+
+  const before = s.appends.length;
+  const { run } = makeHandler({ home, usage: { pressureTokens: 7000, contextWindow: 20000 }, session: s.session });
+  const { out, decision } = await run();
+  assert.equal(out, decision);
+  assert.equal(s.appends.length, before + 1, "covers 不再误报，digest 落盘");
+
+  const { type, data: digestMsg, opts } = s.appends[s.appends.length - 1];
+  assert.equal(type, "user/message");
+  assert.equal(digestMsg.source.form, "digest");
+  // 中段 = 检查点(seq7) + u2(seq3) + a2(seq4)；surface 边界仍是 7..4（surfaceOp 用位置，不是数值区间）
+  assert.deepEqual(opts.surfaceOp, { op: "replace", startSeq: 7, endSeq: 4 });
+  assert.deepEqual(opts.sourceEventSeqs, [7, 3, 4]);
+  // covers = 被摘事件的 seq 数值跨度 min..max，而不是 surface 首尾节点
+  assert.deepEqual(digestMsg.source.covers, { startSeq: 3, endSeq: 7 });
+  assert.match(digestMsg.content[0].text, /covers="3-7"/);
+  assert.deepEqual(s.session.surface.nodes, [0, 10, 5, 6, 8, 9], "新 digest 原位落在检查点的位置");
+  const st = loadAutoState(home, SID);
+  assert.equal(st.autoRuns, 1);
+  assert.equal(st.lastOutcome.benefit, true);
+  assert.equal(st.lastOutcome.reason, undefined, "不再是 covers-mismatch");
+});
+
 test("v1.6-c：auto-hook 会 await generative 的 async run；概括句（非 quoted）的 digest 能落地", async () => {
   const home = homeWith(POLICY_ON);
   const ffe = REGISTRY.select("compression", "failure-first-extractive");
