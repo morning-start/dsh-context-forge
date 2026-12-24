@@ -63,9 +63,11 @@ packages/sdk/
   状态走 `StatePort` 的 `memory:<sessionId>`。
 - `plugin/memory-auto.mjs` 变薄适配器：payload → flow、`memory:<sid>` ↔ `<home>/context-forge/memory-auto/<sid>.json`、
   `extract-last.json` 走 `onResult`、`memory_extract_now` 工具走 `flow.agentCall`；旧导出与状态文件布局不变。
-- `test/sdk-kit.test.mjs` +1 条独立用例（计数 / 到点 / 增量游标 / 写库 / 无新事件不重复写）→ 全量 268 pass。
+- `test/sdk-kit.test.mjs` +1 条独立用例（计数 / 到点 / 增量游标 / 写库 / 无新事件不重复写）→ 全量 269 pass（含 lifecycle 用例）。
 - `plugin/recall-inject.mjs#createRecallInjector`：选算法 / 读库 / 已注入去重走 `sdk/flows` 的 `engine.recall`；
   适配器只留 payload query/scope 提取、消息插进 `decision.messages`、`recall-last.json` 与每会话 `last` 诊断。
+- 新增 `packages/sdk/flows/lifecycle.mjs`：`STATE_KINDS` / `sessionStateFiles` / `resetSessionState` / `pruneSessionStates`；
+  `plugin/lifecycle.mjs` 对应函数改为转发，DSH `probeHost` / `probeStore` / `/forge` 命令壳留在宿主。
 
 ## 6 · 明确还在宿主的（不是漏下沉）
 

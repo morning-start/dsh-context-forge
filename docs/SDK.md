@@ -25,6 +25,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 ├─ flows/         流程（多步、有状态）：createContextForgeEngine
 │                   beforeModelStep / compressNow / recall / extract / resetSession
 │                   + createMemoryAutoFlow（preStep / compression / turnStopping / sessionEnd / agentCall / runOnce）
+│                   + lifecycle（STATE_KINDS / sessionStateFiles / resetSessionState / pruneSessionStates）
 ├─ testing/       测试支撑：conformance 重导出、fake session、fake host
 ├─ service.mjs    接入半：宿主对第三方的 `contextForge` 服务（register / unregister / list / get / ids）
 ├─ authoring.mjs  接入半：`defineAlgorithmPlugin`（注册 → 回滚 → effect 清理）
@@ -37,7 +38,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 | 端口 | 核心与宿主之间只认什么 | `ports/index.mjs` | DSH / Cordis 对象 |
 | 编排 | **一次动作**怎么跑完 | `engine/compress.mjs`（超时 → 校验 → covers → 幂等 → 净省 → apply）、`engine/extract.mjs`、`engine/recall.mjs`、`engine/surface-range.mjs` | 默认启用哪些算法 |
 | 流程 | 多步、跨事件、有状态 | `flows/create-engine.mjs`（自动压缩一步、手动压缩、召回、提取、清会话状态）；`flows/memory-auto.mjs`（记忆自动提取的计数/到点/游标/分批/写库） | DSH 事件绑定 |
-| 生命周期 | 注册/注销、状态版本迁移、重置 | `authoring.mjs`、`service.mjs`、`infra/state-store.mjs`（version + migrate）、`flows.resetSession` | DSH 的 agent/created、`/forge` 命令 |
+| 生命周期 | 注册/注销、状态版本迁移、重置 | `authoring.mjs`、`service.mjs`、`infra/state-store.mjs`（version + migrate）、`flows.resetSession`、`flows/lifecycle.mjs`（状态文件清单/备份式重置/过期清理） | DSH 的 agent/created、`/forge` 命令 |
 | 基础设施 | 纯机械件 + 默认存储 | `infra/*`、`ports/index.mjs` | 产品文案、UI、CLI |
 | 测试支撑 | 别人不装宿主也能验 | `testing/index.mjs`、`contract/conformance.mjs`、`contract/fixtures/` | 只有官方测试才用的工具 |
 
@@ -231,6 +232,7 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
 - `plugin/auto-hook.mjs` → DSH 适配器，编排走 `sdk/flows` 的 `beforeModelStep` / `compressNow`；
 - `plugin/memory-auto.mjs` → DSH 适配器，计数/判定/游标/分批/写库走 `sdk/flows` 的 `createMemoryAutoFlow`（v1.9.13）；
 - `plugin/recall-inject.mjs#createRecallInjector` → 选算法/读库/去重走 `sdk/flows` 的 `engine.recall`，适配器只留 query/scope 提取、消息插入与诊断文件（v1.9.13）；
+- `plugin/lifecycle.mjs` 的 `sessionStateFiles` / `resetSessionState` / `pruneSessionStates` / `STATE_KINDS` → `sdk/flows/lifecycle.mjs`，plugin 只转发；probeHost / probeStore / `/forge` 命令仍在宿主；
 - 新增 `ports`、`flows`、`testing`、`contract/recall.mjs`；`test/sdk-kit.test.mjs` 覆盖独立使用。
 
 仍在宿主侧（设计上属于适配/产品层）：

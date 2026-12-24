@@ -6,7 +6,15 @@ import path from "node:path";
 
 // 全部从 SDK 公开子路径导入（不经过宿主插件、不 import DSH）—— 就是第三方作者 / 独立使用者的视角。
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
-import { createContextForgeEngine, createMemoryAutoFlow, resolveAutoPolicy } from "@morning-start/dsh-context-forge-sdk/flows";
+import {
+  createContextForgeEngine,
+  createMemoryAutoFlow,
+  resolveAutoPolicy,
+  STATE_KINDS,
+  sessionStateFiles,
+  resetSessionState,
+  pruneSessionStates,
+} from "@morning-start/dsh-context-forge-sdk/flows";
 import { createMemoryStateStore, createFileStateStore } from "@morning-start/dsh-context-forge-sdk/infra";
 import { createClock, createLogger, createNullLogger, createHostPorts } from "@morning-start/dsh-context-forge-sdk/ports";
 import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-forge-sdk/testing";
@@ -225,4 +233,41 @@ test("独立使用 · flows：memory-auto 计数/到点/增量游标/写库（�
   const st2 = flow.loadState("session-memory-kit");
   assert.equal(st2.sinceLast.steps, 1);
   assert.equal(st2.sinceLast.compressions, 1);
+});
+
+test("独立使用 · flows/lifecycle：状态文件清单 / 备份式重置 / 过期清理", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cf-kit-lifecycle-"));
+  const oldSid = "session-old";
+  const newSid = "session-new";
+  const write = (kind, sid) => {
+    const dir = path.join(home, "context-forge", kind);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${sid}.json`);
+    fs.writeFileSync(file, "{}");
+    return file;
+  };
+  const oldFiles = STATE_KINDS.map((kind) => write(kind, oldSid));
+  const newFiles = STATE_KINDS.map((kind) => write(kind, newSid));
+  assert.deepEqual([...STATE_KINDS], ["auto", "recall", "memory-auto"]);
+  assert.equal(sessionStateFiles(home, newSid).length, 6, "3 个新路径 + 3 个旧名回退路径");
+
+  // 把 oldSid 的 3 个文件改老 → prune 只删它们（按 mtime）
+  const past = Date.now() - 20 * 24 * 60 * 60 * 1000;
+  for (const f of oldFiles) fs.utimesSync(f, past / 1000, past / 1000);
+  const now = Date.now();
+  const pruned = pruneSessionStates({ home, now, maxAgeDays: 14 });
+  assert.equal(pruned.ok, true);
+  assert.equal(pruned.count, 3);
+  for (const f of oldFiles) assert.equal(fs.existsSync(f), false);
+  for (const f of newFiles) assert.equal(fs.existsSync(f), true, "新鲜文件不动");
+
+  // reset：改名备份 .bak-<now>，不删文件、不碰其它会话
+  const reset = resetSessionState({ home, sessionId: newSid, now });
+  assert.equal(reset.ok, true);
+  assert.equal(reset.moved.length, 3);
+  for (const f of newFiles) {
+    assert.equal(fs.existsSync(f), false);
+    assert.equal(fs.existsSync(`${f}.bak-${now}`), true);
+  }
+  assert.equal(resetSessionState({ home, sessionId: "" }).ok, false);
 });

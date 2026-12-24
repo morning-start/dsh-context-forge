@@ -18,7 +18,7 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.12
 ├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / LCR / RPR / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（268 条）
+├─ test/                                node:test 用例（269 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
@@ -46,7 +46,7 @@ SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面�
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.4.1）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，268 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
+常用：`pnpm install`、`pnpm test`（根，269 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -104,7 +104,7 @@ await engine.extract({ sessionId, events, scopeKey });                          
 ## 常用命令
 
 ```bash
-npm test        # 268 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界
+npm test        # 269 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -199,15 +199,18 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
 
-### v1.9.13 · 记忆写侧自动流程下沉 SDK（memory-auto flow）
+### v1.9.13 / v1.9.14 · 记忆写侧自动流程下沉 SDK、召回注入与状态 lifecycle 走 flows
 
 - **新增 SDK 流程**：`packages/sdk/flows/memory-auto.mjs` —— `createMemoryAutoFlow({ registry, config, ports, limit, writeClaims, storeRoot, onResult })`：
   `preStep` / `compression` / `turnStopping` / `sessionEnd` / `agentCall` / `runOnce`，包含计数、`memoryDue` 判定、游标、分批提取（limit 打满按 seq 往前扫 + 跨批去重）、写库与 `lastResult`/`lastDecision` 记账；状态走 `StatePort` 的 `memory:<sessionId>`，不 import DSH。
 - **官方适配层**：`plugin/memory-auto.mjs` 改为薄适配器（payload → flow；`memory:<sid>` ↔ `memory-auto/<sid>.json`；`extract-last.json` 走 `onResult`；工具 `memory_extract_now` 走 `flow.agentCall`）。旧导出（`createMemoryAuto` / `readMemoryPolicy` / 状态读写函数）不变。
 - **召回注入适配器**：`plugin/recall-inject.mjs#createRecallInjector` 的选算法 / 读库 / 已注入去重改走 `sdk/flows` 的 `engine.recall`；适配器只留 query/scope 提取、recall 消息插入 `decision.messages`、`recall-last.json` 与每会话 `last` 诊断。
+- **生命周期流程**：`packages/sdk/flows/lifecycle.mjs` —— `STATE_KINDS` / `sessionStateFiles` / `resetSessionState`（备份式改名）/ `pruneSessionStates`（按 mtime 清过期）；`plugin/lifecycle.mjs` 的对应函数改为从 SDK 转发，DSH `probeHost` / `probeStore` / `/forge` 命令壳留在宿主。
 - **测试**：`test/sdk-kit.test.mjs` 新增 memory-auto 独立用例（计数 / 到点 / 增量游标 / 写库 / 无新事件不重复写）；现有 `memory-auto-hook.test.mjs` 全部通过。
+- **测试**：`test/sdk-kit.test.mjs` 新增 lifecycle 独立用例（状态文件清单 / 备份式重置 / 过期清理）。
 - **门禁**：能力扫描的 extraction callers 2 → 3（新增 `packages/sdk/flows/memory-auto.mjs` 这一生产调用者），`wiring.json` 同步。
 - **版本**：SDK `0.4.0 → 0.4.1`；根 `0.1.11 → 0.1.12`；契约不变。
+- **验证**：`node --test test/` → 269 pass / 0 fail；`node scripts/wiring.mjs --check` → PASS · unsettled=9 · todo=3；`node examples/standalone-kit/run.mjs` → ok。
 
 ### v1.9.12 · SDK 模式优化：独立半（kit）+ 接入半（integration）
 
