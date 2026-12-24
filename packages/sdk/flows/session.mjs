@@ -545,4 +545,45 @@ export function openSession(input = {}) {
   return createSessionRuntime({ registry, config, ports, engineOptions }).openSession(sessionInput);
 }
 
-export default { createSessionRuntime, openSession };
+/**
+ * 每会话 SessionContext 缓存（宿主适配层用）：同一个 sessionId + 同一个会话对象 → 同一个 SessionContext
+ *（对象形态 provider 的跨步状态住在里面）；会话对象变了重建；超过 max 淘汰最老的并 dispose。
+ * @param {{openSession:Function}} runtime
+ * @param {{max?:number}} [options]
+ */
+export function createSessionCache(runtime, { max = 64 } = {}) {
+  if (!runtime || typeof runtime.openSession !== "function") throw new Error("createSessionCache: 需要 runtime.openSession");
+  /** @type {Map<string, {session:any, ctx:any}>} */
+  const entries = new Map();
+  function evictOldest() {
+    const oldest = entries.keys().next().value;
+    const entry = entries.get(oldest);
+    try { entry?.ctx?.dispose(); } catch { /* ignore */ }
+    entries.delete(oldest);
+  }
+  return Object.freeze({
+    get({ sessionId = "", session = null, scopeKey = null, episode = null } = {}) {
+      const sid = String(sessionId || session?.id || "");
+      const cached = entries.get(sid);
+      if (cached && cached.session === session) return cached.ctx;
+      if (cached) {
+        try { cached.ctx.dispose(); } catch { /* ignore */ }
+        entries.delete(sid);
+      }
+      const ctx = runtime.openSession({ sessionId: sid, session, scopeKey, episode });
+      if (Number.isInteger(max) && max > 0 && entries.size >= max) evictOldest();
+      entries.set(sid, { session, ctx });
+      return ctx;
+    },
+    dispose() {
+      for (const entry of entries.values()) {
+        try { entry.ctx.dispose(); } catch { /* ignore */ }
+      }
+      entries.clear();
+      return true;
+    },
+    size: () => entries.size,
+  });
+}
+
+export default { createSessionRuntime, openSession, createSessionCache };

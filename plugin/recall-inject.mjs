@@ -31,7 +31,7 @@ import { DIGEST_SOURCE_KIND } from "@morning-start/dsh-context-forge-sdk/contrac
 import { readSelection } from "./auto-hook.mjs";
 import { effectiveSettingsFor } from "./algorithm-settings.mjs";
 import { runRecall } from "@morning-start/dsh-context-forge-sdk/engine/recall.mjs";
-import { createContextForgeEngine } from "@morning-start/dsh-context-forge-sdk/flows";
+import { createSessionCache, createSessionRuntime } from "@morning-start/dsh-context-forge-sdk/flows/session.mjs";
 
 // 召回策略的封闭形状/归一化/校验在 SDK 契约层（contract/recall.mjs）；这里只转发，旧导入面不变。
 import { DEFAULT_RECALL_POLICY, normalizeRecallPolicy, validateRecallPolicy } from "@morning-start/dsh-context-forge-sdk/contract/recall.mjs";
@@ -283,9 +283,9 @@ function createRecallStatePort(home) {
  * @returns {(payload:any, next:()=>Promise<any>)=>Promise<any>}
  */
 export function createRecallInjector({ home, registry, now = () => Date.now(), readClaims = null } = {}) {
-  // 选算法 / 读库 / 已注入去重 / 策略判定都在 SDK flows 的 engine.recall；本适配器只做：
-  // 从 DSH payload 取 query 与 cwd scope、拼 recall 消息插进 decision.messages、写诊断文件与状态。
-  const engine = createContextForgeEngine({
+  // 召回领域服务（SDK openSession(...).memory.recall）：选算法 / 读库 / 已注入去重 / 校验都在 SDK；
+  // 本适配器只做：从 DSH payload 取 query 与 cwd scope、拼 recall 消息插进 decision.messages、写诊断文件与状态。
+  const runtime = createSessionRuntime({
     registry,
     config: () => readConfigObject(home) ?? {},
     ports: {
@@ -296,6 +296,8 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
       },
     },
   });
+  const sessions = createSessionCache(runtime);
+  const sessionFor = (sid, session, scopeKey) => sessions.get({ sessionId: sid, session, scopeKey });
 
   function sessionOf(payload) {
     const agent = payload?.agent ?? null;
@@ -323,7 +325,9 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
         if (sid) saveRecallState(home, sid, { injected: state.injected, lastAt: state.lastAt, last: skippedLast });
         return decision;
       }
-      const outcome = await engine.recall({ sessionId: sid, query, scopeKey, policy });
+      const outcome = sid
+        ? await sessionFor(sid, session, scopeKey).memory.recall({ query, scopeKey, policy })
+        : await recallOnce({ home, registry, query, scopeKey, now: now(), injectedIds: state.injected, readClaims, policy });
       const hits = Array.isArray(outcome.hits) ? outcome.hits : [];
       const last = {
         ok: outcome.ok === true && hits.length > 0,
@@ -357,6 +361,11 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
     }
   }
 
+  /** 插件卸载 / 测试清理：释放各会话的 SessionContext（对象形态 provider 的 dispose 会被调用）。 */
+  onPreStep.dispose = () => {
+    sessions.dispose();
+    return true;
+  };
   return onPreStep;
 }
 

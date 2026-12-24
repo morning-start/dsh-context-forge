@@ -56,6 +56,15 @@ export function apply(ctx) {
 
   const registerHook = () => {
     const offs = [];
+    const handleAgentCreated = (payload) => {
+      const res = onAgentCreated(payload);
+      // clear：会话历史被清空 —— 清本会话状态文件之外，也释放适配层缓存的 SessionContext（对象 provider dispose）。
+      if (res?.source === "clear" && res?.handled) {
+        try { autoPreStep.dispose?.(); } catch { /* ignore */ }
+        try { recallInjector.dispose?.(); } catch { /* ignore */ }
+      }
+      return res;
+    };
     try {
       if (typeof ctx.on === "function") {
         const attach = (event, fn) => {
@@ -71,7 +80,7 @@ export function apply(ctx) {
         attach("agent/pre-step", recallInjector);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
-        attach("agent/created", onAgentCreated);
+        attach("agent/created", handleAgentCreated);
       }
     } catch {
       /* 监听器挂不上不影响其它段 */
@@ -100,6 +109,8 @@ export function apply(ctx) {
       /* 服务提供失败只影响第三方注册面，不影响内置编排 */
     }
     return () => {
+      try { autoPreStep.dispose?.(); } catch { /* ignore */ }
+      try { recallInjector.dispose?.(); } catch { /* ignore */ }
       for (const off of offs) {
         try { off(); } catch { /* ignore */ }
       }

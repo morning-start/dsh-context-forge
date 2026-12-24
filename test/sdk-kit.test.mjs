@@ -21,7 +21,7 @@ import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-fo
 import { providers as acme } from "../examples/acme-context-algos/index.mjs";
 import { makeInjection, mergeInjections, validateInjection } from "@morning-start/dsh-context-forge-sdk/contract/injection.mjs";
 import { validateAlgorithmDescriptor, validateProviderSession } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
-import { createSessionRuntime, openSession } from "@morning-start/dsh-context-forge-sdk/flows";
+import { createSessionCache, createSessionRuntime, openSession } from "@morning-start/dsh-context-forge-sdk/flows";
 
 const SELECTION = {
   compression: "acme-first-verbatim",
@@ -406,4 +406,36 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
   for (const h of ["compression.turnEnd", "memory.turnEnd", "compression.idle", "compression.archive", "compression.dispose", "memory.dispose"]) {
     assert.equal(hooksCalled.includes(h), true, `应调用 ${h}`);
   }
+});
+
+test("独立使用 · flows：openSession 兼容简单形态（run）provider + createSessionCache", async () => {
+  const now = () => 1_700_000_000_000;
+  const registry = kitRegistry();
+  const claim = {
+    id: "claim-session-simple-1",
+    kind: "rule",
+    scopeKey: "w:e:/demo",
+    state: "observed",
+    text: "测试必须用 pnpm test",
+    support: [{ episode: "ep-kit", seq: 0, quote: "测试必须用 pnpm test" }],
+  };
+  const host = createFakeHost({ claims: [claim] });
+  const { session: fakeSession } = createFakeSession({ id: "session-kit-simple-1", messages: sampleMessages() });
+  const runtime = createSessionRuntime({ registry, config: { selection: SELECTION }, ports: { ...host, clock: { now } } });
+  const cache = createSessionCache(runtime, { max: 2 });
+  const ctx = cache.get({ sessionId: "session-kit-simple-1", session: fakeSession });
+  assert.equal(cache.get({ sessionId: "session-kit-simple-1", session: fakeSession }), ctx, "同 sid + 同会话对象复用 SessionContext");
+
+  const step = await ctx.compression.beforeStep({ events: fakeSession.snapshotEvents(), usage: { promptTokens: 8000, windowTokens: 20000 } });
+  assert.equal(step.ok, true, `简单形态压缩应成功：${step.reason}`);
+  const recalled = await ctx.memory.recall({ query: "测试怎么跑", scopeKey: "w:e:/demo" });
+  assert.equal(recalled.ok, true, `简单形态召回应成功：${recalled.skipped ?? recalled.error}`);
+  assert.equal(recalled.hits[0].claimId, "claim-session-simple-1");
+
+  // cache 淘汰：max=2，第 3 个会话挤掉最老的
+  cache.get({ sessionId: "session-kit-simple-2", session: { id: "session-kit-simple-2" } });
+  cache.get({ sessionId: "session-kit-simple-3", session: { id: "session-kit-simple-3" } });
+  assert.equal(cache.size(), 2);
+  cache.dispose();
+  assert.equal(cache.size(), 0);
 });
