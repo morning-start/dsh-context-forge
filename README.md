@@ -12,10 +12,10 @@
 本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.6（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.7（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（235 条）
+├─ test/                                node:test 用例（247 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
@@ -37,7 +37,7 @@ SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，235 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+常用：`pnpm install`、`pnpm test`（根，247 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -68,7 +68,7 @@ export const { name, apply } = defineAlgorithmPlugin({
 ## 常用命令
 
 ```bash
-npm test        # 235 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
+npm test        # 247 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -162,6 +162,24 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.8 · 生命周期阶段 0+1：`/forge`（init / status / verify / reset-session）+ 工具注册修复
+
+- **真机抓到两个注册 bug（v1.9.4 起就在，`/forge status` 的「主机前提 tools ✗」把它照出来）**：
+  - `index.js` 的 `inject` 只有 `["webServer"]`。DSH 的 cordis 上下文只允许访问**已注入**的服务 —— 读 `ctx.tools` 抛 `cannot get property "tools" without inject`，被 `registerHook` 的外层 try 吞掉：**4 个 host 工具（memory_search / memory_mark / memory_extract_now / context_compress_now）与后面的 `ctx.provide(contextForge)` 从未注册上**。现在 `inject = ["webServer", "tools"]`，并把钩子 / 工具 / provide 拆成三段各自 try/catch。修后 sandbox 的 `request/header.tools` 33 → 37，四个工具都在。
+  - `ctx.tools.register(tool)` 的返回值（disposer）被丢 → 插件禁用/重载后工具不释放；现在收进 `offs`，effect 清理时逐个调。
+- **另一个 cordis 坑**：`ctx.inject(["commands"], cb)` 给的 `commandCtx` 只注入 `commands` —— 读 `commandCtx.tools` 同样抛 `without inject`。所以命令里的宿主探测用外层插件 ctx（`registerForgeCommands(ctx, {home, registry, ctx})`），`probeHost` 每项各自 try。
+- **`/forge` 会话命令**（`ctx.inject(["commands"], …)` 可选注入；文本由 UI 渲染、不进模型上下文）：
+  - `/forge status` 只读：配置 / 主机前提（tokenMeter · hooks · tools）/ 长期记忆库（claims · manifest · 本工作区可见）/ 本会话三块（压缩计数、召回去重、提取游标）
+  - `/forge init` 幂等：建 `<home>/context-forge/{auto,recall,memory-auto}` 目录、`memory-context` 库目录 + 缺 `manifest.json` 时补一份（空库 verify 过）；不改配置、不写 claim
+  - `/forge verify` 只读：配置校验（坏 selection / 坏策略 → 报，不改）+ 记忆库 verify 明细
+  - `/forge reset-session`（`reset` 为别名）：本会话 3 个状态文件改名备份 `.bak-<ts>`（新名 + 旧名回退目录都算）；解除 `suspended-no-benefit` / `max-runs-reached` / 重新召回；不删 claims、不改配置
+  - `tokenMeter:false` 时明说「没有 tokenMeter → 自动压缩不会触发」，不再是静默的「还没有判定记录」
+- **`plugin/lifecycle.mjs`**（`lifecycleReport` / `initLifecycle` / `resetSessionState` / `probeStore` / `probeHost` / `readLifecycleConfig`，纯逻辑可单测）+ **`plugin/commands.mjs`**（解析 / 排版 / 注册）。HTTP 新增只读 `action:"lifecycle"`（可带 `sessionId`）返回同一份报告；`state` 响应不动。
+- 测试 +12 → **247 pass / gate PASS**；root **0.1.7** / SDK 0.1.3（SDK 未改）；契约 1.9 未变。设计：`docs/design/19-生命周期与初始化.md`；台账：`docs/caption/lifecycle-init.md`。
+- 沙盒真机：`/forge status` → `tokenMeter ✓ · hooks ✓ · tools ✓`、`claims 16 · manifest ok · observed 16 · 本工作区可见 12`；`/forge verify` → 配置校验通过 · 记忆库校验通过（16 claims · 16 files）；`/forge init` → 已就绪（无需改动）；`/forge reset-session` → 3 个文件 → `.bak`、claims 未动。
+- **尚未做（阶段 2）**：`agent/created` 的校验/复位（clear/compact 语义未验证）、recall/memory-auto 状态 `version`、`init --prune`（`pruneAutoStates` 仍没接线）。
+
 
 ### v1.9.7 · 记忆侧修复：RPR 时间衰减 / UCE 去噪 / limit 分批游标 / scope 回退
 
@@ -258,4 +276,4 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
   新增回归用例 `test/t67b-extract-quote-verbatim.test.mjs`。修复后同一临时库导出复核：**8/8 PASS**。
 - 其余设计批次（B2 roots.json / B4 中断结算 / B5 共存预算）仍未做；台账 `docs/caption/` 里有各自入口。
 - 功能缺口审计与下一批（2026-12-23，v1.9.3 之后）：[docs/design/15-功能缺口审计与下一批.md](docs/design/15-功能缺口审计与下一批.md)（**计划，不是交付**：能力五态表、3 张 P0 场景卡、批次 A–E）。
-- 生命周期与初始化设计（2026-12-24，**设计稿，未实现**）：[docs/design/19-生命周期与初始化.md](docs/design/19-生命周期与初始化.md) —— 参考 dsh-context-enhance 的五层模型；本插件缺的是显式 `/forge init`/`status`/`verify`/`reset-session`、工具 disposer 释放、`agent/created` 与状态版本/清理。
+- 生命周期与初始化（2026-12-24，v1.9.8 阶段 0+1 已实现）：[docs/design/19-生命周期与初始化.md](docs/design/19-生命周期与初始化.md) —— 参考 dsh-context-enhance 的五层模型；本插件缺的是显式 `/forge init`/`status`/`verify`/`reset-session`、工具 disposer 释放、`agent/created` 与状态版本/清理。

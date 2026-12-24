@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { name, inject, apply } from "../index.js";
 import { API_PATH } from "../plugin/route.mjs";
 
-test("host 入口：声明 webServer 依赖，apply 把 API 路由注册到 ctx.webServer", () => {
+test("host 入口：声明 webServer + tools 依赖，apply 把 API 路由注册到 ctx.webServer", () => {
   assert.equal(name, "dsh-context-forge");
-  assert.deepEqual(inject, ["webServer"]);
+  assert.deepEqual(inject, ["webServer", "tools"]);
   let registered = null;
   let effectLabel = null;
   const ctx = {
@@ -85,4 +85,33 @@ test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（
   assert.equal(typeof cleanup, "function");
   cleanup();
   assert.equal(disposed, 1, "effect 清理要调用 provide 的 disposer");
+});
+
+test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/重载后 4 个工具都释放）", () => {
+  const disposed = [];
+  let cleanup = null;
+  const ctx = {
+    webServer: { register: () => () => {} },
+    effect(fn) { const off = fn(); if (typeof off === "function") cleanup = off; return off; },
+    tools: { register(tool) { return () => { disposed.push(tool.name); }; } },
+  };
+  apply(ctx);
+  assert.equal(typeof cleanup, "function");
+  cleanup();
+  assert.deepEqual([...disposed].sort(), ["context_compress_now", "memory_extract_now", "memory_mark", "memory_search"]);
+});
+
+test("v1.9.8：ctx.tools 抛 without inject 也不拖垮后面的 ctx.provide（v1.9.8 之前外层 try 把 provide 一起吞了）", () => {
+  let provided = null;
+  let preStep = null;
+  const ctx = {
+    webServer: { register: () => () => {} },
+    effect(fn) { return fn(); },
+    on(name, fn) { if (name === "agent/pre-step") preStep = fn; return () => {}; },
+    get tools() { throw new Error('cannot get property "tools" without inject'); },
+    provide(name) { provided = name; return () => {}; },
+  };
+  apply(ctx);
+  assert.equal(typeof preStep, "function", "钩子仍挂上");
+  assert.equal(provided, "contextForge", "provide 不再被 tools 的异常吞掉");
 });

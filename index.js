@@ -25,13 +25,18 @@ import { createMemoryAuto } from "./plugin/memory-auto.mjs";
 import { createRecallInjector } from "./plugin/recall-inject.mjs";
 import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
+import { registerForgeCommands } from "./plugin/commands.mjs";
 
 export const name = "dsh-context-forge";
-export const inject = ["webServer"];
+// tools 也声明（v1.9.8）：DSH 的 cordis 上下文只允许访问**已注入**的服务属性，未声明时读 ctx.tools 会抛
+// "cannot get property \"tools\" without inject"。之前 inject 只有 webServer → 真机上 registerHook 在 ctx.tools
+// 那一行抛错，被外层 catch 吞掉：4 个 host 工具与 contextForge 服务（在它后面）都没注册上。沙盒实测 /forge status
+// 的「主机前提 tools ✗」暴露了它。现在声明 tools；三段注册各有自己的 try/catch，一段失败不影响其它段。
+export const inject = ["webServer", "tools"];
 
 export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
-  const route = createRoute({ home, registry: REGISTRY });
+  const route = createRoute({ home, registry: REGISTRY, ctx });
   const register = () => ctx.webServer.register(route);
   if (typeof ctx.effect === "function") ctx.effect(register, "context-forge: api route");
   else register();
@@ -63,20 +68,31 @@ export function apply(ctx) {
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
       }
+    } catch {
+      /* 监听器挂不上不影响其它段 */
+    }
+    try {
       if (typeof ctx?.tools?.register === "function") {
         for (const tool of [...memoryTools, memoryAuto.tool, compressTool]) {
-          try { ctx.tools.register(tool); } catch { /* 单个工具面失败只跳过该工具 */ }
+          try {
+            // v1.9.8：register 返回 disposer（dsh-tools registry.ts：removes exactly this registration）。
+            // 之前丢掉了 → 插件禁用/热重载后 4 个工具不释放。收进 offs，与 ctx.on / ctx.provide 一起在 effect 清理时调。
+            const off = ctx.tools.register(tool);
+            if (typeof off === "function") offs.push(off);
+          } catch { /* 单个工具面失败只跳过该工具 */ }
         }
       }
-      // 第三方算法插件的接入面（SDK：defineAlgorithmPlugin → contextForge.register）
+    } catch {
+      /* tools 服务取不到（宿主没有 tools）→ 只跳过工具段 */
+    }
+    // 第三方算法插件的接入面（SDK：defineAlgorithmPlugin → contextForge.register）
+    try {
       if (typeof ctx.provide === "function") {
-        try {
-          const off = ctx.provide(CONTEXT_FORGE_SERVICE, providerService);
-          if (typeof off === "function") offs.push(off);
-        } catch { /* 服务提供失败只影响第三方注册面，不影响内置编排 */ }
+        const off = ctx.provide(CONTEXT_FORGE_SERVICE, providerService);
+        if (typeof off === "function") offs.push(off);
       }
     } catch {
-      /* 绝不因挂载失败让插件加载失败 */
+      /* 服务提供失败只影响第三方注册面，不影响内置编排 */
     }
     return () => {
       for (const off of offs) {
@@ -86,4 +102,6 @@ export function apply(ctx) {
   };
   if (typeof ctx.effect === "function") ctx.effect(registerHook, "context-forge: auto hooks (compression + memory)");
   else registerHook();
+  // v1.9.8：/forge 生命周期命令（status / init / verify / reset-session）。宿主没有 commands 服务就跳过。
+  registerForgeCommands(ctx, { home, registry: REGISTRY, ctx });
 }

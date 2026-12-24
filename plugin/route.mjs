@@ -33,9 +33,9 @@ async function readJsonBody(req) {
 }
 
 /**
- * @param {{home:string, registry:any}} deps
+ * @param {{home:string, registry:any, ctx?:any}} deps
  */
-export function createRoute({ home, registry }) {
+export function createRoute({ home, registry, ctx = null }) {
   return {
     kind: "prefix",
     path: API_PATH,
@@ -52,7 +52,7 @@ export function createRoute({ home, registry }) {
         } catch (error) {
           return sendJson(res, 400, { ok: false, error: { code: "api/bad-json", message: String(error?.message ?? error) } });
         }
-        const out = await handleApi(input, { home, registry });
+        const out = await handleApi(input, { home, registry, ctx });
         return sendJson(res, out.status, out.body);
       } catch (error) {
         return sendJson(res, 500, { ok: false, error: { code: "api/internal", message: String(error?.message ?? error) } });

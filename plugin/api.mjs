@@ -28,6 +28,7 @@ import { readSessionReportForId } from "./status.mjs";
 import { resolveSessionScopeKey } from "./session-meta.mjs";
 import { searchClaims, markClaimState } from "./memory-tools.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
+import { lifecycleReport } from "./lifecycle.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
 
@@ -67,10 +68,16 @@ export function stateResponse({ home, registry }) {
  * @param {{home:string, registry:any, now?:number}} deps
  * @returns {{status:number, body:any}}
  */
-export function handleApi(input, { home, registry }) {
+export function handleApi(input, { home, registry, ctx = null }) {
   const action = String(input?.action ?? "state");
 
   if (action === "state") return { status: 200, body: stateResponse({ home, registry }) };
+
+  if (action === "lifecycle") {
+    // v1.9.8（设计 19）：只读生命周期快照 —— 与 /forge status 同一份报告（配置/主机前提/记忆库/可选本会话）。
+    const sessionId = typeof input?.sessionId === "string" && input.sessionId !== "" ? input.sessionId : null;
+    return { status: 200, body: lifecycleReport({ home, registry, ctx, sessionId }) };
+  }
 
   if (action === "save") {
     const selection = input?.selection;
