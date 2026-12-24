@@ -14,16 +14,16 @@
 **接入半** = `service.mjs` / `authoring.mjs`（第三方算法插件接入 `contextForge` 服务）。**不含任何算法实现**。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.14（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / LCR / RPR / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（273 条）
+├─ test/                                node:test 用例（274 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
-│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.5.0（唯一子包，零第三方依赖、不 import DSH）
+│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.5.1（唯一子包，零第三方依赖、不 import DSH）
 │     ├─ index.mjs                      入口：重导出 contract/index + service + authoring（不重导出任何算法）
 │     ├─ service.mjs                    宿主服务形状 / createProviderService / CONTEXT_FORGE_SERVICE（"contextForge"）
 │     ├─ authoring.mjs                  第三方接入：defineAlgorithmPlugin(...) → { name, apply }
@@ -44,9 +44,9 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.14
 SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面）；算法 = 根主包自己的内置 provider（`algorithms/`），**不进 SDK**。
 边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：全 SDK 只 import node://包内相对；kit 不得 import service/authoring/index；SDK 里不得有 algorithms；根 algorithms 只 import SDK contract）；独立使用由 `test/sdk-kit.test.mjs` + `examples/standalone-kit/run.mjs` 验。分层与逐文件归属：[docs/SDK.md](docs/SDK.md)。
 
-`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.0）。
+`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.1）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，273 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
+常用：`pnpm install`、`pnpm test`（根，274 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -104,7 +104,7 @@ await engine.extract({ sessionId, events, scopeKey });                          
 ## 常用命令
 
 ```bash
-npm test        # 273 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务
+npm test        # 274 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -198,6 +198,15 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.17 · 能力契约补强：JobsPort（后台任务）+ 契约/文档聚焦压缩与记忆能力
+
+- **JobsPort**：`ports/index.mjs` 新增 `createJobBag()` —— `after / every / cancel / clear / pending`；回调异常吞掉并 warn；可注入假定时器（测试用）。
+- **SessionContext**：对象形态 provider 的 `context.jobs` 是专属任务袋；`dispose()` / `reset()` / 选择切换时自动清理（不再要求每个 provider 自己保证清定时器）。
+- **文档聚焦**：design 24 去掉参考插件的专有概念（棋谱 DAG、热清单、定式、引擎替换等）作为契约要素，明确它们只作领域启发；契约只描述压缩与记忆能力通用的生命周期、数据与注入形态。
+- **测试**：`test/sdk-kit.test.mjs` +1 条 `createJobBag` 用例（含 provider 任务随 `session.dispose()` 清理断言）；全量 274 pass。
+- **版本**：SDK `0.5.0 → 0.5.1`；根 `0.1.14 → 0.1.15`；契约 2.1 不变。
+- **验证**：`node --test test/` → 274 pass / 0 fail；`node scripts/wiring.mjs --check` → PASS；`node examples/standalone-kit/run.mjs` → ok。
 
 ### v1.9.16 · 官方适配层吃自己的狗粮：auto-hook / recall-inject 走 SessionContext
 

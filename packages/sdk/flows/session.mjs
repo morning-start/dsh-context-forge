@@ -22,7 +22,7 @@
  * 边界：不 import DSH / Cordis；只 import SDK 内部模块与 node: 内置。
  */
 import { createContextForgeEngine } from "./create-engine.mjs";
-import { createHostPorts } from "../ports/index.mjs";
+import { createHostPorts, createJobBag } from "../ports/index.mjs";
 import { effectiveSelection } from "../contract/catalog.mjs";
 import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
 import { workspaceScopeKey } from "../contract/scope.mjs";
@@ -40,6 +40,20 @@ function safeDispose(object) {
     if (object && typeof object.dispose === "function") object.dispose();
   } catch {
     /* dispose 尽力而为 */
+  }
+}
+
+/** dispose 一个 provider 会话条目：先调对象的 dispose，再清它登记的后台任务。 */
+function disposeEntry(entry) {
+  try {
+    if (entry?.object && typeof entry.object.dispose === "function") entry.object.dispose();
+  } catch {
+    /* dispose 尽力而为 */
+  }
+  try {
+    entry?.jobs?.clear?.();
+  } catch {
+    /* ignore */
   }
 }
 
@@ -151,26 +165,18 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       const id = sel?.[kind] ?? null;
       const current = instances.get(kind) ?? null;
       if (!id) {
-        if (current) {
-          safeDispose(current.object);
-          instances.delete(kind);
-        }
+        if (current) { disposeEntry(current); instances.delete(kind); }
         return null;
       }
       const d = descriptorOf(kind, id);
       if (!d || typeof d.createSession !== "function") {
-        if (current) {
-          safeDispose(current.object);
-          instances.delete(kind);
-        }
+        if (current) { disposeEntry(current); instances.delete(kind); }
         return null;
       }
       if (current && current.id === id && current.descriptor === d) return current.object ? current : null;
-      if (current) {
-        safeDispose(current.object);
-        instances.delete(kind);
-      }
+      if (current) { disposeEntry(current); instances.delete(kind); }
       let object = null;
+      const jobs = createJobBag({ logger: basePorts.logger, timers: basePorts.timers ?? null });
       try {
         object = d.createSession({
           sessionId: sid,
@@ -184,6 +190,7 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
           state: namespacedState(basePorts.state, `cap:${kind}:${id}:${sid}:`),
           store: basePorts.store,
           session,
+          jobs,
         });
       } catch (error) {
         basePorts.logger.warn(`provider ${kind}/${id} createSession failed`, { error: String(error?.message ?? error) });
@@ -193,12 +200,14 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
         if (!check.ok) {
           basePorts.logger.warn(`provider ${kind}/${id} session invalid`, { error: check.errors[0]?.message });
           safeDispose(object);
+          jobs.clear();
           object = null;
         }
       } else {
         object = null;
       }
-      const entry = { id, descriptor: d, object };
+      if (object === null) jobs.clear();
+      const entry = { id, descriptor: d, object, jobs };
       instances.set(kind, entry);
       return object ? entry : null;
     }
@@ -466,11 +475,7 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       if (disposed) return { ok: true, already: true };
       disposed = true;
       for (const [kind, entry] of instances) {
-        try {
-          if (entry?.object && typeof entry.object.dispose === "function") entry.object.dispose();
-        } catch (error) {
-          basePorts.logger.warn(`provider ${kind}/${entry?.id} dispose failed`, { error: String(error?.message ?? error) });
-        }
+        disposeEntry(entry);
       }
       instances.clear();
       observed.length = 0;
@@ -479,13 +484,7 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
 
     function reset() {
       const removed = engine.resetSession({ sessionId: sid });
-      for (const [kind, entry] of instances) {
-        try {
-          if (entry?.object && typeof entry.object.dispose === "function") entry.object.dispose();
-        } catch {
-          /* ignore */
-        }
-      }
+      for (const [, entry] of instances) disposeEntry(entry);
       instances.clear();
       observed.length = 0;
       // 清对象形态 provider 的命名空间状态（state.keys 可用时）

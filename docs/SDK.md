@@ -21,7 +21,7 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 ├─ contract/      契约：封闭集/校验/schema/作用域/注册表/选择/一致性/自动策略/召回策略/settings schema/夹具
 ├─ infra/         基础设施：路径/原子写/状态端口/claim-store/memory-store/适用条件核验/算法参数解析
 ├─ engine/        编排（一次动作）：surface 规划 / 压缩尝试 / 提取 / 召回
-├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / HostPorts
+├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / HostPorts / JobsPort（createJobBag）
 ├─ flows/         流程（多步、有状态）：createContextForgeEngine
 │                   beforeModelStep / compressNow / recall / extract / resetSession
 │                   + createMemoryAutoFlow（preStep / compression / turnStopping / sessionEnd / agentCall / runOnce）

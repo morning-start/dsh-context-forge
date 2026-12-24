@@ -8,6 +8,8 @@
  *   StatePort    { load(key) → any|null, save(key, value), remove?(key), keys?() }
  *   ClaimStorePort { read() → {ok, claims, total}, write(claims, {at}) → {ok, written, ...}, verify?() }
  *   HostPorts    { clock, logger, state, store, session? }
+ *   JobsPort     { after(ms, fn) → handle, every(ms, fn) → handle, cancel(handle) → boolean,
+ *                  clear() → number, pending() → number }   （会话级后台任务，dispose 时统一清理）
  *
  * 默认实现：clock = Date.now；logger = 静默；state = 内存（infra/state-store）；
  * 文件版用 `createFileStateStore`，claim store 用 `createClaimStorePort`（infra）。
@@ -70,4 +72,61 @@ export function createHostPorts({ clock = null, logger = null, state = null, sto
   });
 }
 
-export default { createClock, createLogger, createNullLogger, createHostPorts };
+/**
+ * 造一个会话级后台任务袋（JobsPort）：登记 setTimeout / setInterval，dispose 时统一清理。
+ * 回调里的异常被吞掉并 warn（定时任务绝不许打断宿主）；`timers` 可注入（测试用假定时器）。
+ * @param {{logger?:any, timers?:{setTimeout?:Function, clearTimeout?:Function, setInterval?:Function, clearInterval?:Function}|null}} [input]
+ */
+export function createJobBag({ logger = null, timers = null } = {}) {
+  const setTimeoutFn = timers?.setTimeout ?? setTimeout;
+  const clearTimeoutFn = timers?.clearTimeout ?? clearTimeout;
+  const setIntervalFn = timers?.setInterval ?? setInterval;
+  const clearIntervalFn = timers?.clearInterval ?? clearInterval;
+  /** @type {Map<number, {handle:any, interval:boolean}>} */
+  const bag = new Map();
+  let seq = 0;
+  const run = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      try { logger?.warn?.(`job failed: ${String(error?.message ?? error)}`); } catch { /* ignore */ }
+    }
+  };
+  const drop = (id) => {
+    const t = bag.get(id);
+    if (!t) return false;
+    bag.delete(id);
+    try { (t.interval ? clearIntervalFn : clearTimeoutFn)(t.handle); } catch { /* ignore */ }
+    return true;
+  };
+  return Object.freeze({
+    after(ms, fn) {
+      const id = ++seq;
+      const handle = setTimeoutFn(() => {
+        bag.delete(id);
+        run(fn);
+      }, Math.max(0, Number(ms) || 0));
+      bag.set(id, { handle, interval: false });
+      return id;
+    },
+    every(ms, fn) {
+      const id = ++seq;
+      const handle = setIntervalFn(() => run(fn), Math.max(1, Number(ms) || 1));
+      bag.set(id, { handle, interval: true });
+      return id;
+    },
+    cancel(id) {
+      return drop(id);
+    },
+    clear() {
+      let count = 0;
+      for (const id of [...bag.keys()]) if (drop(id)) count += 1;
+      return count;
+    },
+    pending() {
+      return bag.size;
+    },
+  });
+}
+
+export default { createClock, createLogger, createNullLogger, createHostPorts, createJobBag };

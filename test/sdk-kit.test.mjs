@@ -16,7 +16,7 @@ import {
   pruneSessionStates,
 } from "@morning-start/dsh-context-forge-sdk/flows";
 import { createMemoryStateStore, createFileStateStore } from "@morning-start/dsh-context-forge-sdk/infra";
-import { createClock, createLogger, createNullLogger, createHostPorts } from "@morning-start/dsh-context-forge-sdk/ports";
+import { createClock, createLogger, createNullLogger, createHostPorts, createJobBag } from "@morning-start/dsh-context-forge-sdk/ports";
 import { createFakeSession, createFakeHost } from "@morning-start/dsh-context-forge-sdk/testing";
 import { providers as acme } from "../examples/acme-context-algos/index.mjs";
 import { makeInjection, mergeInjections, validateInjection } from "@morning-start/dsh-context-forge-sdk/contract/injection.mjs";
@@ -316,6 +316,7 @@ test("独立使用 · contract：对象形态 provider 描述符（createSession
 test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provider 的 observe/压缩/召回/注入/生命周期", async () => {
   const hooksCalled = [];
   const seen = { compressionObserved: 0, memoryObserved: 0 };
+  const jobBags = [];
   const sessionCompression = {
     id: "acme-session-compression",
     version: 1,
@@ -323,6 +324,8 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
     deterministic: true,
     usesModel: false,
     createSession(_ctx) {
+      jobBags.push(_ctx.jobs);
+      _ctx.jobs.after(60_000, () => {});
       return {
         observe() { seen.compressionObserved += 1; },
         shouldCompress() { return { due: true, reasons: ["kit"] }; },
@@ -390,6 +393,7 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
   assert.deepEqual(step.injections.map((x) => x.slot), ["compression:hot", "memory:recall"], "priority 降序合并");
   assert.equal(step.injectionTokens, 12);
   assert.equal(host.state.load("auto:session-kit-session-1").lastDecision.algorithm, "acme-session-compression");
+  assert.equal(jobBags[0].pending(), 1, "provider 登记的后台任务应被 SessionContext 跟踪");
 
   // 注入预算：8 留热清单（5）、丢记忆卡（7）—— 新会话避免自动压缩的步数闸
   const { session: fakeSession2 } = createFakeSession({ id: "session-kit-session-2", messages: sampleMessages() });
@@ -403,6 +407,7 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
   await session.idle();
   await session.archive();
   session.dispose();
+  assert.equal(jobBags[0].pending(), 0, "session.dispose 应清掉 provider 登记的后台任务");
   for (const h of ["compression.turnEnd", "memory.turnEnd", "compression.idle", "compression.archive", "compression.dispose", "memory.dispose"]) {
     assert.equal(hooksCalled.includes(h), true, `应调用 ${h}`);
   }
@@ -438,4 +443,33 @@ test("独立使用 · flows：openSession 兼容简单形态（run）provider + 
   assert.equal(cache.size(), 2);
   cache.dispose();
   assert.equal(cache.size(), 0);
+});
+
+test("独立使用 · ports：createJobBag（after/every 登记、cancel/clear/pending、回调异常不抛出）", () => {
+  const scheduled = [];
+  const cleared = [];
+  let id = 0;
+  const timers = {
+    setTimeout(fn, ms) { const h = ++id; scheduled.push({ h, fn, ms, kind: "timeout" }); return h; },
+    clearTimeout(h) { cleared.push({ h, kind: "timeout" }); },
+    setInterval(fn, ms) { const h = ++id; scheduled.push({ h, fn, ms, kind: "interval" }); return h; },
+    clearInterval(h) { cleared.push({ h, kind: "interval" }); },
+  };
+  const warnings = [];
+  const bag = createJobBag({ timers, logger: { warn: (m) => warnings.push(m) } });
+  const a = bag.after(1000, () => {});
+  const b = bag.every(500, () => {});
+  assert.equal(bag.pending(), 2);
+  assert.equal(scheduled.length, 2);
+  assert.equal(bag.cancel(a), true);
+  assert.equal(bag.cancel(a), false, "重复 cancel 返回 false");
+  assert.equal(bag.pending(), 1);
+  assert.equal(bag.cancel(b), true);
+  const c = bag.after(10, () => { throw new Error("boom"); });
+  assert.equal(scheduled.find((s) => s.h === c)?.fn(), undefined, "回调异常不向外抛");
+  assert.equal(warnings.length, 1);
+  const d = bag.after(10, () => {});
+  assert.equal(bag.clear(), 1);
+  assert.equal(bag.pending(), 0);
+  assert.equal(cleared.length, 3, "a/b 被 cancel、d 被 clear；c 触发后自然结束");
 });
