@@ -183,15 +183,43 @@ export function createForgeCommand(deps = {}) {
         if (!sessionId) return { kind: "error", text: "reset-session 需要当前会话 id（没有收到 agent）。" };
         const reset = resetSessionState({ home, sessionId, now: Date.now() });
         if (!reset.ok) return { kind: "error", text: `重置失败：${reset.error}` };
-        if (reset.moved.length === 0) return { kind: "success", text: `本会话（${sessionId}）没有运行状态文件，无需重置。claims / 存储 / 配置未动。` };
+        // 若该会话已有 SessionContext：走 session.reset()（清引擎状态 / 对象 provider 会话 / cap: 命名空间状态），
+        // 否则只有状态文件备份这一步（无对象 provider 实例可重置）。
+        let ctxSession = null;
+        try {
+          const cache = deps.sessionCache;
+          if (cache && typeof cache.peek === "function") {
+            ctxSession = cache.peek({ sessionId, ...(session ? { session } : {}) });
+          }
+        } catch {
+          ctxSession = null;
+        }
+        let sessionReset = null;
+        if (ctxSession && typeof ctxSession.reset === "function") {
+          try {
+            sessionReset = ctxSession.reset();
+          } catch (error) {
+            sessionReset = { error: String(error?.message ?? error) };
+          }
+        }
+        if (sessionReset && !Array.isArray(sessionReset)) {
+          return { kind: "error", text: `状态文件已处理，但会话上下文重置失败：${sessionReset.error ?? "unknown"}` };
+        }
+        if (reset.moved.length === 0 && !Array.isArray(sessionReset)) {
+          return { kind: "success", text: `本会话（${sessionId}）没有运行状态文件，无需重置。claims / 存储 / 配置未动。` };
+        }
         const kinds = [...new Set(reset.moved.map((m) => m.kind))].join(" / ");
+        const lines = [`Context Forge · 已重置本会话状态（${sessionId}）`];
+        if (reset.moved.length > 0) lines.push(`  已备份并移走 ${reset.moved.length} 个文件（${kinds}）→ 同目录 *.bak-<ts>`);
+        else lines.push("  没有运行状态文件需要备份；已重置会话上下文");
+        if (Array.isArray(sessionReset)) {
+          const capCleared = sessionReset.filter((k) => typeof k === "string" && k.startsWith("cap:")).length;
+          lines.push(capCleared > 0 ? `  会话上下文已重置（对象 provider 会话释放，清掉 ${capCleared} 个命名空间状态）` : "  会话上下文已重置（对象 provider 会话释放）");
+        }
+        lines.push("  下回合从初始状态开始（自动压缩计数 / 召回去重 / 提取游标归零）。claims、记忆库、配置未动。");
         return {
           kind: "success",
-          text: [
-            `Context Forge · 已重置本会话状态（${sessionId}）`,
-            `  已备份并移走 ${reset.moved.length} 个文件（${kinds}）→ 同目录 *.bak-<ts>`,
-            "  下回合从初始状态开始（自动压缩计数 / 召回去重 / 提取游标归零）。claims、记忆库、配置未动。",
-          ].join("\n"),
+          text: lines.join("\n"),
         };
       } catch (error) {
         return { kind: "error", text: `Context Forge 出错：${String(error?.message ?? error)}` };

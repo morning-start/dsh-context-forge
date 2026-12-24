@@ -626,7 +626,9 @@ export function createSessionCache(runtime, { max = 64 } = {}) {
     peek({ sessionId = "", session = null } = {}) {
       const sid = String(sessionId || session?.id || "");
       const cached = entries.get(sid);
-      return cached && cached.session === session ? cached.ctx : null;
+      if (!cached) return null;
+      if (session !== null && session !== undefined && cached.session !== session) return null;
+      return cached.ctx;
     },
     /** 释放并移除一个会话上下文（agent/created clear / disposed 用）。 */
     evict(sessionId = "") {

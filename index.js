@@ -30,6 +30,7 @@ import { createCompressTool } from "./plugin/compress-tool.mjs";
 import { registerForgeCommands } from "./plugin/commands.mjs";
 import { createAgentCreatedHandler } from "./plugin/lifecycle.mjs";
 import { createHostStatePort } from "./plugin/state-port.mjs";
+import { createArchiveSignalHandler } from "./plugin/archive-signal.mjs";
 import { readConfigObject } from "./plugin/paths.mjs";
 import { readSessionGraph } from "./plugin/compress-core.mjs";
 import { readClaimsFromStore } from "./plugin/claim-store.mjs";
@@ -65,6 +66,7 @@ export function apply(ctx) {
     engineOptions: { readGraph: (sessionId) => readSessionGraph(home, sessionId) },
   });
   const sessionCache = createSessionCache(sessionRuntime);
+  const onArchiveSignal = createArchiveSignalHandler({ sessionCache });
   const recallInjector = createRecallInjector({ home, registry: REGISTRY, sessionCache });
   const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
@@ -147,6 +149,7 @@ export function apply(ctx) {
         attach("agent/disposed", onAgentDisposed);
         attach("agent/status", onAgentStatus);
         attach("session/event", onSessionEvent);
+        attach("domain/changed", onArchiveSignal);
         attach("agent/created", handleAgentCreated);
       }
     } catch {
@@ -187,5 +190,5 @@ export function apply(ctx) {
   if (typeof ctx.effect === "function") ctx.effect(registerHook, "context-forge: auto hooks (compression + memory)");
   else registerHook();
   // v1.9.8：/forge 生命周期命令（status / init / verify / reset-session）。宿主没有 commands 服务就跳过。
-  registerForgeCommands(ctx, { home, registry: REGISTRY, ctx });
+  registerForgeCommands(ctx, { home, registry: REGISTRY, ctx, sessionCache });
 }

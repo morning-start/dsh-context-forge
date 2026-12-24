@@ -123,5 +123,5 @@ test("v1.9.9：index.js 也挂了 agent/created 监听（clear → 复位状态�
   };
   apply(ctx);
   assert.equal(typeof handlers["agent/created"], "function");
-  for (const ev of ["agent/pre-step", "agent/turn-stopping", "agent/disposed", "session/event", "agent/status"]) assert.equal(typeof handlers[ev], "function", ev);
+  for (const ev of ["agent/pre-step", "agent/turn-stopping", "agent/disposed", "session/event", "agent/status", "domain/changed"]) assert.equal(typeof handlers[ev], "function", ev);
 });

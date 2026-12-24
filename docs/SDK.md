@@ -170,6 +170,9 @@ engine.resetSession({ sessionId });                                             
   对象 provider 的命名空间状态 `cap:<kind>:<id>:<sid>:<key>` 走同一 state 端口（宿主实现于 `plugin/state-port.mjs`）。
 - **记忆注入**：`session.memory.inject(recallOutcome)` 对对象形态 provider 调它的 `inject`；对简单形态（`run`）记忆 provider
   用 `buildRecallInjection` 渲染标准召回消息。宿主召回消息插入优先用该 Injection，provider 侧失败才回退本地渲染。
+- **归档 / 复位**：宿主用 DSH 的 `domain/changed`（workspace 域 `archivedSessionIds` 新增）转发到 `session.archive()`；
+  归档不销毁会话、不 evict 上下文，取消归档后可再次触发。`/forge reset-session` 先备份状态文件，再走 `session.reset()`
+  （引擎状态 / 对象 provider 会话 / `cap:` 命名空间状态一起清）。
 
 ---
 

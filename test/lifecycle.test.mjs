@@ -169,6 +169,29 @@ test("/forge 命令：status / init / verify / reset-session / help 返回文本
   assert.equal(noAgent.kind, "error");
 });
 
+test("/forge reset-session：有 SessionContext 时即使没有状态文件也走 session.reset()，并报告释放命名空间状态", async () => {
+  const home = tmpHome();
+  const agent = { id: SID, session: { id: SID } };
+  let resetCalls = 0;
+  const sessionCache = {
+    peek({ sessionId, session }) {
+      if (sessionId !== SID || (session && session !== agent.session)) return null;
+      return {
+        reset() {
+          resetCalls += 1;
+          return ["cap:compression:acme-compress:session-1:hot-state"];
+        },
+      };
+    },
+  };
+  const cmd = createForgeCommand({ home, registry: REGISTRY, ctx: null, sessionCache });
+  const out = await cmd.handler({ rawInput: "reset-session", agent });
+  assert.equal(out.kind, "success", out.text);
+  assert.equal(resetCalls, 1);
+  assert.match(out.text, /没有运行状态文件需要备份；已重置会话上下文/);
+  assert.match(out.text, /清掉 1 个命名空间状态/);
+});
+
 test("registerForgeCommands：走 ctx.inject(['commands']) + effect 注册 /forge；没有 inject 的宿主返回 false 不抛", () => {
   let registered = null;
   const ctx = {
