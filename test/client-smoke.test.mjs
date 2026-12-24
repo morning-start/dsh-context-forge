@@ -73,17 +73,30 @@ test("apply：往 settings.section 注册一节「压缩与记忆」，组件是
   assert.equal(typeof opts.label, "function");
   assert.equal(opts.label(), "压缩与记忆");
   assert.equal(compType, "function");
+  assert.equal(calls.length, 4, "注册 settings.section + conversation.view 两处");
+  assert.deepEqual(calls[2].slice(0, 2), ["inject", "conversation.view"]);
+  const [, viewOpts, viewCompType] = calls[3];
+  assert.equal(viewOpts.name, "conversation.view");
+  assert.equal(viewOpts.id, "context-forge");
+  assert.equal(typeof viewOpts.order, "number");
+  assert.equal(viewOpts.label(), "压缩与记忆");
+  assert.equal(viewCompType, "function");
 });
 
-test("设置页组件在加载态能渲染（不抛、包含「加载中」文案）", () => {
+test("设置页组件在加载态能渲染（不抛、包含「加载中」文案）；会话视图组件也注册且能渲染", () => {
   const captured = loadClient();
   const { react, log } = fakeReact();
   const mod = captured.factory(() => react);
   let Panel = null;
+  let View = null;
   mod.apply({
     slots: {
       inject(_name, fn) { fn(); },
-      register(_opts, Component) { Panel = Component; return () => {}; },
+      register(opts, Component) {
+        if (opts.name === "settings.section") Panel = Component;
+        if (opts.name === "conversation.view") View = Component;
+        return () => {};
+      },
     },
   });
   assert.equal(typeof Panel, "function");
@@ -92,11 +105,17 @@ test("设置页组件在加载态能渲染（不抛、包含「加载中」文�
   const text = JSON.stringify(tree);
   assert.match(text, /加载中/);
   assert.equal(log.effects, 1, "挂载时会发一次 state 请求（effect）");
+
+  assert.equal(typeof View, "function");
+  const viewTree = View({ sessionId: "session-test-1234" });
+  assert.match(JSON.stringify(viewTree), /加载本会话状态中|本会话/);
+  const bareTree = View({});
+  assert.match(JSON.stringify(bareTree), /没有拿到当前会话 id/);
 });
 
 test("client.js 文案含「压缩算法」「记忆算法」「推荐搭配」「擅长」布局提示 + 运行策略区（只设置）", () => {
   const code = fs.readFileSync(path.join(repoRoot, "client.js"), "utf8");
-  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "settings.section", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed"]) {
+  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "settings.section", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed", "conversation.view", "data-forge-view", "sessionStatus", "memorySearch", "memoryMark"]) {
     assert.ok(code.includes(needle), `client.js missing ${needle}`);
   }
 });

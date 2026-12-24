@@ -12,7 +12,8 @@ import path from "node:path";
 import { readAutoPolicy, readSelection } from "./auto-hook.mjs";
 import { readMemoryPolicy } from "./memory-auto.mjs";
 import { readRecallPolicy } from "./recall-inject.mjs";
-import { readConfigObject, readStateText } from "./paths.mjs";
+import { readStateText } from "./paths.mjs";
+import { safeSessionName } from "./session-meta.mjs";
 
 const STATE_KINDS = ["auto", "recall", "memory-auto"];
 
@@ -70,19 +71,15 @@ export function findSessionStates(home, prefix) {
 }
 
 /**
- * 组一份「某会话为什么没生效」的报告（纯读）。
- * @param {{home:string, sessionPrefix:string, registry:any}} input
+ * 按完整 sessionId 直接组报告（即使还没有任何状态文件，也返回 ok:true + 空的 last*；会话视图用）。
+ * @param {{home:string, sessionId:string, registry:any}} input
  */
-export function buildSessionStatus({ home, sessionPrefix, registry }) {
-  const config = readConfigObject(home) ?? {};
-  const found = findSessionStates(home, sessionPrefix);
-  if (!found.ok) {
-    return { ok: false, reason: found.reason, candidates: found.candidates ?? [] };
-  }
-  const sid = found.sessionId;
-  const autoState = readJsonState(home, "auto", sid);
-  const recallState = readJsonState(home, "recall", sid);
-  const memoryState = readJsonState(home, "memory-auto", sid);
+export function readSessionReportForId({ home, sessionId, registry }) {
+  const sid = String(sessionId ?? "");
+  const stem = safeSessionName(sid);
+  const autoState = readJsonState(home, "auto", stem);
+  const recallState = readJsonState(home, "recall", stem);
+  const memoryState = readJsonState(home, "memory-auto", stem);
   return {
     ok: true,
     sessionId: sid,
@@ -97,6 +94,13 @@ export function buildSessionStatus({ home, sessionPrefix, registry }) {
       lastDecision: autoState?.lastDecision ?? null,
       lastOutcome: autoState?.lastOutcome ?? null,
       lastManualOutcome: autoState?.lastManualOutcome ?? null,
+      counters: {
+        autoRuns: Number.isFinite(autoState?.autoRuns) ? autoState.autoRuns : null,
+        stepsSinceLast: Number.isFinite(autoState?.stepsSinceLast) ? autoState.stepsSinceLast : null,
+        tokensGrownSinceLast: Number.isFinite(autoState?.tokensGrownSinceLast) ? autoState.tokensGrownSinceLast : null,
+        consecutiveNoBenefit: Number.isFinite(autoState?.consecutiveNoBenefit) ? autoState.consecutiveNoBenefit : null,
+        windowTokens: Number.isFinite(autoState?.windowTokens) ? autoState.windowTokens : null,
+      },
     },
     recall: {
       stateFileFound: recallState !== null,
@@ -111,6 +115,18 @@ export function buildSessionStatus({ home, sessionPrefix, registry }) {
       lastSeq: memoryState?.lastSeq ?? null,
     },
   };
+}
+
+/**
+ * 组一份「某会话为什么没生效」的报告（纯读；按前缀找唯一会话，要求有状态文件）。
+ * @param {{home:string, sessionPrefix:string, registry:any}} input
+ */
+export function buildSessionStatus({ home, sessionPrefix, registry }) {
+  const found = findSessionStates(home, sessionPrefix);
+  if (!found.ok) {
+    return { ok: false, reason: found.reason, candidates: found.candidates ?? [] };
+  }
+  return readSessionReportForId({ home, sessionId: found.sessionId, registry });
 }
 
 /** 给人看的多行文本。 @param {any} report */
@@ -150,4 +166,4 @@ export function formatSessionStatus(report) {
   return lines.join("\n");
 }
 
-export default { buildSessionStatus, formatSessionStatus, listSessionStates, findSessionStates };
+export default { buildSessionStatus, readSessionReportForId, formatSessionStatus, listSessionStates, findSessionStates };

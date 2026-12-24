@@ -10,6 +10,8 @@
  *   savePolicy  → A2：只改运行策略（policy: { autoPolicy?, memoryAuto?, recall? } 的 patch）；合并默认后校验、原子写盘
  *   reset       → A1：只清 selection（保留 memoryAuto / recall / autoPolicy 等）；没有别的字段时删文件
  *   extract     → v1.7-b：「提取一次」→ extractOnce（async；route 需 await）；state 带 lastExtraction
+ *   sessionStatus / memorySearch / memoryMark → 会话视图（conversation.view）用：按 sessionId 读该会话的状态报告；
+ *                    服务端从会话日志 header.cwd 解析 workspace scope（不信任前端传入的 scope）
  */
 import fs from "node:fs";
 
@@ -22,6 +24,9 @@ import { extractOnce, readLastExtraction } from "./extract-once.mjs";
 import { readMemoryPolicy } from "./memory-auto.mjs";
 import { readAutoPolicy } from "./auto-hook.mjs";
 import { readRecallPolicy, readLastRecall, validateRecallPolicy } from "./recall-inject.mjs";
+import { readSessionReportForId } from "./status.mjs";
+import { resolveSessionScopeKey } from "./session-meta.mjs";
+import { searchClaims, markClaimState } from "./memory-tools.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
@@ -160,6 +165,52 @@ export function handleApi(input, { home, registry }) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
     return { status: 200, body: stateResponse({ home, registry }) };
+  }
+
+  if (action === "sessionStatus") {
+    const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
+    if (!sessionId) {
+      return { status: 400, body: { ok: false, error: { code: "session/not-found", message: "需要 sessionId" } } };
+    }
+    const report = readSessionReportForId({ home, sessionId, registry });
+    const scopeKey = resolveSessionScopeKey(home, sessionId);
+    return { status: 200, body: { ...report, scopeKey } };
+  }
+
+  if (action === "memorySearch") {
+    const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
+    if (!sessionId) return { status: 400, body: { ok: false, error: { code: "session/not-found", message: "需要 sessionId" } } };
+    const scopeKey = resolveSessionScopeKey(home, sessionId);
+    if (!scopeKey) {
+      return { status: 400, body: { ok: false, error: { code: "memory/no-scope", message: "无法确定该会话的工作区（会话日志缺 cwd）" } } };
+    }
+    const out = searchClaims({
+      home,
+      scopeKey,
+      query: typeof input?.query === "string" ? input.query : "",
+      limit: input?.limit,
+      state: typeof input?.state === "string" && input.state !== "" ? input.state : null,
+      kind: typeof input?.kind === "string" && input.kind !== "" ? input.kind : null,
+    });
+    return { status: out.ok ? 200 : 400, body: out };
+  }
+
+  if (action === "memoryMark") {
+    const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
+    if (!sessionId) return { status: 400, body: { ok: false, error: { code: "session/not-found", message: "需要 sessionId" } } };
+    const scopeKey = resolveSessionScopeKey(home, sessionId);
+    if (!scopeKey) {
+      return { status: 400, body: { ok: false, error: { code: "memory/no-scope", message: "无法确定该会话的工作区（会话日志缺 cwd）" } } };
+    }
+    // async（与 extract 一样返回 Promise；route 会 await）
+    return markClaimState({
+      home,
+      scopeKey,
+      id: input?.id,
+      state: input?.state,
+      reason: typeof input?.reason === "string" ? input.reason : null,
+      now: Date.now(),
+    }).then((out) => ({ status: out.ok ? 200 : 400, body: out }));
   }
 
   if (action === "extract") {

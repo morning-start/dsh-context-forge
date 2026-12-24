@@ -238,6 +238,7 @@
     "memory/invalid-state",
     "memory/write-failed",
     "memory/store-unavailable",
-    "store/busy"
+    "store/busy",
+    "session/not-found"
   ]
 }

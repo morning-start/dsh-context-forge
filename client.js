@@ -65,6 +65,34 @@ window.__ModuleLoader__.load({
       ".forge-policy-row input[type=checkbox]{accent-color:#4c8bf5;margin:0}",
       ".forge-num{font:inherit;font-size:12px;width:84px;padding:2px 6px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}",
       ".forge-policy-hint{opacity:.55;font-size:11px}",
+      ".forge-view{color:inherit;font-size:13px;line-height:1.55;padding:18px 22px 28px;max-width:1000px;margin:0 auto;box-sizing:border-box}",
+      ".forge-view-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}",
+      ".forge-view-title{font-size:18px;font-weight:700;margin:0}",
+      ".forge-view-sub{font-size:12px;opacity:.66;margin-top:3px;word-break:break-all}",
+      ".forge-view-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+      ".forge-view-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px;align-items:start}",
+      ".forge-view-card{border:1px solid rgba(127,127,127,.28);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:7px;min-width:0}",
+      ".forge-view-card-title{display:flex;align-items:baseline;gap:8px;margin:0 0 2px;font-size:14px;font-weight:600;flex-wrap:wrap}",
+      ".forge-view-meta{font-size:11px;opacity:.58;font-weight:400;word-break:break-word}",
+      ".forge-kv{display:flex;gap:8px;font-size:12px;line-height:1.55}",
+      ".forge-kv-k{flex:0 0 62px;opacity:.6}",
+      ".forge-kv-v{flex:1 1 auto;min-width:0;word-break:break-word}",
+      ".forge-hint{font-size:12px;color:#3f7fe8;background:rgba(76,139,245,.1);border-radius:6px;padding:5px 8px;line-height:1.5;word-break:break-word}",
+      ".forge-badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid rgba(127,127,127,.35);opacity:.9;white-space:nowrap}",
+      ".forge-badge-on{color:#2f7d4f;border-color:rgba(47,125,79,.45);background:rgba(47,125,79,.08)}",
+      ".forge-badge-off{color:#a05a3a;border-color:rgba(160,90,58,.45);background:rgba(160,90,58,.08)}",
+      ".forge-mem-row{display:flex;flex-direction:column;gap:3px;padding:8px 0;border-top:1px solid rgba(127,127,127,.16)}",
+      ".forge-mem-row:first-of-type{border-top:none}",
+      ".forge-mem-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}",
+      ".forge-mem-text{font-size:13px;white-space:pre-wrap;word-break:break-word}",
+      ".forge-mem-meta{font-size:11px;opacity:.62;display:flex;gap:10px;flex-wrap:wrap;word-break:break-word}",
+      ".forge-mem-actions{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}",
+      ".forge-btn-sm{font:inherit;font-size:11px;padding:2px 9px;border-radius:6px;border:1px solid rgba(127,127,127,.4);background:transparent;color:inherit;cursor:pointer}",
+      ".forge-btn-sm:disabled{opacity:.45;cursor:default}",
+      ".forge-mem-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}",
+      ".forge-input{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit;min-width:180px;flex:1 1 180px}",
+      ".forge-select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}",
+      ".forge-empty-state{font-size:12px;opacity:.72;border:1px dashed rgba(127,127,127,.4);border-radius:8px;padding:10px 12px;line-height:1.6}",
     ].join("\n");
 
     async function callApi(payload) {
@@ -83,6 +111,63 @@ window.__ModuleLoader__.load({
 
     function errorText(reply, fallback) {
       return (reply && reply.error && reply.error.message) || fallback;
+    }
+
+    const COMPRESS_REASON = {
+      compressed: "已压缩",
+      "below-pressure-threshold": "低于压力阀，暂不压缩",
+      "model-algorithm-not-allowed": "所选算法会调用模型，但未允许模型算法自动运行",
+      "min-steps-cooldown": "冷却中（离上次压缩的步数不够）",
+      "growth-floor-not-met": "增长未到闸值",
+      "yield-to-native-compaction": "水位较高，让路给原生压缩",
+      "max-runs-reached": "本会话自动压缩次数已用完",
+      "suspended-no-benefit": "连续无收益，自动压缩已暂停",
+      disabled: "自动压缩已关闭",
+      timeout: "算法超时",
+      "algorithm-error": "算法抛错",
+      "digest-invalid": "摘要未通过契约校验",
+      "digest-empty": "摘要为空（不替换）",
+      "covers-mismatch": "摘要覆盖区间不匹配（不替换）",
+      "not-enough-net-saving": "净省不够（不替换）",
+      "duplicate-digest": "同样的摘要已在上下文里",
+      "plan-unavailable": "当前没有可压缩的区间",
+      "no-scoped-events": "可压区间里没有事件",
+      "no-events": "会话还没有事件",
+      "selection-unknown": "选中的压缩算法不可用",
+      "apply-failed": "宿主未接受替换",
+      "cannot-apply": "当前会话不支持替换",
+    };
+
+    const RECALL_SKIP = {
+      disabled: "自动召回已关闭",
+      "no-query": "本步没有真人消息",
+      "no-scope": "会话没有工作区（cwd 为空）",
+      "no-store": "记忆库还没有建立",
+      "empty-store": "记忆库里还没有记忆",
+      "all-injected": "可见记忆都已在本会话注入过",
+      "no-usable-claims": "可见记忆的适用条件（file-exists）都不成立",
+      "no-memory-algorithm": "没有选记忆算法",
+      "unknown-memory-algorithm": "选中的记忆算法不可用",
+      "no-memory-runner": "记忆算法没有 run",
+      "store-error": "记忆库读取失败",
+      "algorithm-error": "召回算法抛错",
+      "invalid-recall": "召回结果未通过契约校验",
+    };
+
+    function agoText(at) {
+      const t = Number(at);
+      if (!Number.isFinite(t) || t <= 0) return "";
+      const d = Date.now() - t;
+      if (d < 0) return "刚刚";
+      if (d < 60e3) return Math.max(1, Math.round(d / 1e3)) + " 秒前";
+      if (d < 3600e3) return Math.round(d / 60e3) + " 分钟前";
+      if (d < 86400e3) return Math.round(d / 3600e3) + " 小时前";
+      return Math.round(d / 86400e3) + " 天前";
+    }
+
+    function shortSid(sid) {
+      const s = String(sid ?? "");
+      return s.length > 26 ? s.slice(0, 14) + "…" + s.slice(-6) : s;
     }
 
     function AlgorithmCard(props) {
@@ -344,6 +429,245 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ForgeSessionView(props) {
+      const sessionId = props && typeof props.sessionId === "string" ? props.sessionId : "";
+      const [status, setStatus] = React.useState(null);
+      const [statusErr, setStatusErr] = React.useState("");
+      const [mem, setMem] = React.useState(null);
+      const [memErr, setMemErr] = React.useState("");
+      const [query, setQuery] = React.useState("");
+      const [stateFilter, setStateFilter] = React.useState("");
+      const [notice, setNotice] = React.useState("");
+      const [memBusy, setMemBusy] = React.useState(false);
+
+      const loadStatus = async function () {
+        if (!sessionId) return;
+        const reply = await callApi({ action: "sessionStatus", sessionId: sessionId });
+        if (reply && reply.ok) {
+          setStatus(reply);
+          setStatusErr("");
+        } else {
+          setStatusErr(errorText(reply, "加载失败"));
+        }
+      };
+
+      const loadMemory = async function (q, st) {
+        if (!sessionId) return;
+        const reply = await callApi({
+          action: "memorySearch",
+          sessionId: sessionId,
+          query: typeof q === "string" ? q : query,
+          state: typeof st === "string" ? st : stateFilter,
+          limit: 30,
+        });
+        if (reply && reply.ok) {
+          setMem(reply);
+          setMemErr("");
+        } else {
+          setMem(null);
+          setMemErr(errorText(reply, "加载失败"));
+        }
+      };
+
+      React.useEffect(function () {
+        if (!sessionId) return undefined;
+        loadStatus();
+        loadMemory("", "");
+        const timer = setInterval(function () { loadStatus(); }, 4000);
+        return function () { clearInterval(timer); };
+      }, [sessionId]);
+
+      const doSearch = async function () {
+        setMemBusy(true);
+        await loadMemory(query, stateFilter);
+        setMemBusy(false);
+      };
+
+      const doMark = async function (id, next) {
+        setMemBusy(true);
+        setNotice("");
+        const reply = await callApi({ action: "memoryMark", sessionId: sessionId, id: id, state: next });
+        if (reply && reply.ok) {
+          setNotice(next === "invalidated" ? "已停用这条记忆（不再召回）。" : "已恢复为可召回。");
+          await loadMemory(query, stateFilter);
+          loadStatus();
+        } else {
+          setNotice("操作失败：" + errorText(reply, "未知错误"));
+        }
+        setMemBusy(false);
+      };
+
+      const kv = function (label, value) {
+        return h(
+          "div",
+          { className: "forge-kv" },
+          h("span", { className: "forge-kv-k" }, label),
+          h("span", { className: "forge-kv-v" }, value === undefined || value === null || value === "" ? "—" : value),
+        );
+      };
+
+      if (!sessionId) {
+        return h(
+          "div",
+          { className: "forge-root forge-view", "data-forge-view": "true" },
+          h("style", null, CSS),
+          h("div", { className: "forge-empty-state" }, "没有拿到当前会话 id，无法显示本会话的压缩 / 记忆状态。"),
+        );
+      }
+
+      const config = status && status.config ? status.config : null;
+      const sel = config ? config.selection : {};
+      const ap = config ? config.autoPolicy : null;
+      const rp = config ? config.recall : null;
+      const mp = config ? config.memoryAuto : null;
+      const comp = status ? status.compression : null;
+      const rec = status ? status.recall : null;
+      const ext = status ? status.extraction : null;
+
+      const reasonOf = function (r) { return r ? COMPRESS_REASON[r] || r : ""; };
+      const skipOf = function (r) { return r ? RECALL_SKIP[r] || r : ""; };
+      const sinceText = function (ex, mpolicy) {
+        const s = (ex && ex.sinceLast) || {};
+        return "turns " + (s.turns || 0) + "/" + (mpolicy ? mpolicy.afterTurns : "?") + " · steps " + (s.steps || 0) + "/" + (mpolicy ? mpolicy.afterSteps : "?") + " · compressions " + (s.compressions || 0) + "/" + (mpolicy ? mpolicy.afterCompressions : "?");
+      };
+
+      const compressCard = h(
+        "section",
+        { className: "forge-view-card", "data-forge-card": "compression" },
+        h("h4", { className: "forge-view-card-title" }, "自动压缩", h("span", { className: "forge-view-meta" }, ap ? (ap.enabled ? "开" : "关") + " · 压力阀 " + Math.round(ap.defaultPressureThreshold * 100) + "% · 超时 " + ap.timeoutMs + "ms" : "")),
+        kv("算法", sel.compression || "—"),
+        kv("最近判定", comp && comp.lastDecision ? reasonOf(comp.lastDecision.reason) + (comp.lastDecision.at ? " · " + agoText(comp.lastDecision.at) : "") : "本会话还没有压缩判定记录"),
+        comp && comp.lastDecision && comp.lastDecision.reason === "model-algorithm-not-allowed"
+          ? h("div", { className: "forge-hint" }, "当前算法会调用模型，但全局设置未允许模型算法自动运行：可到「设置 → 压缩与记忆 → 运行策略」打开，或让助手调用 context_compress_now 手动压缩。")
+          : null,
+        comp && comp.lastOutcome ? kv("上次执行", (comp.lastOutcome.benefit ? "有收益" : "无收益") + (comp.lastOutcome.reason ? " · " + reasonOf(comp.lastOutcome.reason) : "") + (Number.isFinite(comp.lastOutcome.droppedTokens) ? " · 净省 " + comp.lastOutcome.droppedTokens + " tokens" : "")) : null,
+        comp && comp.lastManualOutcome ? kv("上次手动压缩", comp.lastManualOutcome.ok ? "成功" + (Number.isFinite(comp.lastManualOutcome.droppedTokens) ? " · 净省 " + comp.lastManualOutcome.droppedTokens + " tokens" : "") : reasonOf(comp.lastManualOutcome.reason)) : null,
+        comp && comp.counters ? kv("本会话计数", "自动 " + (comp.counters.autoRuns || 0) + " 次 · 冷却 " + (comp.counters.stepsSinceLast || 0) + " 步 · 连续无收益 " + (comp.counters.consecutiveNoBenefit || 0)) : null,
+        comp && comp.lastDecision && comp.lastDecision.error ? kv("错误", String(comp.lastDecision.error)) : null,
+      );
+
+      const recallCard = h(
+        "section",
+        { className: "forge-view-card", "data-forge-card": "recall" },
+        h("h4", { className: "forge-view-card-title" }, "自动召回", h("span", { className: "forge-view-meta" }, rp ? (rp.enabled ? "开" : "关") + " · " + rp.budgetTokens + " tokens / " + rp.limit + " 条" : "")),
+        kv("算法", sel.memory || "—"),
+        kv("最近召回", rec && rec.last ? (rec.last.ok ? "命中 " + rec.last.hits + " 条 · " + (rec.last.tokensEstimate || 0) + " tokens · " + (rec.last.elapsedMs || 0) + "ms" : "跳过：" + (skipOf(rec.last.skipped) || rec.last.error || "未命中")) + (rec.last.at ? " · " + agoText(rec.last.at) : "") : "本会话还没有召回记录"),
+        rec && rec.last && rec.last.ok && Array.isArray(rec.last.claimIds) && rec.last.claimIds.length ? kv("命中 claim", rec.last.claimIds.join(", ")) : null,
+        rec && rec.last && rec.last.query ? kv("上次 query", rec.last.query) : null,
+        kv("本会话已注入", String(rec ? rec.injected : 0) + " 条"),
+        rec && rec.last && rec.last.skipped === "disabled" ? h("div", { className: "forge-hint" }, "自动召回在全局设置里是关闭的：到「设置 → 压缩与记忆 → 运行策略」打开。") : null,
+      );
+
+      const extractionCard = h(
+        "section",
+        { className: "forge-view-card", "data-forge-card": "extraction" },
+        h("h4", { className: "forge-view-card-title" }, "记忆写入（提取）", h("span", { className: "forge-view-meta" }, mp ? (mp.enabled ? "开" : "关") + " · 每 " + mp.afterTurns + " 轮 / " + mp.afterSteps + " 步 / " + mp.afterCompressions + " 次压缩" : "")),
+        kv("提取器", sel.extraction || "（不提取）"),
+        kv("最近判定", ext && ext.lastDecision ? (ext.lastDecision.reason === "not-due" ? "未到阈值（" + sinceText(ext, mp) + "）" : ext.lastDecision.reason === "due" ? "到点，执行提取" : ext.lastDecision.reason === "no-extraction-provider" ? "没有选提取器（或不提取）" : ext.lastDecision.reason) + (ext.lastDecision.at ? " · " + agoText(ext.lastDecision.at) : "") : "本会话还没有提取判定记录"),
+        ext && ext.lastResult ? kv("上次结果", ext.lastResult.ok ? "ok · claims " + ext.lastResult.claims + " · accepted " + ext.lastResult.accepted + " · written " + ext.lastResult.written : "失败：" + (ext.lastResult.error || ("errors " + ext.lastResult.errors))) : null,
+        ext && ext.sinceLast ? kv("距上次成功写入", sinceText(ext, mp)) : null,
+      );
+
+      const stateOption = function (v, label) { return h("option", { value: v, key: v || "all" }, label); };
+      const isRecallable = function (s) { return s === undefined || s === null || s === "observed" || s === "candidate" || s === "semantic"; };
+
+      const memRows = mem && mem.ok && Array.isArray(mem.claims)
+        ? mem.claims.map(function (c) {
+            const st = c.state || "observed";
+            const canRecall = isRecallable(st);
+            return h(
+              "div",
+              { className: "forge-mem-row", key: c.id },
+              h(
+                "div",
+                { className: "forge-mem-top" },
+                h("span", { className: "forge-badge " + (canRecall ? "forge-badge-on" : "forge-badge-off") }, st),
+                h("span", { className: "forge-badge" }, c.kind),
+                h("span", { className: "forge-id" }, c.id),
+                h(
+                  "span",
+                  { className: "forge-mem-actions" },
+                  canRecall
+                    ? h("button", { type: "button", className: "forge-btn-sm", disabled: memBusy, title: "标为 invalidated，不再被召回", onClick: function () { doMark(c.id, "invalidated"); } }, "停用")
+                    : h("button", { type: "button", className: "forge-btn-sm", disabled: memBusy, title: "改回 observed，恢复召回", onClick: function () { doMark(c.id, "observed"); } }, "恢复"),
+                ),
+              ),
+              h("div", { className: "forge-mem-text" }, c.text || ""),
+              h(
+                "div",
+                { className: "forge-mem-meta" },
+                c.scopeKey ? h("span", null, c.scopeKey) : null,
+                c.cite ? h("span", null, "出处 " + c.cite.episode + " seq " + c.cite.seq) : null,
+                c.updatedAt ? h("span", null, "更新 " + agoText(c.updatedAt)) : null,
+              ),
+            );
+          })
+        : null;
+
+      const memoryCard = h(
+        "section",
+        { className: "forge-view-card", "data-forge-card": "memory" },
+        h("h4", { className: "forge-view-card-title" }, "工作区记忆", h("span", { className: "forge-view-meta" }, mem && mem.ok ? (mem.matched + " 条匹配" + (mem.returned < mem.matched ? " · 显示前 " + mem.returned + " 条" : "")) : "")),
+        h("div", { className: "forge-view-meta" }, status && status.scopeKey ? "可见范围：本工作区 " + status.scopeKey + " + 全局 u:*（只列当前可见的）" : status ? "这个会话没有 cwd，无法确定工作区 scope" : ""),
+        h(
+          "div",
+          { className: "forge-mem-form" },
+          h("input", {
+            className: "forge-input",
+            type: "search",
+            placeholder: "搜索记忆文本（空 = 最近 30 条）…",
+            value: query,
+            onChange: function (e) { setQuery(e.target.value); },
+            onKeyDown: function (e) { if (e.key === "Enter") doSearch(); },
+          }),
+          h(
+            "select",
+            { className: "forge-select", value: stateFilter, onChange: function (e) { const v = e.target.value; setStateFilter(v); loadMemory(query, v); } },
+            stateOption("", "全部状态"),
+            stateOption("observed", "observed · 生效"),
+            stateOption("invalidated", "invalidated · 停用"),
+            stateOption("stale", "stale · 过时"),
+            stateOption("disputed", "disputed · 争议"),
+            stateOption("candidate", "candidate"),
+            stateOption("semantic", "semantic"),
+          ),
+          h("button", { type: "button", className: "forge-btn-sm", disabled: memBusy, onClick: doSearch }, "搜索"),
+        ),
+        memErr ? h("div", { className: "forge-hint" }, memErr) : null,
+        notice ? h("div", { className: "forge-hint" }, notice) : null,
+        mem && mem.ok && mem.claims.length === 0
+          ? h("div", { className: "forge-empty-state" }, query || stateFilter ? "没有匹配的记忆。" : "这个工作区还没有可见的记忆。说一句明确的约束（例如「提交前必须跑测试」）让自动写入记下来，或跑 `npm run extract:once --write`。")
+          : null,
+        memRows,
+      );
+
+      return h(
+        "div",
+        { className: "forge-root forge-view", "data-forge-view": "true" },
+        h("style", null, CSS),
+        h(
+          "div",
+          { className: "forge-view-head" },
+          h(
+            "div",
+            null,
+            h("h3", { className: "forge-view-title" }, "压缩与记忆"),
+            h("div", { className: "forge-view-sub" }, "本会话 " + shortSid(sessionId) + (status && status.scopeKey ? " · 工作区 " + status.scopeKey : "")),
+          ),
+          h(
+            "div",
+            { className: "forge-view-actions" },
+            h("button", { type: "button", className: "forge-btn-sm", onClick: function () { loadStatus(); loadMemory(query, stateFilter); } }, "刷新"),
+          ),
+        ),
+        h("p", { className: "forge-lead" }, "这一页是本会话的运行记录 + 当前工作区可见的长期记忆（随会话/工作区变化）；算法与运行策略在「设置 → 压缩与记忆」，那里是全局的，对所有会话生效。"),
+        statusErr ? h("div", { className: "forge-hint" }, statusErr) : null,
+        !status ? h("div", { className: "forge-empty-state" }, "加载本会话状态中…") : null,
+        status ? h("div", { className: "forge-view-cards" }, compressCard, recallCard, extractionCard) : null,
+        memoryCard,
+      );
+    }
+
     return {
       inject: ["slots"],
       apply(ctx) {
@@ -358,6 +682,19 @@ window.__ModuleLoader__.load({
               },
             },
             Panel,
+          );
+        });
+        ctx.slots.inject("conversation.view", function () {
+          return ctx.slots.register(
+            {
+              name: "conversation.view",
+              id: "context-forge",
+              order: 50,
+              label: function () {
+                return "压缩与记忆";
+              },
+            },
+            ForgeSessionView,
           );
         });
       },
