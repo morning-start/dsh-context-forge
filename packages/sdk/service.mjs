@@ -10,15 +10,13 @@
  * 结构化服务对象 + `apiVersion` 是唯一的对接面，不依赖 instanceof / 同一份模块缓存。
  *
  * 服务形状（apiVersion 1）：
- *   { apiVersion, contractVersion, pluginVersion,
+ *   { apiVersion, pluginVersion,
  *     register(kind, def) → { kind, id, version, unregister() }   // def 先过 define*（同 registry.register）
  *     unregister(kind, id) → boolean
  *     list(kind) → descriptor[]（按 id 排序）
  *     get(kind, id) → descriptor | null
  *     ids(kind) → string[] }
  */
-import { CONTRACT_VERSION } from "./contract/names.mjs";
-
 export const CONTEXT_FORGE_SERVICE = "contextForge";
 export const PROVIDER_SERVICE_API_VERSION = 1;
 
@@ -31,7 +29,6 @@ export function createProviderService({ registry, pluginVersion = null } = {}) {
   }
   const service = {
     apiVersion: PROVIDER_SERVICE_API_VERSION,
-    contractVersion: CONTRACT_VERSION,
     pluginVersion: pluginVersion ?? null,
     /** @param {"compression"|"memory"|"extraction"} kind @param {any} def */
     register(kind, def) {

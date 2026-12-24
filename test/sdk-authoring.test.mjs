@@ -40,7 +40,6 @@ test("registry.unregister + provider 服务：注册返回带 unregister 的 han
   const registry = createRegistry({});
   const svc = createProviderService({ registry });
   assert.equal(svc.apiVersion, 1);
-  assert.equal(svc.contractVersion, 2.1);
   assert.equal(CONTEXT_FORGE_SERVICE, "contextForge");
   assert.deepEqual(svc.ids("compression"), []);
 

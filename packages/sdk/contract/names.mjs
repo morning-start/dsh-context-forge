@@ -13,8 +13,6 @@
  * 新增一个名字时，先改这里，再跑 `npm run names:write`，否则门禁红 —— 这是设计而非约定。
  */
 
-export const CONTRACT_VERSION = 2.1; // v1.7: 记忆写侧 kind `extraction`；v1.8: 作用域（w:/u:）契约；v1.9: 管理面错误码；v2.0: 每算法可调参数；v2.1: 领域服务层（provider createSession / Injection 契约 / injection/invalid） // v1.0 → v1.1 → … → v1.4 → v1.6 → v1.7 → v1.8 → v1.9 → v2.0 → v2.1
-
 /** 棋谱基线格式版本（`graph.json.version`）。真实数据里 535/535 = 1。 */
 export const GRAPH_VERSION = 1;
 
@@ -193,11 +191,10 @@ export const REQUIRED = Object.freeze({
 
 /**
  * 把封闭集摊平成可序列化的形状。`closed-set.json` 就是它的 JSON 形式。
- * @returns {{version:number, generatedFrom:string, graphVersion:number, enums:object, required:object, errorCodes:string[]}}
+ * @returns {{generatedFrom:string, graphVersion:number, enums:object, required:object, errorCodes:string[]}}
  */
 export function closedSet() {
   return {
-    version: CONTRACT_VERSION,
     generatedFrom: "contract/names.mjs",
     graphVersion: GRAPH_VERSION,
     enums: {

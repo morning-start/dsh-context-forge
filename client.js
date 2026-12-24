@@ -697,7 +697,7 @@ window.__ModuleLoader__.load({
             h("span", { className: "forge-status", role: "status" }, status),
           ),
           policySection,
-          h("div", { className: "forge-foot" }, "契约 v" + catalog.contractVersion + " · 默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择与各算法参数写入 context-forge.json"),
+          h("div", { className: "forge-foot" }, "默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择与各算法参数写入 context-forge.json"),
           ),
         ),
       );

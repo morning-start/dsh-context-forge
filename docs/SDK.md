@@ -159,13 +159,12 @@ engine.resetSession({ sessionId });                                             
 ## 6. 生命周期
 
 - **算法注册**：`defineAlgorithmPlugin` / `registry.register` → 返回 `handle.unregister()`（幂等）；
-  宿主 `ctx.provide("contextForge", service)`，`service.apiVersion` 协商，`contractVersion` 现行 2.0；
+  宿主 `ctx.provide("contextForge", service)`，`service.apiVersion` 协商；
   `ctx.effect` 清理时逆序注销。
 - **状态版本**：`infra/state-store.mjs` 支持 `version` 封装与 `migrate({version,data})`；
   旧无 version 文件按 legacy 迁移，迁移失败/版本不认识 → `null`（当空状态），不抛。
 - **会话状态**：`flows.resetSession` 清三类流程状态；`flows/memory-auto.mjs` 的 `createMemoryAutoFlow` 负责自动记忆的计数/游标/状态；官方宿主的 `agent/created`（仅 `clear`）与
   `/forge reset-session` 做备份式复位（在 `plugin/lifecycle.mjs`）。
-- **契约版本**：`CONTRACT_VERSION` 在 `contract/names.mjs`；新增字段/原因码向后兼容，破坏性变更升主版本。
 
 ---
 

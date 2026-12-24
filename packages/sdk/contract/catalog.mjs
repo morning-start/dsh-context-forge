@@ -13,7 +13,6 @@
  * 真的有这个 id。普通算法（没写 pairedWith）`recommendation` 就是 null，页面只介绍它擅长什么。
  * 对方不存在时不伪造推荐，记进 warnings（provider/pair-unresolved）。
  */
-import { CONTRACT_VERSION } from "./names.mjs";
 import { DEFAULT_AUTO_POLICY, effectivePressureThreshold } from "./auto.mjs";
 import { defaultSelection, resolveSelection } from "./selection.mjs";
 import { validate } from "./validate.mjs";
@@ -86,7 +85,6 @@ export function buildCatalog(registry, { selection = null } = {}) {
     /* 注册表某一类为空（部分注册的宿主）：目录照出，默认留空，由调用方决定 */
   }
   return {
-    contractVersion: CONTRACT_VERSION,
     sections,
     defaultSelection: fallback,
     selection: selection ?? null,

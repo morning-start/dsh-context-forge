@@ -10,7 +10,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closedSet, CONTRACT_VERSION, REQUIRED } from "@morning-start/dsh-context-forge-sdk/contract/names.mjs";
+import { closedSet, REQUIRED } from "@morning-start/dsh-context-forge-sdk/contract/names.mjs";
 import { REGISTRY, DEFAULT_SELECTION } from "../algorithms/index.mjs";
 import { defaultSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import { buildCatalog } from "@morning-start/dsh-context-forge-sdk/contract/catalog.mjs";
@@ -27,7 +27,6 @@ export function contractReport() {
   });
   const catalog = buildCatalog(REGISTRY);
   return {
-    contractVersion: CONTRACT_VERSION,
     shapes: Object.keys(REQUIRED),
     enums: Object.fromEntries(Object.entries(closed.enums).map(([k, v]) => [k, v.length])),
     errorCodes: closed.errorCodes.length,
@@ -47,7 +46,6 @@ export function contractReport() {
 
 export function renderReport(rep) {
   const lines = [];
-  lines.push(`contract v${rep.contractVersion}`);
   lines.push(`  shapes (${rep.shapes.length}): ${rep.shapes.join(", ")}`);
   lines.push(`  enums: ${Object.entries(rep.enums).map(([k, n]) => `${k}×${n}`).join(" · ")}`);
   lines.push(`  errorCodes: ${rep.errorCodes}`);

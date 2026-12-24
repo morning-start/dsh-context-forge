@@ -1,6 +1,6 @@
-# 契约 v2.1（dsh-context-forge）
+# 契约（dsh-context-forge）
 
-> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。契约版本 **2.1**（v1.9 → v2.0 → v2.1 见下方摘要）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
+> 2026-12-23 改名：项目 dsh-context-forge，包 `@morning-start/dsh-context-forge`（原 dsh-compress-memory-container；仓库目录名不改）。**不单独维护契约版本号**：契约变更随 SDK 版本发布（见下方摘要）。旧配置 / 旧状态 / 旧 digest 只读兼容，见 design 11。
 
 > 这个文件是**给实现者和宿主看的总纲**；可执行的唯一来源是 `contract/` 下的模块（`names.mjs` 的封闭集、
 > `validate.mjs` 的形状、`provider.mjs` / `registry.mjs` / `selection.mjs` / `conformance.mjs` 的端口）。
@@ -15,7 +15,7 @@
 
 > **v2.0（每算法可调参数，2026-12-24）**：新 `contract/algorithm-settings.mjs` —— 算法描述符可选 `settings`（`number` / `boolean` / `select`，含 `min/max/step/integer/unit/options/hint`）；`validateSettingsSchema`（描述符级，`provider/invalid`）/ `defaultAlgorithmSettings` / `normalizeAlgorithmSettings`（坏值静默回落默认）/ `validateAlgorithmSettings`（保存前严格校验 → 新码 `settings/invalid`）/ `sameAlgorithmSettings`；`names.mjs` 加 `SETTING_TYPES` 枚举（closed-set 13 组）与 `settings/invalid`（**87 码**）；`CONTRACT_VERSION 2.0`。取值不在描述符里：用户值存 `<home>/context-forge.json` 的 `algorithmSettings[kind][id]`，宿主把有效值放进 `run(input).settings`。
 
-> **v2.1（领域服务层，2026-12-24）**：compression / memory 描述符可选对象形态 `createSession(context) → 会话对象`（纯函数 `run` 保持；extraction 暂只 `run`），`validateProviderSession` + `COMPRESSION_SESSION_METHODS` / `MEMORY_SESSION_METHODS`；新 `contract/injection.mjs`：`makeInjection` / `validateInjection` / `validateInjections` / `mergeInjections`（slot / priority / placement / tokens / source 标记；单步 priority 降序 → slot 去重 → 预算截断）；`names.mjs` 加 `injection/invalid`（**88 码**）；`CONTRACT_VERSION 2.1`。领域服务入口在 `flows/session.mjs`（`openSession` → `SessionContext` 的 `.compression` / `.memory` / 生命周期），详见 design 24。
+> **领域服务层（2026-12-24）**：compression / memory 描述符可选对象形态 `createSession(context) → 会话对象`（纯函数 `run` 保持；extraction 暂只 `run`），`validateProviderSession` + `COMPRESSION_SESSION_METHODS` / `MEMORY_SESSION_METHODS`；新 `contract/injection.mjs`：`makeInjection` / `validateInjection` / `validateInjections` / `mergeInjections`（slot / priority / placement / tokens / source 标记；单步 priority 降序 → slot 去重 → 预算截断）；`names.mjs` 加 `injection/invalid`（**88 码**）。领域服务入口在 `flows/session.mjs`（`openSession` → `SessionContext` 的 `.compression` / `.memory` / 生命周期），详见 design 24。
 
 ## 1. 这份契约固定了什么
 

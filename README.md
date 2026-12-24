@@ -120,7 +120,7 @@ npm run memory -- mark --cwd <dir> --id <claim id> --state <state>    # B1：改
 npm run conformance -- <模块路径> [--json]                              # C2：第三方算法一致性验收；示例 examples/acme-context-algos
 ```
 
-契约总纲在 [docs/contract.md](docs/contract.md)（v2.0，含 v1.7-b 写侧、v1.8 自动写入/作用域、v1.9 管理/策略码 + 异步记忆一致性、v2.0 每算法可调参数）。三步走的进度：
+契约总纲在 [docs/contract.md](docs/contract.md)。三步走的进度：
 
 | 步 | 状态 | 落在哪 |
 |---|---|---|
@@ -198,6 +198,12 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### 未发版 · 版本收敛：只保留插件版本与 SDK 版本
+
+- **只保留两个包版本**：根包 `@morning-start/dsh-context-forge`（DSH 插件版本）与子包 `@morning-start/dsh-context-forge-sdk`（SDK 版本）。不再单独维护/对外展示“契约版本”：`contract/names.mjs` 的 `CONTRACT_VERSION`、`service.contractVersion`、`catalog.contractVersion`、客户端页脚与 `contract-report` 的 contract 版本行全部移除；`closed-set.json` 的 `version` 字段同步去掉（形状/枚举/错误码不变）。
+- **版本节奏**：后续内部小步提交不再逐个抬包版本；只在真正发版时统一升插件版本 / SDK 版本。
+- **验证**：全量测试保持 274 pass / 0 fail；`node scripts/wiring.mjs --check` PASS。
 
 ### v1.9.17 · 能力契约补强：JobsPort（后台任务）+ 契约/文档聚焦压缩与记忆能力
 
