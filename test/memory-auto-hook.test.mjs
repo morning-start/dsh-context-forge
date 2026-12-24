@@ -310,3 +310,38 @@ test("memory-store 真库：内置 claim store 写 UCE claims → verify ok / lo
     t.diagnostic("longmemory 不在本机 node_modules（跳过跨实现交叉验证）");
   }
 });
+
+test("v1.9.7 limit 打满时按 seq 往前分批：limit=2 的 4 条约束一条不丢、跨批重复不重复写，游标仍推到 maxSeq", async () => {
+  const home = tmpHome();
+  cfg(home);
+  const events = [
+    userEv(1, "第一条：必须跑测试。"),
+    userEv(3, "第一条：必须跑测试。"),
+    userEv(5, "第二条：不要动 app/。"),
+    userEv(7, "第三条：记得先备份。"),
+    userEv(9, "第四条：禁止提交密钥。"),
+  ];
+  const session = makeSession("D:\\work\\demo", events);
+  const rec = recorder();
+  const auto = createMemoryAuto({ home, registry: REGISTRY, now: clock(), writeClaims: rec.writeClaims, limit: 2 });
+  const res = await auto.runOnce({ session, sid: SID, providerId: "user-constraint-extractive", reason: ["test"] });
+  assert.equal(res.ok, true);
+  assert.equal(res.claims, 4, "四句都抽到（没被 limit=2 截成 2 条）");
+  assert.equal(rec.calls.length, 1);
+  assert.deepEqual(rec.calls[0].claims.map((c) => c.support[0].seq).sort((a, b) => a - b), [3, 5, 7, 9], "跨批重复的同一句话只留一条（seq 1 的重复被去重）");
+  assert.equal(new Set(rec.calls[0].claims.map((c) => c.text)).size, 4, "4 条不同文本");
+  assert.equal(loadMemoryAutoState(home, SID).lastSeq, 9, "游标仍推到 maxSeq（都已处理）");
+});
+
+test("v1.9.7 scope 回退：session 没有 header 只有 cwd 也能提取（与 recall-inject 同口径）", async () => {
+  const home = tmpHome();
+  cfg(home);
+  const events = [userEv(1, "提交前必须跑测试。")];
+  const session = { id: SID, cwd: "D:\\work\\demo", snapshotEvents: () => events.slice() };
+  const rec = recorder();
+  const auto = createMemoryAuto({ home, registry: REGISTRY, now: clock(), writeClaims: rec.writeClaims });
+  const res = await auto.runOnce({ session, sid: SID, providerId: "user-constraint-extractive", reason: ["test"] });
+  assert.equal(res.ok, true);
+  assert.equal(res.scopeKey, "w:d:/work/demo");
+  assert.equal(rec.calls.length, 1);
+});

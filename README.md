@@ -12,14 +12,14 @@
 本仓是 **pnpm workspace**（`pnpm-workspace.yaml` → `packages/*`）：主包在根目录，**一个 SDK 子包**放在 `packages/sdk`（含两层 `contract/` + `algorithms/`，以及第三方接入面 `service.mjs` / `authoring.mjs`）。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.5（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.6（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（231 条）
+├─ test/                                node:test 用例（235 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
-│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.1.2（唯一子包，零第三方依赖、不 import DSH）
+│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.1.3（唯一子包，零第三方依赖、不 import DSH）
 │     ├─ index.mjs                      入口：重导出 contract/index + algorithms/index + service + authoring
 │     ├─ service.mjs                    宿主服务形状 / createProviderService / CONTEXT_FORGE_SERVICE（"contextForge"）
 │     ├─ authoring.mjs                  第三方接入：defineAlgorithmPlugin(...) → { name, apply }
@@ -37,7 +37,7 @@ SDK 一个包同时是「契约 + 内置实现/注册表 + 第三方接入面」
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.1.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，231 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
+常用：`pnpm install`、`pnpm test`（根，235 条）、`pnpm run gate`、`pnpm -r list --depth -1`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -68,7 +68,7 @@ export const { name, apply } = defineAlgorithmPlugin({
 ## 常用命令
 
 ```bash
-npm test        # 231 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
+npm test        # 235 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -162,6 +162,15 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### v1.9.7 · 记忆侧修复：RPR 时间衰减 / UCE 去噪 / limit 分批游标 / scope 回退
+
+- **同款 `covers-mismatch` 不存在**：记忆代码只用事件日志的 seq（`seq > lastSeq` 游标、倒序找真人 user），不读 `session.surface`。沙盒真机这轮 memory-auto 跑通：turns 到点 → `claims 10 / accepted 10 / written 10`，`lastSeq` 推到 13710；recall 也走了（query「请只回复一个字：好。」→ 未命中 → 跳过）。
+- **RPR 时间衰减是死代码 → 修**：`memory-rule-recency` 只读顶层 `claim.occurredAt`，但契约把 `occurredAt` 定义在 `support[]` 项上（schema.json），UCE 也不写它 —— 沙盒 16 条 + 真库 27 条 claim 的 occurredAt 出现 0 次。现在 `claimOccurredAt(claim)`：顶层优先，否则取 `support[].occurredAt` 的最大值；UCE 写 `support[0].occurredAt = ev.time`。实测（新 1 天 / 旧 60 天）修前 **1.328 / 1.328**，修后 **1.282 / 0.673**。
+- **UCE 过召 → 收窄**：问句（`?？` / 要不要 / 是不是 / 为什么 / 什么 / 怎么 …）不是约束 → 跳过；`>` 开头的引用行（转述别人的话）→ 跳过；切句改成逐行（跨行拼出来的片段不保证是原文子串）。真机这局长会话 `limit=1000` 跑 UCE：**10 条 → 2 条**（`这个信息展示面板不要放在设置上面。` rule + `…我们应该借鉴。` preference）；「还应该做什么」「应该是两部分吗？」「如果不能，是因为什么」「> 不能直接接进现在的契约。」「…要不要…」都不再产 claim。
+- **limit 打满 + lastSeq 推到 maxSeq 会漏更早的句子 → 分批**：`memory-auto.extractAll` 打满 limit 就取本批产出最旧的 seq 作下一批上界（只喂更早的事件），直到某批不足 limit；跨批按 quote 去重。真机 `limit=1` 重放仍拿全 2 条（修前只拿 1 条，且不同 seq 的同句会重复写）。批边界那条消息里没装下的句子会随本批被越过（已知边界）。
+- **scope 回退对齐**：`memory-auto` 用 `session?.header?.cwd ?? session?.cwd`（与 recall-inject 同）。
+- 测试 +4（`algorithms.test.mjs`：RPR 衰减、UCE 去噪；`memory-auto-hook.test.mjs`：limit 分批 + 跨批去重、scope 回退）→ **235 tests / gate PASS**；root **0.1.6** / SDK **0.1.3**；契约 1.9 未变。设计：`docs/design/18-记忆侧修复.md`；台账：`docs/caption/memory-side-fix.md`。
 
 ### v1.9.6 · 长会话自动压缩修复：covers 按 seq 跨度（不再误报 `covers-mismatch`）
 

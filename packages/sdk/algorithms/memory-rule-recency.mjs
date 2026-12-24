@@ -10,7 +10,10 @@
  *   · 活性：`invalidated / stale / disputed` 不召回；
  *   · 类型：只召回 rule / preference / fact / pattern（antipattern 交给 LCR）；
  *   · 打分：词面 IDF 求和 × kind 权重（rule 1.3、preference 1.2、fact 1.0、pattern 1.0）
- *           × 时间因子（给了 now 且 claim.occurredAt 是数字：0.5 + 0.5·e^(−ageDays/14)；否则 1）；
+ *           × 时间因子（给了 now 且 claim 的时间是数字：0.5 + 0.5·e^(−ageDays/14)；否则 1）；
+ *           时间戳（v1.9.7 修）：契约把 occurredAt 定义在 **support[] 项**上（schema.json），
+ *           旧代码只读顶层 `claim.occurredAt` → 真库/内置 UCE 的 claim 从来没衰减过。
+ *           现在先看顶层，没有就取 support[] 里最大的（最新的）occurredAt。
  *   · 预算：按分数装，装不下记 dropped.count。
  *
  * 确定性：`now` 必须由宿主经 input 传入（不给就不衰减）——不读系统时钟，两次调用结果一致。
@@ -32,6 +35,27 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function clipChars(text, max) {
   const chars = [...String(text ?? "")];
   return chars.length <= max ? String(text ?? "") : chars.slice(0, Math.max(1, max)).join("");
+}
+
+/**
+ * claim 的时间戳（v1.9.7）：顶层 `claim.occurredAt` 优先；没有就取 `support[].occurredAt` 的最大值
+ * （契约 schema 把 occurredAt 定义在 support 项上；多条出处取最新的一条）。
+ * 都没有/不是数字 → null（不衰减）。
+ * @param {any} claim
+ * @returns {number|null}
+ */
+export function claimOccurredAt(claim) {
+  const top = claim?.occurredAt;
+  if (top !== undefined && top !== null && top !== "" && Number.isFinite(Number(top))) return Number(top);
+  let latest = null;
+  for (const s of Array.isArray(claim?.support) ? claim.support : []) {
+    const v = s?.occurredAt;
+    if (v === undefined || v === null || v === "") continue;
+    const n = Number(v);
+    if (!Number.isFinite(n)) continue;
+    latest = latest === null ? n : Math.max(latest, n);
+  }
+  return latest;
 }
 
 /**
@@ -58,8 +82,8 @@ export function recallRuleRecency({ claims = [], query = "", scopeKey = null, bu
   const idf = (t) => Math.log(1 + N / (1 + (df.get(t) ?? 0)));
   const recency = (claim) => {
     if (now === null || now === undefined || !Number.isFinite(Number(now))) return 1;
-    const at = Number(claim.occurredAt);
-    if (!Number.isFinite(at)) return 1;
+    const at = claimOccurredAt(claim);
+    if (at === null) return 1;
     const ageDays = Math.max(0, (Number(now) - at) / DAY_MS);
     return 0.5 + 0.5 * Math.exp(-ageDays / HALF_LIFE_DAYS);
   };

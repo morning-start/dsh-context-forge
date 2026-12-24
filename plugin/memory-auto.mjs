@@ -149,6 +149,50 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
     }
   };
 
+  /**
+   * v1.9.7：extraction 一次最多产 `limit` 条（UCE 从最新往旧装，装满就停）。如果一局里合规的句子
+   * 比 limit 多，一次 runExtractionCore 只拿得到最新的 limit 条；而成功后 lastSeq 又会推到 maxSeq
+   * → 更早的那些句子永远看不到。这里按 seq 由新到旧分批往前扫：
+   *   第 1 批 = 全部新事件 → 打满 limit 就取本批最旧的产出 seq 作下一批的上界（只喂比它更早的事件），
+   *   直到某批返回 < limit 条（说明扫到最旧了）或没有更早的事件。
+   * 批边界那条消息里没装下的句子会随本批一起被越过（宁可少抽；不为了它引回「重复产同一条」的死循环）。
+   * 跨批按产出文本（UCE 的 text = quote）去重（UCE 调用内部的 `seen` 只在一批里有效；同一句话在不同 seq 重复出现时只留先碰到的那条）。
+   * 返回与 runExtractionCore 同形的聚合结果（claims 是各批并集）。
+   */
+  async function extractAll({ events, episode, scopeKey, limit, providerId }) {
+    const claims = [];
+    const errors = [];
+    const seenText = new Set(); // 跨批去重（同一次 UCE 调用内部的 `seen` 只在那一批里有效）
+    let upperSeq = Infinity;
+    for (let round = 0; round < 1000; round += 1) {
+      const batch = upperSeq === Infinity ? events : events.filter((e) => e.seq < upperSeq);
+      if (batch.length === 0) break;
+      const core = await runExtractionCore({ events: batch, episode, scopeKey, limit, providerId, registry, now: now() });
+      if (core.error || core.ok !== true) {
+        return {
+          ...core,
+          ok: false,
+          claims,
+          accepted: 0,
+          errors: [...errors, ...(core.errors ?? [])],
+        };
+      }
+      for (const c of core.claims) {
+        const key = String(c?.text ?? c?.support?.[0]?.quote ?? "");
+        if (key !== "" && seenText.has(key)) continue;
+        if (key !== "") seenText.add(key);
+        claims.push(c);
+      }
+      errors.push(...(core.errors ?? []));
+      if (core.claims.length === 0 || core.claims.length < limit) break;
+      const seqs = core.claims.map((c) => c?.support?.[0]?.seq).filter((n) => Number.isInteger(n));
+      const oldest = seqs.length > 0 ? Math.min(...seqs) : null;
+      if (oldest === null || oldest <= 0 || oldest >= upperSeq) break;
+      upperSeq = oldest;
+    }
+    return { ok: true, provider: providerId, episode, scopeKey, limit, claims, accepted: claims.length, errors };
+  }
+
   async function runOnce({ session, sid, providerId, reason }) {
     const started = now();
     const state0 = loadMemoryAutoState(home, sid);
@@ -165,16 +209,17 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
       return res;
     }
 
-    const scopeKey = workspaceScopeKey(session?.header?.cwd);
+    // 与 recall-inject 同口径：header.cwd 优先，退到 session.cwd（v1.9.7 对齐；旧代码只读 header.cwd）
+    const scopeKey = workspaceScopeKey(session?.header?.cwd ?? session?.cwd);
     if (!scopeKey) {
-      const res = { ok: false, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), scopeKey: null, claims: 0, accepted: 0, written: 0, errors: [], error: "缺少 workspace scope（session.header.cwd 为空）", reason, auto: true, elapsedMs: now() - started, at: now() };
+      const res = { ok: false, provider: providerId, sessionId: sid, episode: episodeIdForSession(sid), scopeKey: null, claims: 0, accepted: 0, written: 0, errors: [], error: "缺少 workspace scope（session.header.cwd / session.cwd 为空）", reason, auto: true, elapsedMs: now() - started, at: now() };
       saveMemoryAutoState(home, sid, { ...state0, lastResult: resultSummary(res) });
       writeLastExtraction(home, res);
       return res; // 失败不推进游标/计数
     }
 
     const episode = episodeIdForSession(sid);
-    const core = await runExtractionCore({ events: newEvents, episode, scopeKey, limit, providerId, registry, now: now() });
+    const core = await extractAll({ events: newEvents, episode, scopeKey, limit, providerId });
 
     let writeRes = null;
     if (core.ok && core.claims.length > 0) {

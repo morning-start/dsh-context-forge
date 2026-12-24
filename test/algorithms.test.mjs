@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { compressSession, pickQuoteLine, name as COMP_NAME } from "@morning-start/dsh-context-forge-sdk/algorithms/compression-failure-first.mjs";
 import { recall, tokenize, name as MEM_NAME } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-lexical.mjs";
+import { recallRuleRecency, claimOccurredAt } from "@morning-start/dsh-context-forge-sdk/algorithms/memory-rule-recency.mjs";
 import { validateDigest, validateRecall, verifyDigest, validate } from "@morning-start/dsh-context-forge-sdk/contract/validate.mjs";
 import { BUILTIN, DEFAULT_COMPRESSION, DEFAULT_MEMORY, REGISTRY } from "@morning-start/dsh-context-forge-sdk/index.mjs";
 import { checkExtractionConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
@@ -241,4 +242,44 @@ test("写侧内置 v1.7-b：user-constraint-extractive —— 只从真人 user 
   assert.equal(new Set(claims.map((c) => c.id)).size, claims.length, "同批 id 唯一");
   assert.deepEqual(provider.run(sample), claims, "同 input 两次同 JSON（确定性）");
   assert.deepEqual(provider.run({ ...sample, scopeKey: "" }), [], "scopeKey 空 → 不产 claim");
+});
+
+test("v1.9.7 RPR 时间衰减：occurredAt 在 support[] 上也生效（14 天半衰期）；没时间戳不衰减；顶层仍优先", () => {
+  const DAY = 86400000;
+  const now = 1_800_000_000_000;
+  const mk = (id, at) => ({
+    id, kind: "rule", state: "observed", scopeKey: "w:e:/a", text: "提交前必须跑测试",
+    support: [{ episode: "ep-1", seq: 1, quote: "提交前必须跑测试", ...(at !== null ? { occurredAt: at } : {}) }],
+  });
+  const fresh = recallRuleRecency({ claims: [mk("x-old", now - 60 * DAY), mk("x-new", now - 1 * DAY)], query: "提交 测试", scopeKey: "w:e:/a", budgetTokens: 1000, limit: 5, now });
+  assert.equal(fresh.hits.length, 2);
+  assert.equal(fresh.hits[0].claimId, "x-new", "更新的一条排前面");
+  assert.ok(fresh.hits[0].score > fresh.hits[1].score, "support[].occurredAt 参与打分（修复前两者相等）");
+  const noTime = recallRuleRecency({ claims: [mk("x-old", null), mk("x-new", null)], query: "提交 测试", scopeKey: "w:e:/a", budgetTokens: 1000, limit: 5, now });
+  assert.equal(noTime.hits[0].score, noTime.hits[1].score, "没有时间戳 → 不衰减");
+  assert.equal(claimOccurredAt({ occurredAt: 5, support: [{ occurredAt: 99 }] }), 5, "顶层优先");
+  assert.equal(claimOccurredAt({ support: [{ occurredAt: 10 }, { occurredAt: 30 }] }), 30, "多条出处取最新");
+  assert.equal(claimOccurredAt({ support: [{}] }), null);
+});
+
+test("v1.9.7 UCE 去噪：问句 / 引用行（>）不抽、'要不要' 不再被 '不要' 命中；support.occurredAt = 事件 time", async () => {
+  const events = [
+    ev(1, "user/message", "我想知道 UI 想展示什么信息？这涉及到数据应该放在什么位置上。\n还应该做什么\n应该是两部分吗？"),
+    ev(2, "user/message", "看一下能被接入吗？如果不能，是因为什么"),
+    ev(3, "user/message", "> 不能直接接进现在的契约。\n这个信息展示面板不要放在设置上面。"),
+    ev(4, "user/message", "> 旧上下文：要不要放进长期库\n可以，工作区的要不要放在文件夹里？"),
+    ev(5, "user/message", "提交前必须跑测试。"),
+  ];
+  const provider = REGISTRY.select("extraction", "user-constraint-extractive");
+  const sample = { events, episode: "ep-abcdefgh", scopeKey: "w:e:/a", limit: 10 };
+  const claims = provider.run(sample);
+  assert.deepEqual(claims.map((c) => c.support[0].seq).sort((a, b) => a - b), [3, 5], "只剩真正的约束（问句/引用行/要不要 都不算）");
+  const rule = claims.find((c) => c.support[0].seq === 3);
+  assert.equal(rule.kind, "rule");
+  assert.equal(rule.support[0].quote, "这个信息展示面板不要放在设置上面。");
+  const pref = claims.find((c) => c.support[0].seq === 5);
+  assert.equal(pref.support[0].occurredAt, 5, "occurredAt 取事件 time（给 RPR 用）");
+  const r = await checkExtractionConformance(provider, sample);
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.deepEqual(provider.run(sample), claims, "确定性不变");
 });
