@@ -351,6 +351,8 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
         async recall(input) { return acme.memory[0].run(input); },
         inject() { return [{ slot: "memory:recall", kind: "dsh-context-forge", form: "recall", text: "召回卡一条", priority: 5, tokens: 7 }]; },
         turnEnd() { hooksCalled.push("memory.turnEnd"); },
+        refresh(input) { hooksCalled.push("memory.refresh"); return { refreshed: true, reason: input.reason ?? null, scopeKey: input.scopeKey }; },
+        consolidate(input) { hooksCalled.push("memory.consolidate"); return { consolidated: true, reason: input.reason ?? null }; },
         dispose() { hooksCalled.push("memory.dispose"); },
       };
     },
@@ -416,9 +418,13 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
   await session.turnEnd();
   await session.idle();
   await session.archive();
+  const refreshed = await session.memory.refresh({ reason: "test-refresh" });
+  assert.deepEqual(refreshed, { ok: true, called: true, result: { refreshed: true, reason: "test-refresh", scopeKey: "w:e:/demo" } });
+  const consolidated = await session.memory.consolidate({ reason: "test-consolidate" });
+  assert.deepEqual(consolidated, { ok: true, called: true, result: { consolidated: true, reason: "test-consolidate" } });
   session.dispose();
   assert.equal(jobBags[0].pending(), 0, "session.dispose 应清掉 provider 登记的后台任务");
-  for (const h of ["compression.turnEnd", "memory.turnEnd", "compression.idle", "compression.archive", "compression.dispose", "memory.dispose"]) {
+  for (const h of ["compression.turnEnd", "memory.turnEnd", "compression.idle", "compression.archive", "memory.refresh", "memory.consolidate", "compression.dispose", "memory.dispose"]) {
     assert.equal(hooksCalled.includes(h), true, `应调用 ${h}`);
   }
 });
@@ -451,6 +457,8 @@ test("独立使用 · flows：openSession 兼容简单形态（run）provider + 
   assert.equal(injected.injections.length, 1, "简单形态（run）记忆 provider 也通过 Injection 契约产出标准召回注入");
   assert.equal(injected.injections[0].message.source.form, "recall");
   assert.match(injected.injections[0].message.content[0].text, /测试必须用 pnpm test/);
+  const refreshSkipped = await ctx.memory.refresh();
+  assert.deepEqual(refreshSkipped, { ok: true, called: false, skipped: "no-refresh", result: null }, "简单形态（run）provider 未实现 refresh 时明确跳过");
 
   // cache 淘汰：max=2，第 3 个会话挤掉最老的
   assert.equal(cache.peek({ sessionId: "session-kit-simple-1", session: fakeSession }), ctx, "peek：已存在的会话上下文");

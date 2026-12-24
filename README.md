@@ -199,6 +199,12 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
 
+### 未发版 · memory.refresh / consolidate 从契约声明变为可调用
+
+- `SessionContext` 的 `memory` 子服务新增 `refresh(input?)` / `consolidate(input?)`，调用对象 memory provider 的可选钩子；未实现时明确返回 `{ok:true, called:false, skipped:"no-refresh"|"no-consolidate"}`，抛错返回 `{ok:false, called:true, error}`。
+- 语义是“调用方按需触发”（索引刷新/记忆整理属于调用方或宿主策略），SDK 不在 `beforeStep` / `turnEnd` 自动调用；契约里的可选方法因此不再是死声明。
+- 全量测试 277 pass / 0 fail（对象 provider 用例覆盖 refresh/consolidate 调用与返回值；简单 provider 用例覆盖 skip 语义）；wiring gate PASS；standalone example OK。
+
 ### 未发版 · 设置页展示 provider 能力形态（对象会话 / 函数式）
 
 - SDK `contract/catalog.mjs` 的算法条目新增 `session` 元数据：对象形态 provider 为 `{ form:"object", required:[…], optional:[…] }`（列出契约允许的生命周期方法；provider 实际实现由会话对象决定），函数式 provider 为 `{ form:"function" }`。

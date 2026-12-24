@@ -478,6 +478,26 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       return mergeInjections(normalizeContributions(raw), { budgetTokens: input.budgetTokens ?? null });
     }
 
+    /**
+     * 调用 memory provider 会话上的可选钩子（refresh / consolidate）。由调用方按需触发；
+     * SDK 不在 beforeStep/turnEnd 里自动调用（何时整理/重建索引属于调用方/宿主策略）。
+     * @param {"refresh"|"consolidate"} method
+     */
+    async function memoryHook(method, input = {}) {
+      if (disposed) return { ok: false, called: false, error: "session disposed" };
+      const ps = providerSession("memory");
+      if (!ps || typeof ps.object?.[method] !== "function") {
+        return { ok: true, called: false, skipped: `no-${method}`, result: null };
+      }
+      try {
+        const result = await ps.object[method]({ sessionId: sid, scopeKey: scope, episode: ep, now: basePorts.clock.now(), ...input });
+        return { ok: true, called: true, result: result ?? null };
+      } catch (error) {
+        basePorts.logger.warn(`provider memory/${ps.id} ${method} failed`, { error: String(error?.message ?? error) });
+        return { ok: false, called: true, error: String(error?.message ?? error), result: null };
+      }
+    }
+
     // ── 步前流水线：压缩一步 → 压缩重注入 → 记忆召回 → 记忆注入 → 合并 ──
     async function beforeStep(input = {}) {
       if (disposed) return { ok: false, error: "session disposed" };
@@ -563,6 +583,8 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       recall: memoryRecall,
       extract: memoryExtract,
       inject: memoryInject,
+      refresh: (input = {}) => memoryHook("refresh", input),
+      consolidate: (input = {}) => memoryHook("consolidate", input),
     });
 
     return Object.freeze({
