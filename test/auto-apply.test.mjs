@@ -186,7 +186,7 @@ test("auto-state：tickStep / observeUsage / applyRunOutcome / 挂起", () => {
   assert.equal(s.consecutiveNoBenefit, 1);
   assert.equal(s.autoRuns, 2);
   s = applyRunOutcome(s, { benefit: false, now: 3000 });
-  assert.equal(s.consecutiveNoBenefit, 2, "连续两次无收益 → 交给 shouldAutoCompress 判 suspended-no-benefit");
+  assert.equal(s.consecutiveNoBenefit, 2, "连续无收益只累计诊断计数，不再挂起自动压缩");
   assert.equal(s.baselinePromptTokens, 400000, "没给 promptTokens 时保留上次 baseline");
   s = applyRunOutcome(s, { benefit: true, now: 4000 });
   assert.equal(s.consecutiveNoBenefit, 0);

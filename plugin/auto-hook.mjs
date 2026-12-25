@@ -39,7 +39,7 @@ export function readSelection(home, registry) {
 }
 
 /** 从宿主 tokenMeter 读真实 usage；没有就 null。 */
-function readUsageFromHost(ctx, payload) {
+export function readUsageFromHost(ctx, payload) {
   try {
     const meter = (typeof ctx?.get === "function" ? ctx.get("tokenMeter") : undefined) ?? ctx?.tokenMeter;
     const session = payload?.agent?.session;

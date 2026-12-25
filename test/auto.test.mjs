@@ -39,7 +39,6 @@ test("策略非法：auto/policy + 字段路径", () => {
     [{ ...std, ceilingRatio: 0.9 }, "ceilingRatio"], // 硬顶 > 让路
     [{ ...std, defaultPressureThreshold: 0.85 }, "defaultPressureThreshold"],
     [{ ...std, growthFloorRatio: 0 }, "growthFloorRatio"],
-    [{ ...std, maxPerSession: -1 }, "maxPerSession"],
     [{ ...std, timeoutMs: 0 }, "timeoutMs"],
     [{ ...std, enabled: "yes" }, "enabled"],
   ];
@@ -101,9 +100,9 @@ test("硬顶保险丝：usage ≥ 50% 时不等增长闸，立刻压（ceilingBy
   const r = shouldAutoCompress(std, s);
   assert.equal(r.run, true);
   assert.equal(r.ceilingBypassed, true);
-  // 同时仍受让路水位与次数上限约束
+  // 同时仍受让路水位与最小间隔约束
   assert.equal(shouldAutoCompress(std, { ...s, usageRatio: 0.81 }).reason, "yield-to-native-compaction");
-  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).reason, "max-runs-reached");
+  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).run, true, "没有每会话次数上限");
   // 步数冷却仍在硬顶之前判：太密也不连压
   assert.equal(shouldAutoCompress(std, { ...s, stepsSinceLast: 1 }).reason, "min-steps-cooldown");
 });
@@ -122,17 +121,18 @@ test("每压缩算法可以自带阀位：0.45 的算法在 0.40 不触发、0.4
   assert.equal(shouldAutoCompress(std, { ...base, usageRatio: 0.4, algorithmAutoTrigger: null }).run, true, "不带的用默认 35%");
 });
 
-test("次数上限、无收益挂起", () => {
+test("没有每会话次数上限、不会因无收益挂起；只由最小间隔/增长闸等控制节奏", () => {
   const s = { usageRatio: 0.4, autoRuns: 1, stepsSinceLast: 10, tokensGrownSinceLast: 99999, windowTokens: 1_000_000 };
-  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).reason, "max-runs-reached");
-  assert.equal(shouldAutoCompress(std, { ...s, consecutiveNoBenefit: 2 }).reason, "suspended-no-benefit");
+  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 3 }).run, true);
+  assert.equal(shouldAutoCompress(std, { ...s, autoRuns: 99, consecutiveNoBenefit: 9 }).run, true);
+  assert.equal(shouldAutoCompress(std, { ...s, stepsSinceLast: 1 }).reason, "min-steps-cooldown");
 });
 
-test("recordAutoRun：有收益清零；连续两次无收益挂起；超 drop 上限 / 超时 / 压完仍高于目标都不算收益", () => {
+test("recordAutoRun：有收益清零；无收益只记诊断（suspended 不再作为闸门）；超 drop 上限 / 超时 / 压完仍高于目标都不算收益", () => {
   assert.equal(recordAutoRun(std, { droppedTokens: 1000, compressibleTokens: 4000, elapsedMs: 30, resultingUsageRatio: 0.3 }).benefit, true);
   const noDrop = recordAutoRun(std, { droppedTokens: 0, compressibleTokens: 4000, previousNoBenefit: 0 });
   assert.deepEqual([noDrop.benefit, noDrop.consecutiveNoBenefit, noDrop.suspended], [false, 1, false]);
-  assert.equal(recordAutoRun(std, { droppedTokens: 0, previousNoBenefit: 1 }).suspended, true);
+  assert.equal(recordAutoRun(std, { droppedTokens: 0, previousNoBenefit: 1 }).suspended, false);
   const tooMuch = recordAutoRun(std, { droppedTokens: 3000, compressibleTokens: 4000 });
   assert.equal(tooMuch.benefit, false);
   assert.ok(tooMuch.reasons.includes("drop-cap-exceeded"));

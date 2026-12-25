@@ -16,8 +16,8 @@
  *
  * 其它守门（沿用上一版，顺序见 shouldAutoCompress）：
  *   · enabled 默认 true（2026-12-23 用户要求：默认开启；enabled=false 才走 disabled）；usesModel=true 的算法默认不进自动通道；
- *   · 每会话最多 maxPerSession 次；两次之间至少 minStepsBetween 步；
- *   · 连续两次无收益 → 本会话自动压缩挂起（suspended-no-benefit）；
+ *   · 不设每会话次数上限；两次之间至少 minStepsBetween 步（最小压缩间隔就是防连压的闸）；
+ *   · 无收益只记诊断，不再因此挂起（`consecutiveNoBenefit` 保留在状态里供观察）；
  *   · 目标保留比 targetRetention = 0.30（压完回落到 30% 附近，留在 30–50% 带内）。
  *
  * 「旧的基础」= 上一次自动压缩之后（autoRuns > 0）。第一次（autoRuns === 0）没有旧基线，
@@ -26,7 +26,7 @@
 
 /** @typedef {{
  * enabled:boolean, defaultPressureThreshold:number, targetRetention:number, ceilingRatio:number, yieldWatermark:number,
- * growthFloorTokens:number, growthFloorRatio:number, keepRecentTurns:number, maxPerSession:number, minStepsBetween:number,
+ * growthFloorTokens:number, growthFloorRatio:number, keepRecentTurns:number, minStepsBetween:number,
  * timeoutMs:number, modelAlgorithmsAllowed:boolean, maxDropRatio:number, minRetainRatio:number }} AutoPolicy */
 
 /** 用户给的默认阀位：35%。 */
@@ -42,7 +42,6 @@ export const DEFAULT_AUTO_POLICY = Object.freeze({
   growthFloorTokens: 40000,
   growthFloorRatio: 0.05,
   keepRecentTurns: 2,
-  maxPerSession: 3,
   minStepsBetween: 5,
   timeoutMs: 80,
   modelAlgorithmsAllowed: false,
@@ -55,14 +54,14 @@ export const DEFAULT_AUTO_POLICY = Object.freeze({
  * （用户要的默认 = standard，阀位 35%。）
  */
 export const AUTO_PRESETS = Object.freeze({
-  conservative: Object.freeze({ ...DEFAULT_AUTO_POLICY, defaultPressureThreshold: 0.45, targetRetention: 0.38, ceilingRatio: 0.55, growthFloorTokens: 60000, growthFloorRatio: 0.08, maxPerSession: 1, minStepsBetween: 10, keepRecentTurns: 3 }),
+  conservative: Object.freeze({ ...DEFAULT_AUTO_POLICY, defaultPressureThreshold: 0.45, targetRetention: 0.38, ceilingRatio: 0.55, growthFloorTokens: 60000, growthFloorRatio: 0.08, minStepsBetween: 10, keepRecentTurns: 3 }),
   standard: Object.freeze({ ...DEFAULT_AUTO_POLICY }),
-  aggressive: Object.freeze({ ...DEFAULT_AUTO_POLICY, defaultPressureThreshold: 0.30, targetRetention: 0.25, ceilingRatio: 0.45, growthFloorTokens: 20000, growthFloorRatio: 0.03, maxPerSession: 5, minStepsBetween: 3, keepRecentTurns: 1 }),
+  aggressive: Object.freeze({ ...DEFAULT_AUTO_POLICY, defaultPressureThreshold: 0.30, targetRetention: 0.25, ceilingRatio: 0.45, growthFloorTokens: 20000, growthFloorRatio: 0.03, minStepsBetween: 3, keepRecentTurns: 1 }),
 });
 
 const FRACTIONS_OPEN = ["targetRetention", "growthFloorRatio"]; // [0,1] 里更严的另判
 const FRACTIONS = ["defaultPressureThreshold", "ceilingRatio", "yieldWatermark", "growthFloorRatio", "maxDropRatio", "minRetainRatio", "targetRetention"];
-const INTS = ["growthFloorTokens", "keepRecentTurns", "maxPerSession", "minStepsBetween", "timeoutMs"];
+const INTS = ["growthFloorTokens", "keepRecentTurns", "minStepsBetween", "timeoutMs"];
 const BOOLS = ["enabled", "modelAlgorithmsAllowed"];
 
 /**
@@ -158,9 +157,6 @@ export function shouldAutoCompress(policy, state = {}) {
   if (usage < pr.pressureThreshold) return { ...base, reason: "below-pressure-threshold" };
 
   const autoRuns = Number.isFinite(s.autoRuns) ? s.autoRuns : 0;
-  if (autoRuns >= policy.maxPerSession) return { ...base, reason: "max-runs-reached" };
-  const noBenefit = Number.isFinite(s.consecutiveNoBenefit) ? s.consecutiveNoBenefit : 0;
-  if (noBenefit >= 2) return { ...base, reason: "suspended-no-benefit" };
   if (autoRuns > 0 && Number.isFinite(s.stepsSinceLast) && s.stepsSinceLast < policy.minStepsBetween) {
     return { ...base, reason: "min-steps-cooldown" };
   }
@@ -197,7 +193,8 @@ export function recordAutoRun(policy, run = {}) {
   return {
     benefit,
     consecutiveNoBenefit,
-    suspended: consecutiveNoBenefit >= 2,
+    // 历史字段：保留形状供诊断/兼容，但不再作为自动压缩闸门（只由最小间隔等控制节奏）。
+    suspended: false,
     reasons: [
       ...(run.error ? ["error"] : []),
       ...(!elapsedOk ? ["timeout"] : []),

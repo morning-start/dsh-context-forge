@@ -5,7 +5,7 @@
  * 形状：{ version:1, sessionId, autoRuns, stepsSinceLast, tokensGrownSinceLast, consecutiveNoBenefit,
  *         baselinePromptTokens, windowTokens, lastRunAt, lastOutcome, lastDigestHash }
  *
- * 为什么不放内存：重启归零会绕过 maxPerSession 与"旧基线"增长闸（多压）。
+ * 为什么不放内存：重启归零会绕过"旧基线"增长闸和最小压缩间隔（多压）。
  * 为什么不进会话日志：DSH 对未知事件类型 fail-closed（compact 的测绘记录过）；sidecar 是插件自己的账。
  *
  * 写盘 tmp+rename；读不到/坏文件 → 当全新状态（corrupt 只由调用方记 warn），不抛。
