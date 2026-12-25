@@ -45,7 +45,12 @@ SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面�
 边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：全 SDK 只 import node://包内相对；kit 不得 import service/authoring/index；SDK 里不得有 algorithms；根 algorithms 只 import SDK contract）；独立使用由 `test/sdk-kit.test.mjs` + `examples/standalone-kit/run.mjs` 验。分层与逐文件归属：[docs/SDK.md](docs/SDK.md)。
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.6.0）。
-**发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
+**发布（SDK / 插件分开）**：同一个 [.github/workflows/release.yml](.github/workflows/release.yml) 按 tag 分流：
+- 只发 SDK：`sdk-v<SDK 版本>`（如 `sdk-v0.6.1`），只执行 `publish-sdk`；
+- 只发插件：`v<插件版本>`（如 `v0.2.1`），只执行 `publish-plugin`；
+- 同时发：先推 `sdk-v*`，等 SDK 在 npm 可见后再推 `v*`；workflow 会校验 tag 与各自 `package.json` 的版本一致。
+- npm 上两个包的 Trusted Publisher 仍指向同一个 `release.yml`，不需要改 npm 配置。
+- 根插件依赖 SDK 的 `workspace:*` 会在发布时改写为当时 `packages/sdk/package.json` 的版本；SDK 单独发新版不会改已发布的插件依赖。
 常用：`pnpm install`、`pnpm test`（根，341 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入

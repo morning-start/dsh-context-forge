@@ -4,13 +4,16 @@ on:
   push:
     tags:
       - "v*"
+      - "sdk-v*"
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
-  publish:
+  publish-plugin:
+    # 插件 tag：v<plugin version>；sdk-v* 不会进入这个 job
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,17 +29,40 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Test
         run: pnpm test
-      - name: Check SDK version on npm
-        id: sdk-version
+      - name: Check tag matches plugin version
         run: |
-          SDK_VERSION=$(node -p "require('./packages/sdk/package.json').version")
-          if npm view "@morning-start/dsh-context-forge-sdk@$SDK_VERSION" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
+          EXPECTED="v$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "$EXPECTED" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match plugin package version ${EXPECTED}" >&2
+            exit 1
           fi
-      - name: Publish SDK
-        if: steps.sdk-version.outputs.published != 'true'
-        run: pnpm --filter @morning-start/dsh-context-forge-sdk publish --access public --provenance --no-git-checks
       - name: Publish plugin
         run: pnpm --filter @morning-start/dsh-context-forge publish --access public --provenance --no-git-checks
+
+  publish-sdk:
+    # SDK tag：sdk-v<sdk version>；只发 SDK，不动插件
+    if: startsWith(github.ref_name, 'sdk-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Test
+        run: pnpm test
+      - name: Check tag matches SDK version
+        run: |
+          EXPECTED="sdk-v$(node -p "require('./packages/sdk/package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "$EXPECTED" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match SDK package version ${EXPECTED}" >&2
+            exit 1
+          fi
+      - name: Publish SDK
+        run: pnpm --filter @morning-start/dsh-context-forge-sdk publish --access public --provenance --no-git-checks
