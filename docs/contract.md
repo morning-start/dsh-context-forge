@@ -177,7 +177,8 @@ v1.6-b 的 `guarantees`：FFE = `["failure","user"]`，UCF = `["user"]`；目录
 
 - 压缩已由 `plugin/auto-hook.mjs` 接宿主 `agent/pre-step`；写侧 v1.8 起**自动触发**（`agent/turn-stopping` 的增量提取；旧 D-106「不做自动提取」已被 v1.8 取代；见 §6.5），手动 `extract:once [--write]` 保留；没做算法市场/远端分发（先 §4 的本地选择）；
 - 不评价算法质量（谁召回得准是评估，不是契约）；
-- 不做跨仓写：`roots.json` / 中断结算 / 共存预算仍是设计里未落地的批次（见 `docs/design/03-修复方案.md`）。
+- 不做跨仓写旧插件的具体文件布局；v2.2 只提供通用的 `protocols` 端口（roots / settled / budget，见
+  `docs/design/25-SDK缺口补齐.md`），旧棋谱的 `roots.json` / 中断结算 / 共存预算文件适配仍属于产品/适配层。
 
 ## 9. 加一个算法的三步
 

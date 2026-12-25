@@ -15,10 +15,10 @@
 
 ```
 dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
-├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / LCR / RPR / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
+├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / LCR / RPR / LGR / MER / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（280 条）
+├─ test/                                node:test 用例（307 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
@@ -46,7 +46,7 @@ SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面�
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.1）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，280 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
+常用：`pnpm install`、`pnpm test`（根，307 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -104,7 +104,7 @@ await engine.extract({ sessionId, events, scopeKey });                          
 ## 常用命令
 
 ```bash
-npm test        # 280 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务
+npm test        # 307 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务、claim 生命周期状态机、新增内置算法
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -125,7 +125,7 @@ npm run conformance -- <模块路径> [--json]                              # C2
 | 步 | 状态 | 落在哪 |
 |---|---|---|
 | ① 完成契约 | ✅ v2.0（含 v1.7-b / v1.8 / v1.9） | 14 形状 / 13 枚举 / **87 码**；v1.9 多 11 个管理/策略/会话错误码、`checkMemoryConformance` 改 async 并支持 `deterministic:false`、`defineAlgorithmPlugin` 导出 `providers`；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `packages/sdk/contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`packages/sdk/contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write`；**v2.0** 加可选 `provider.settings`（每算法可调参数 schema）+ `contract/algorithm-settings.mjs`（normalize/validate）+ `settings/invalid`（87 码）+ `settingTypes`（13 枚举） |
-| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE（压缩）/ LCR·RPR（记忆读取）/ UCE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（v1.8：FFE + LCR + UCE） |
+| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE/UCF/GFC/GRD（压缩）/ LCR/RPR/LGR/MER（记忆读取）/ UCE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（v1.8：FFE + LCR + UCE） |
 | ③ 多个算法、用户自选 | 🟡 机制就绪 + 示例第三方插件（`examples/acme-context-algos` 过 conformance；**未真机接入**） | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory, extraction?}, reg)`；验收用 `npm run conformance -- <模块>` |
 
 ## 设置页插件（v1.6；v1.8 起两组：压缩 + 记忆；v1.9.10 起移到左侧导航）
@@ -206,6 +206,53 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - 完整介绍集中在点开后的算法详情页：简介、擅长、保证保留、自动触发阀位、推荐搭配、执行形态（函数式 / 对象会话与生命周期）、参数表单。
 - 「不提取」伪卡片同步精简为「不提取 + 关闭记忆写入标签 + 一句简介」；真实沙盒验证首屏布局与 FFE 详情页。
 - 全量测试 280 pass / 0 fail；wiring gate PASS；standalone example OK。
+
+### 未发版 · SDK 缺口补齐：统一 pre-step、可调用的协同协议、claim 有效期端口
+
+- **宿主 pre-step 收口到一条链**：新增 `plugin/pre-step.mjs` 并由 `index.js` 只挂它；调一次 `SessionContext.beforeStep`（压缩 → 压缩 reinject → 召回 → 记忆 inject → 合并），把全部 Injection 按 placement 插入 `decision.messages`。`usage` 缺失时压缩跳过但召回仍执行；保留 `recall-last.json` / 每会话 `last` 诊断。`auto-hook` 继续只服务手动压缩工具，旧 `recall-inject` 导出保留但不再重复挂载。
+- **roots / settled / budget 从校验器变为运行时协议**：新增 `contract/protocols.mjs`（构造器 + 校验），`ports.createProtocolStore` 默认把值存在 StatePort 的 `cap:protocol:*`；`SessionContext.protocols` 提供 `roots.get/set`、`settled.get/list/set`、`budget.get/list/set`，对象 provider 可通过 `createSession(context).protocols` 使用。`beforeStep` 在未显式传预算时用 `budget[compact]` / `budget[memory]` 作为两侧注入上限。
+- **claim 有效期可扩展**：新增 `ClaimValidityPort` 与 `checkClaimValidity`；默认 file-exists 行为不变，`validity.type:"file"` 在无同名 precondition 时也核验；commit/version 由调用方注入 validator，无 validator 按无法核验放行。
+- **模型 / 检索端口**：新增可选 `ModelPort` / `EmbeddingPort` / `RerankPort`（暂无内置适配器）；`model` 进入压缩/提取 provider 输入与对象上下文，`embedding / rerank / graph` 进入记忆召回输入，宿主 pre-step 每步读取会话图并传给压缩/召回。详见 [design 26](docs/design/26-模型与检索端口补充.md)。
+- **不越 SDK 边界**：折叠/checkpoint/LLM 摘要引擎仍属于压缩 provider，claim 的 supersede/invalidate/adjudication 状态机仍属于记忆 provider；SDK 只补共有的生命周期入口、端口与注入编排。详见 [design 25](docs/design/25-SDK缺口补齐.md)。
+- **验证**：全量 289 pass / 0 fail；wiring gate PASS（unsettled=9 / todo=3）；standalone example OK（版本号留到发版时统一抬）。
+
+### 未发版 · 设置页：模型配置 + 运行策略补全（左侧只留算法选择）
+
+- **界面职责拆分**：左侧「压缩与记忆」主面板只保留算法选择卡片 / 算法详情 / 保存选择；新增 `settings.section`「压缩与记忆」放运行策略、模型配置、生命周期诊断。`package.json` 的 `dsh.client.inject` 补上 `@deepseek-ai/dsh-client-ui-settings`；会话视图的引导文案同步指向「设置 → 压缩与记忆」。
+- **模型配置 UI**：设置页新增「模型配置」区：跟随当前 Agent 默认模型 / 固定 `provider + model`，可调 `maxTokens` 与 `temperature`；不保存 endpoint/API key，鉴权沿用 DSH 的 `llm` 服务。`plugin/model-port.mjs` 用 `ctx.llm.stream(...)` 实现 SDK `ModelPort`，`index.js` 把它注入 `SessionContext`，生成式压缩 / 模型提取 provider 的 `run(input).model` 因此可用。
+- **运行策略补全**：压缩增加保留轮数 / 最小间隔；召回增加 `perClaimOnce`；记忆写入增加每 N 步 / N 次压缩 / N 分钟 / 会话结束补提取 / 允许 agent 主动提取。全部走现有 `savePolicy` 校验。
+- **自动压缩不再有次数上限**：`shouldAutoCompress` 去掉 `maxPerSession` 与“连续两次无收益挂起”；`consecutiveNoBenefit` 只保留为诊断记录。防止连压由 `minStepsBetween`（最小压缩间隔）控制；压力阀 / 增长闸仍决定什么时候值得压。默认策略 / 设置页同步移除“每会话最多次数”。详见 [design 28](docs/design/28-去掉自动压缩次数上限.md)。
+- **API**：`state` 返回 `model` 与 `modelInfo`（当前默认模型 + provider 列表）；新增 `saveModel`，只改 `model` 字段，保留 selection / 策略 / 算法参数。
+- **仍缺**：`EmbeddingPort` / `RerankPort` 尚无宿主适配器（后置待办；DSH 当前只暴露 chat 的 `llm` 服务）；模型配置按压缩/记忆角色区分，但仍是全局配置（不按会话/单个算法）；在线模型探测按用户裁定不做。详见 [design 27](docs/design/27-设置页-模型配置与策略补全.md) 与 [design 29](docs/design/29-范围裁定-后置与不做.md)。
+- **验证**：全量 293 pass / 0 fail；wiring gate PASS；standalone example OK。
+
+### 未发版 · 模型按压缩/记忆分角色 + 记忆 claim 生命周期状态机
+
+- **模型配置分角色**：`model` 改成 `{ compression, memory }` 两份角色配置，各自可 `follow`（复用 DSH 当前默认模型）或 `fixed`（provider/model + 输出参数）；旧版平铺 `model` 自动兼容并同时作用于两个角色。宿主 `createHostModelPorts` 生成两个 `ModelPort`，SDK 用 `modelPortFor(ports, role)` 路由：压缩 provider 拿 compression，提取/记忆 provider 拿 memory。
+- **设置页**：模型配置区拆成「压缩模型」「记忆模型」两组，分别选择跟随/固定与参数；只改一个角色时另一个保留。`saveModel` 兼容部分角色提交。
+- **claim 生命周期状态机**：新增 `contract/claim-lifecycle.mjs`（纯函数）：
+  - `supersedeClaim`（旧 claim → `invalidated`，记 `supersededBy` / 时间 / 原因；同 by 幂等，不同替代者拒绝）；
+  - `invalidateClaim`（无替代者失效；幂等）；
+  - `adjudicateClaims`（winner 默认 `observed`、loser 默认 `invalidated`，产出 adjudication 记录）；
+  - 状态迁移表 + 非法迁移拒绝；状态仍使用 `observed / candidate / semantic / disputed / invalidated / stale`。
+- **宿主落库**：`plugin/memory-lifecycle.mjs` 在写锁内写 claim 与 `adjudications/<id>.json`，写后 `verify`；宿主工具新增 `memory_supersede` / `memory_invalidate` / `memory_adjudicate`（共 7 个工具），CLI 增加 `supersede / invalidate / adjudicate`。
+- **后置/不做**：`EmbeddingPort` / `RerankPort` 宿主适配器后置；不做在线模型探测/生成预览；不适配旧棋谱 `roots.json` 布局。见 [design 29](docs/design/29-范围裁定-后置与不做.md)；状态机细节见 [design 30](docs/design/30-claim生命周期状态机.md)。
+- **验证**：全量 307 pass / 0 fail；wiring gate PASS；standalone example OK。
+
+### 未发版 · 扩展内置压缩与记忆算法
+
+- **新增压缩**：
+  - `goal-failure-constraint`（GFC，目标+失败+约束）：初始真人目标 + 失败/悬空边错误行 + 最近用户消息；逐字抽取、不调模型；`guarantees:["failure","user"]`。
+  - `goal-and-recent-decisions`（GRD，目标+最近决定）：初始真人目标 + 最近 assistant/message 原文前缀（role=`decision`）；不保留失败行；`guarantees:["user"]`。
+- **新增记忆**：
+  - `lexical-graph-recall`（LGR，图锚定词面召回）：在词面 IDF 上加 `support.edgeId/nodeId` 当前图锚定加权；无图时退化为词面召回。
+  - `multi-evidence-recall`（MER，多证据共识召回）：词面命中后按 support 条数 + semantic 状态加权；多出处/已确认的记忆更靠前。
+- **按需接入对象会话生命周期**：
+  - GFC / GRD 改为对象会话 provider（保留 `run` 兼容）：`observe` 记住初始目标 / 最近决定，`compress` 正常压缩，`reinject` 在 digest 缺少目标或决定时补注入，`dispose` 清理；状态走 `context.state`。
+  - LGR 改为对象会话 provider（保留 `run`）：`recall` 按 graph 对象身份缓存索引，`refresh` / `consolidate` 清缓存，`dispose` 释放。
+  - FFE / UCF / LCR / RPR / MER / UCE 仍为函数式：它们没有需要跨步维护的状态，不强行加生命周期钩子。
+- **默认不变**：FFE + LCR + UCE；GFC ↔ MER 为推荐搭配。算法选择页自动出现新卡片（由 `buildCatalog` 从注册表生成）。
+- **验证**：全量 307 pass / 0 fail；wiring gate PASS；8 个内置算法均过 `check*Conformance`。
 
 ### 未发版 · 插件层生命周期入口：设置页诊断区 + 会话视图重置按钮
 
@@ -350,7 +397,7 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
   - `/forge status` 只读：配置 / 主机前提（tokenMeter · hooks · tools）/ 长期记忆库（claims · manifest · 本工作区可见）/ 本会话三块（压缩计数、召回去重、提取游标）
   - `/forge init` 幂等：建 `<home>/context-forge/{auto,recall,memory-auto}` 目录、`memory-context` 库目录 + 缺 `manifest.json` 时补一份（空库 verify 过）；不改配置、不写 claim
   - `/forge verify` 只读：配置校验（坏 selection / 坏策略 → 报，不改）+ 记忆库 verify 明细
-  - `/forge reset-session`（`reset` 为别名）：本会话 3 个状态文件改名备份 `.bak-<ts>`（新名 + 旧名回退目录都算）；解除 `suspended-no-benefit` / `max-runs-reached` / 重新召回；不删 claims、不改配置
+  - `/forge reset-session`（`reset` 为别名）：本会话 3 个状态文件改名备份 `.bak-<ts>`（新名 + 旧名回退目录都算）；重置自动压缩计数 / 重新召回；不删 claims、不改配置
   - `tokenMeter:false` 时明说「没有 tokenMeter → 自动压缩不会触发」，不再是静默的「还没有判定记录」
 - **`plugin/lifecycle.mjs`**（`lifecycleReport` / `initLifecycle` / `resetSessionState` / `probeStore` / `probeHost` / `readLifecycleConfig`，纯逻辑可单测）+ **`plugin/commands.mjs`**（解析 / 排版 / 注册）。HTTP 新增只读 `action:"lifecycle"`（可带 `sessionId`）返回同一份报告；`state` 响应不动。
 - 测试 +12 → **247 pass / gate PASS**；root **0.1.7** / SDK 0.1.3（SDK 未改）；契约 1.9 未变。设计：`docs/design/19-生命周期与初始化.md`；台账：`docs/caption/lifecycle-init.md`。
