@@ -47,7 +47,7 @@ test("client 模块：注册 id = 包名，factory 返回 inject/apply", () => {
   assert.equal(typeof mod.apply, "function");
 });
 
-test("apply：配置页从设置移到左侧 —— 注册 main 面板 + sidebar.panellist 入口 + conversation.view", () => {
+test("apply：左侧注册 main + sidebar.panellist（算法选择），设置注册 settings.section，会话注册 conversation.view", () => {
   const captured = loadClient();
   const { react } = fakeReact();
   const mod = captured.factory(() => react);
@@ -85,15 +85,23 @@ test("apply：配置页从设置移到左侧 —— 注册 main 面板 + sidebar
   assert.equal(iconTree.type, "svg");
   assert.equal(iconTree.props.width, 20);
   assert.equal(iconTree.props["aria-hidden"], "true");
-  assert.deepEqual(calls[4].slice(0, 2), ["inject", "conversation.view"]);
-  const [, viewOpts, viewCompType] = calls[5];
+  assert.deepEqual(calls[4].slice(0, 2), ["inject", "settings.section"]);
+  const [, settingsOpts, settingsCompType] = calls[5];
+  assert.equal(settingsOpts.name, "settings.section");
+  assert.equal(settingsOpts.id, "context-forge");
+  assert.equal(typeof settingsOpts.order, "number");
+  assert.equal(typeof settingsOpts.label, "function");
+  assert.equal(settingsOpts.label(), "压缩与记忆");
+  assert.equal(settingsCompType, "function");
+  assert.deepEqual(calls[6].slice(0, 2), ["inject", "conversation.view"]);
+  const [, viewOpts, viewCompType] = calls[7];
   assert.equal(viewOpts.name, "conversation.view");
   assert.equal(viewOpts.id, "context-forge");
   assert.equal(typeof viewOpts.order, "number");
   assert.equal(viewOpts.label(), "压缩与记忆");
   assert.equal(viewCompType, "function");
-  assert.equal(calls.length, 6, "注册 main + sidebar.panellist + conversation.view 三处");
-  assert.equal(JSON.stringify(calls).includes("settings.section"), false, "配置页不再注册到设置里");
+  assert.equal(calls.length, 8, "注册 main + sidebar.panellist + settings.section + conversation.view 四处");
+  assert.equal(JSON.stringify(calls).includes("settings.section"), true, "设置 section 已注册");
 });
 
 test("主面板组件在加载态能渲染（不抛、包含「加载中」文案）；会话视图组件也注册且能渲染", () => {
@@ -133,9 +141,9 @@ test("主面板组件在加载态能渲染（不抛、包含「加载中」文�
   assert.match(JSON.stringify(bareTree), /没有拿到当前会话 id/);
 });
 
-test("client.js 文案含「压缩算法」「记忆算法」「推荐搭配」「擅长」布局提示 + 运行策略区（只设置）", () => {
+test("client.js 文案含「压缩算法」「记忆算法」「推荐搭配」「擅长」布局提示 + 运行策略/模型配置区（只设置）", () => {
   const code = fs.readFileSync(path.join(repoRoot, "client.js"), "utf8");
-  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "main", "sidebar.panellist", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed", "conversation.view", "data-forge-view", "sessionStatus", "memorySearch", "memoryMark", "saveAlgorithmSettings", "resetAlgorithmSettings", "forge-detail", "data-forge-open", "data-forge-setting", "algorithmSettings", "点开调整参数", "forge-cards", "data-forge-tags", "forge-tag"]) {
+  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "main", "sidebar.panellist", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed", "模型配置", "压缩模型", "记忆模型", "data-forge-model-role", "保存模型配置", "saveModel", "data-forge-model", "modelInfo", "模型配置", "conversation.view", "data-forge-view", "sessionStatus", "memorySearch", "memoryMark", "saveAlgorithmSettings", "resetAlgorithmSettings", "forge-detail", "data-forge-open", "data-forge-select", "forge-card-select", "forge-card-detail", "data-forge-recorded-by", "data-forge-setting", "algorithmSettings", "点开调整参数", "forge-cards", "data-forge-tags", "forge-tag"]) {
     assert.ok(code.includes(needle), `client.js missing ${needle}`);
   }
 });

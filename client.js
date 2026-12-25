@@ -1,11 +1,14 @@
 /**
- * 浏览器半边（DSH Client module）：设置页里的「压缩与记忆」一节。
+ * 浏览器半边（DSH Client module）：左侧「压缩与记忆」放算法选择；设置弹窗里的
+ * 「压缩与记忆」一节放全局运行策略 / 模型配置 / 生命周期诊断。
  *
  * 页面布局（按用户要求：首屏卡片只放短介绍与特征标签；完整介绍进详情页）：
- *   压缩算法 / 记忆算法 / 记忆提取（卡片网格）
+ *   左侧 main：压缩算法 / 记忆算法 / 记忆提取（卡片网格）
  *     每张卡：标题 + id + 特征标签（确定性 / 是否调用模型 / 形态 / 对象会话 …）+ 一句简介 + 展开提示
  *     点卡片 → 算法详情页：完整简介 / 擅长 / 保证保留 / 推荐搭配 / 执行形态 / 参数
- *   [保存] [恢复默认] → 运行策略 → 生命周期诊断
+ *   [保存] [恢复默认]（算法选择）
+ *
+ *   设置 section（settings.section）：运行策略 → 模型配置 → 生命周期诊断。
  *
  * 推荐规则：只有算法描述符里写了 pairedWith（成套匹配）的才显示「★ 推荐搭配」；
  * 普通算法不显示推荐，只显示「擅长：…」。数据全部来自 Host 的 /context-forge/api。
@@ -31,11 +34,13 @@ window.__ModuleLoader__.load({
       ".forge-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
       ".forge-section-sub{font-size:12px;font-weight:400;opacity:.62}",
       ".forge-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:stretch}",
-      ".forge-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid rgba(127,127,127,.3);border-radius:12px;cursor:pointer;transition:border-color .12s,box-shadow .12s;min-width:0}",
+      ".forge-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid rgba(127,127,127,.3);border-radius:12px;cursor:default;transition:border-color .12s,box-shadow .12s;min-width:0}",
       ".forge-card:hover{border-color:rgba(96,148,255,.65)}",
       ".forge-card-on{border-color:#4c8bf5;box-shadow:0 0 0 1px #4c8bf5 inset}",
       ".forge-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
       ".forge-card-head input{accent-color:#4c8bf5;margin:0}",
+      ".forge-card-select{display:flex;flex-direction:column;gap:8px;cursor:pointer;border-radius:8px;margin:-6px -8px;padding:6px 8px}",
+      ".forge-card-detail{display:flex;flex-direction:column;gap:8px;cursor:pointer;border-radius:8px;margin:-4px -8px;padding:4px 8px}",
       ".forge-title{font-size:14px;font-weight:600}",
       ".forge-id{font-size:11px;font-weight:400;opacity:.55;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
       ".forge-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
@@ -62,6 +67,7 @@ window.__ModuleLoader__.load({
       ".forge-policy-title{font-size:13px;font-weight:600}",
       ".forge-policy-row{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}",
       ".forge-policy-row input[type=checkbox]{accent-color:#4c8bf5;margin:0}",
+      ".forge-policy-row .forge-input{flex:0 1 220px;min-width:140px}",
       ".forge-num{font:inherit;font-size:12px;width:84px;padding:2px 6px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}",
       ".forge-policy-hint{opacity:.55;font-size:11px}",
       ".forge-view{color:inherit;font-size:13px;line-height:1.55;padding:18px 22px 28px;max-width:1000px;margin:0 auto;box-sizing:border-box}",
@@ -80,6 +86,7 @@ window.__ModuleLoader__.load({
       ".forge-badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:9px;border:1px solid rgba(127,127,127,.35);opacity:.9;white-space:nowrap}",
       ".forge-badge-on{color:#2f7d4f;border-color:rgba(47,125,79,.45);background:rgba(47,125,79,.08)}",
       ".forge-badge-off{color:#a05a3a;border-color:rgba(160,90,58,.45);background:rgba(160,90,58,.08)}",
+      ".forge-badge-src{color:#3f7fe8;border-color:rgba(76,139,245,.45);background:rgba(76,139,245,.08)}",
       ".forge-mem-row{display:flex;flex-direction:column;gap:3px;padding:8px 0;border-top:1px solid rgba(127,127,127,.16)}",
       ".forge-mem-row:first-of-type{border-top:none}",
       ".forge-mem-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}",
@@ -92,7 +99,7 @@ window.__ModuleLoader__.load({
       ".forge-input{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit;min-width:180px;flex:1 1 180px}",
       ".forge-select{font:inherit;font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid rgba(127,127,127,.35);background:transparent;color:inherit}",
       ".forge-empty-state{font-size:12px;opacity:.72;border:1px dashed rgba(127,127,127,.4);border-radius:8px;padding:10px 12px;line-height:1.6}",
-      // v1.9.10：配置页从「设置」移到左侧导航（main 面板 + sidebar.panellist 入口）
+      // 左侧 main 只放算法选择；运行策略 / 模型配置 / 生命周期诊断在 settings.section
       ".forge-main{flex:1 1 auto;min-height:0;height:100%;overflow-y:auto;box-sizing:border-box}",
       ".forge-main-inner{max-width:960px;margin:0 auto;padding:24px 28px 40px;box-sizing:border-box}",
       ".forge-main-head{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}",
@@ -236,12 +243,16 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 算法卡片（v1.9.10）：整张卡可点 → 进入该算法的详情/参数页；卡片头里的 radio 单独负责「选中」。
+     * 算法卡片：上半区（标题 / id / 标签，即「选这个算法」的区域）整块负责选中；
+     * 下半区（摘要 + 「点开调整参数」）才进入该算法的详情/参数页。
      * customizedCount > 0 时显示「已自定义 N 项」。伪卡片（不提取）不走这里。
      */
     function AlgorithmCard(props) {
       const { kind, algo, checked, onPick, onOpen, customizedCount } = props;
       const hasSettings = Array.isArray(algo.settings) && algo.settings.length > 0;
+      const pick = function () {
+        if (typeof onPick === "function") onPick(kind, algo.id);
+      };
       const open = function () {
         if (typeof onOpen === "function") onOpen(kind, algo.id);
       };
@@ -249,43 +260,66 @@ window.__ModuleLoader__.load({
         "div",
         {
           className: "forge-card" + (checked ? " forge-card-on" : ""),
-          role: "button",
-          tabIndex: 0,
-          "data-forge-open": kind + ":" + algo.id,
-          onClick: open,
-          onKeyDown: function (e) {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              open();
-            }
-          },
         },
         h(
           "div",
-          { className: "forge-card-head" },
-          h("input", {
-            type: "radio",
-            name: "forge-" + kind,
-            value: algo.id,
-            checked: checked,
-            onClick: function (e) { e.stopPropagation(); },
-            onChange: function () { onPick(kind, algo.id); },
-          }),
-          h("span", { className: "forge-title" }, algo.title),
-          h("span", { className: "forge-id" }, algo.id),
-          customizedCount > 0
-            ? h("span", { className: "forge-card-custom", "data-forge-customized": String(customizedCount) }, "已自定义 " + customizedCount + " 项")
-            : null,
+          {
+            className: "forge-card-select",
+            role: "button",
+            tabIndex: 0,
+            "data-forge-select": kind + ":" + algo.id,
+            "aria-pressed": checked ? "true" : "false",
+            onClick: pick,
+            onKeyDown: function (e) {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                pick();
+              }
+            },
+          },
+          h(
+            "div",
+            { className: "forge-card-head" },
+            h("input", {
+              type: "radio",
+              name: "forge-" + kind,
+              value: algo.id,
+              checked: checked,
+              onClick: function (e) { e.stopPropagation(); },
+              onChange: function () { onPick(kind, algo.id); },
+            }),
+            h("span", { className: "forge-title" }, algo.title),
+            h("span", { className: "forge-id" }, algo.id),
+            customizedCount > 0
+              ? h("span", { className: "forge-card-custom", "data-forge-customized": String(customizedCount) }, "已自定义 " + customizedCount + " 项")
+              : null,
+          ),
+          h(
+            "div",
+            { className: "forge-tags", "data-forge-tags": kind + ":" + algo.id },
+            algoTags(algo).map(function (tag) {
+              return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
+            }),
+          ),
         ),
         h(
           "div",
-          { className: "forge-tags", "data-forge-tags": kind + ":" + algo.id },
-          algoTags(algo).map(function (tag) {
-            return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
-          }),
+          {
+            className: "forge-card-detail",
+            role: "button",
+            tabIndex: 0,
+            "data-forge-open": kind + ":" + algo.id,
+            onClick: open,
+            onKeyDown: function (e) {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                open();
+              }
+            },
+          },
+          algo.summary ? h("div", { className: "forge-summary" }, algo.summary) : null,
+          h("div", { className: "forge-card-foot" }, h("span", { className: "forge-card-open" }, hasSettings ? "点开调整参数 ›" : "点开查看详情 ›")),
         ),
-        algo.summary ? h("div", { className: "forge-summary" }, algo.summary) : null,
-        h("div", { className: "forge-card-foot" }, h("span", { className: "forge-card-open" }, hasSettings ? "点开调整参数 ›" : "点开查看详情 ›")),
       );
     }
 
@@ -481,14 +515,31 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function Panel() {
+    function TextRow(props) {
+      const { label, value, placeholder, onChange } = props;
+      return h(
+        "label",
+        { className: "forge-policy-row" },
+        h("span", null, label),
+        h("input", {
+          type: "text",
+          className: "forge-input",
+          value: typeof value === "string" ? value : "",
+          placeholder: placeholder || "",
+          onChange: function (e) { onChange(e.target.value); },
+        }),
+      );
+    }
+
+    /** 设置弹窗里的「压缩与记忆」：只放全局设置（运行策略 / 模型配置 / 生命周期诊断）。 */
+    function SettingsSection() {
       const [state, setState] = React.useState(null);
-      const [picked, setPicked] = React.useState(null);
       const [policy, setPolicy] = React.useState(null);
+      const [model, setModel] = React.useState(null);
+      const [modelStatus, setModelStatus] = React.useState("");
+      const [modelBusy, setModelBusy] = React.useState(false);
       const [status, setStatus] = React.useState("");
       const [busy, setBusy] = React.useState(false);
-      // v1.9.10：{ kind, id } = 正在查看哪个算法的参数页（null = 配置总览）
-      const [detail, setDetail] = React.useState(null);
       const [lifecycle, setLifecycle] = React.useState(null);
       const [lifecycleBusy, setLifecycleBusy] = React.useState(false);
       const [lifecycleMsg, setLifecycleMsg] = React.useState("");
@@ -502,11 +553,255 @@ window.__ModuleLoader__.load({
         });
       };
 
+      const cloneModel = function (m) {
+        const source = m && typeof m === "object" ? m : {};
+        return {
+          compression: Object.assign({}, source.compression),
+          memory: Object.assign({}, source.memory),
+        };
+      };
+
+      const updateModelRole = function (role, patch) {
+        setModel(function (prev) {
+          const base = prev || cloneModel(null);
+          return Object.assign({}, base, { [role]: Object.assign({}, base[role], patch) });
+        });
+        setModelStatus("");
+      };
+
+      React.useEffect(function () {
+        let alive = true;
+        callApi({ action: "state" }).then(function (st) {
+          if (!alive) return;
+          if (st && st.ok) {
+            setState(st);
+            takePolicy(st);
+            if (st.model) setModel(cloneModel(st.model));
+          } else {
+            setStatus("加载失败：" + errorText(st, "未知错误"));
+          }
+        });
+        return function () { alive = false; };
+      }, []);
+
+      const setPart = function (kind, patch) {
+        setPolicy(function (prev) {
+          return Object.assign({}, prev, { [kind]: Object.assign({}, prev[kind], patch) });
+        });
+        setStatus("");
+      };
+
+      const savePolicy = async function () {
+        if (!policy) return;
+        setBusy(true);
+        setStatus("保存策略中…");
+        const reply = await callApi({ action: "savePolicy", policy: policy });
+        setBusy(false);
+        if (reply && reply.ok) {
+          takePolicy(reply);
+          setStatus("运行策略已保存。");
+        } else {
+          setStatus("保存策略失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const saveModel = async function () {
+        if (!model) return;
+        setModelBusy(true);
+        setModelStatus("保存模型配置中…");
+        const reply = await callApi({ action: "saveModel", model: model });
+        setModelBusy(false);
+        if (reply && reply.ok) {
+          if (reply.model) setModel(cloneModel(reply.model));
+          if (reply.modelInfo) setState(function (prev) { return prev ? Object.assign({}, prev, { modelInfo: reply.modelInfo }) : prev; });
+          setModelStatus("模型配置已保存。");
+        } else {
+          setModelStatus("保存模型配置失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const loadLifecycle = async function () {
+        setLifecycleBusy(true);
+        setLifecycleMsg("检查中…");
+        const reply = await callApi({ action: "lifecycle" });
+        setLifecycleBusy(false);
+        if (reply && reply.ok) {
+          setLifecycle(reply);
+          setLifecycleMsg("");
+        } else {
+          setLifecycleMsg("检查失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const runInitLifecycle = async function () {
+        setLifecycleBusy(true);
+        setLifecycleMsg("初始化中…");
+        const reply = await callApi({ action: "lifecycleInit" });
+        setLifecycleBusy(false);
+        if (reply && reply.ok) {
+          setLifecycle(reply.report || null);
+          const changed = reply.changed || {};
+          const created = (Array.isArray(changed.stateDirsCreated) ? changed.stateDirsCreated.length : 0) + (changed.storeRootCreated ? 1 : 0) + (changed.manifestCreated ? 1 : 0);
+          setLifecycleMsg(created > 0 ? "初始化完成：新建 " + created + " 项" : "初始化完成：环境已是就绪状态");
+        } else {
+          setLifecycleMsg("初始化失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const percentOf = function (ratio) {
+        const n = Number(ratio);
+        return Number.isFinite(n) ? Math.round(n * 100) : 35;
+      };
+
+      if (!state || !policy) {
+        return h(
+          "div",
+          { className: "forge-root", "data-forge-settings": "true" },
+          h("style", null, CSS),
+          h("p", { className: "forge-lead" }, "全局设置加载中… " + status),
+        );
+      }
+
+      const modelDefault = state.modelInfo && state.modelInfo.default ? state.modelInfo.default : null;
+      const policySection = h(
+        "section",
+        { className: "forge-section forge-policy", key: "forge-policy", "data-forge-policy": "true" },
+        h("h4", { className: "forge-section-title" }, "运行策略", h("span", { className: "forge-section-sub" }, "什么时候自动工作；只放设置，不放状态")),
+        h(
+          "div",
+          { className: "forge-policy-group" },
+          h("div", { className: "forge-policy-title" }, "压缩"),
+          h(ToggleRow, { label: "自动压缩", checked: policy.autoPolicy.enabled, onChange: function (v) { setPart("autoPolicy", { enabled: v }); } }),
+          h(NumberRow, { label: "压力阀（%）", value: percentOf(policy.autoPolicy.defaultPressureThreshold), min: 1, max: 99, onChange: function (v) { setPart("autoPolicy", { defaultPressureThreshold: Math.min(99, Math.max(1, v)) / 100 }); } }),
+          h(NumberRow, { label: "保留最近轮数", value: policy.autoPolicy.keepRecentTurns, min: 0, onChange: function (v) { setPart("autoPolicy", { keepRecentTurns: Math.max(0, Math.round(v)) }); } }),
+          h(NumberRow, { label: "两次压缩最小间隔（步）", value: policy.autoPolicy.minStepsBetween, min: 0, onChange: function (v) { setPart("autoPolicy", { minStepsBetween: Math.max(0, Math.round(v)) }); } }),
+          h(NumberRow, { label: "单次压缩超时（ms）", value: policy.autoPolicy.timeoutMs, min: 1, onChange: function (v) { setPart("autoPolicy", { timeoutMs: Math.max(1, Math.round(v)) }); } }),
+          h(ToggleRow, { label: "允许调用模型的压缩算法自动运行（较慢；请把超时调大，例如 15000）", checked: policy.autoPolicy.modelAlgorithmsAllowed, onChange: function (v) { setPart("autoPolicy", { modelAlgorithmsAllowed: v }); } }),
+        ),
+        h(
+          "div",
+          { className: "forge-policy-group" },
+          h("div", { className: "forge-policy-title" }, "记忆读取（召回）"),
+          h(ToggleRow, { label: "自动召回", checked: policy.recall.enabled, onChange: function (v) { setPart("recall", { enabled: v }); } }),
+          h(NumberRow, { label: "每次预算（tokens）", value: policy.recall.budgetTokens, min: 1, onChange: function (v) { setPart("recall", { budgetTokens: Math.max(1, Math.round(v)) }); } }),
+          h(NumberRow, { label: "最多条数", value: policy.recall.limit, min: 1, onChange: function (v) { setPart("recall", { limit: Math.max(1, Math.round(v)) }); } }),
+          h(ToggleRow, { label: "同一会话里同一 claim 只注入一次", checked: policy.recall.perClaimOnce, onChange: function (v) { setPart("recall", { perClaimOnce: v }); } }),
+        ),
+        h(
+          "div",
+          { className: "forge-policy-group" },
+          h("div", { className: "forge-policy-title" }, "记忆写入（提取）"),
+          h(ToggleRow, { label: "自动写入记忆", checked: policy.memoryAuto.enabled, onChange: function (v) { setPart("memoryAuto", { enabled: v }); } }),
+          h(NumberRow, { label: "每 N 轮触发", value: policy.memoryAuto.afterTurns, min: 0, onChange: function (v) { setPart("memoryAuto", { afterTurns: Math.max(0, Math.round(v)) }); } }),
+          h(NumberRow, { label: "每 N 步触发", value: policy.memoryAuto.afterSteps, min: 0, onChange: function (v) { setPart("memoryAuto", { afterSteps: Math.max(0, Math.round(v)) }); } }),
+          h(NumberRow, { label: "每 N 次压缩触发", value: policy.memoryAuto.afterCompressions, min: 0, onChange: function (v) { setPart("memoryAuto", { afterCompressions: Math.max(0, Math.round(v)) }); } }),
+          h(NumberRow, { label: "空闲 N 分钟触发（0=关）", value: policy.memoryAuto.afterMinutes, min: 0, onChange: function (v) { setPart("memoryAuto", { afterMinutes: Math.max(0, Math.round(v)) }); } }),
+          h(ToggleRow, { label: "会话结束时补提取一次", checked: policy.memoryAuto.onSessionEnd, onChange: function (v) { setPart("memoryAuto", { onSessionEnd: v }); } }),
+          h(ToggleRow, { label: "允许 agent 主动调用提取工具", checked: policy.memoryAuto.onAgentCall, onChange: function (v) { setPart("memoryAuto", { onAgentCall: v }); } }),
+        ),
+        h(
+          "div",
+          { className: "forge-actions" },
+          h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: savePolicy }, "保存策略"),
+          h("span", { className: "forge-status", role: "status" }, status),
+        ),
+      );
+
+      const modelGroup = function (role, title, hint) {
+        const cfg = model[role] || {};
+        return h(
+          "div",
+          { className: "forge-policy-group", key: "model-" + role, "data-forge-model-role": role },
+          h("div", { className: "forge-policy-title" }, title),
+          h(
+            "label",
+            { className: "forge-policy-row" },
+            h("span", null, "使用模型"),
+            h(
+              "select",
+              {
+                className: "forge-select",
+                "data-forge-model-mode": role,
+                value: cfg.mode,
+                onChange: function (e) { updateModelRole(role, { mode: e.target.value }); },
+              },
+              h("option", { value: "follow" }, "跟随当前 Agent 默认模型"),
+              h("option", { value: "fixed" }, "固定 provider / model"),
+            ),
+          ),
+          cfg.mode === "fixed"
+            ? [
+                h(TextRow, { key: role + "-provider", label: "provider", value: cfg.provider, placeholder: "例如 deepseek", onChange: function (v) { updateModelRole(role, { provider: v }); } }),
+                h(TextRow, { key: role + "-model", label: "model", value: cfg.model, placeholder: "例如 deepseek-chat", onChange: function (v) { updateModelRole(role, { model: v }); } }),
+              ]
+            : h("div", { className: "forge-policy-hint" }, modelDefault ? "当前默认模型：" + modelDefault.provider + " / " + modelDefault.model : "没有读到当前 Agent 默认模型；如果保存后仍读不到，请改用固定模式。"),
+          h(NumberRow, { label: "最大输出 tokens", value: cfg.maxTokens, min: 1, onChange: function (v) { updateModelRole(role, { maxTokens: Math.max(1, Math.round(v)) }); } }),
+          h(NumberRow, { label: "temperature", value: cfg.temperature, min: 0, max: 2, step: 0.1, onChange: function (v) { updateModelRole(role, { temperature: Math.min(2, Math.max(0, v)) }); } }),
+          h("div", { className: "forge-policy-hint" }, hint),
+        );
+      };
+
+      const modelSection = model
+        ? h(
+            "section",
+            { className: "forge-section forge-policy", key: "forge-model", "data-forge-model": "true" },
+            h("h4", { className: "forge-section-title" }, "模型配置", h("span", { className: "forge-section-sub" }, "压缩与记忆分开选；复用 DSH 模型，只选模型不存 API key")),
+            modelGroup("compression", "压缩模型", "生成式压缩算法调用模型时使用；不会影响记忆提取。"),
+            modelGroup("memory", "记忆模型", "记忆提取 / 记忆侧 provider 调用模型时使用；不会影响压缩。"),
+            h("div", { className: "forge-policy-hint" }, "模型由 DSH 的 llm 服务调用，鉴权沿用宿主配置；这里只保存 provider / model / 输出参数。Embedding 与 rerank 目前没有宿主适配器，仍由算法/宿主自行提供。"),
+            h(
+              "div",
+              { className: "forge-actions" },
+              h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: modelBusy, onClick: saveModel }, "保存模型配置"),
+              h("span", { className: "forge-status", role: "status" }, modelStatus),
+            ),
+          )
+        : null;
+
+      const lifecycleSection = h(
+        "section",
+        { className: "forge-section forge-policy", key: "forge-lifecycle", "data-forge-lifecycle": "true" },
+        h("h4", { className: "forge-section-title" }, "生命周期诊断", h("span", { className: "forge-section-sub" }, "只读检查；初始化不写 claim、不改配置")),
+        h(
+          "div",
+          { className: "forge-actions" },
+          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: loadLifecycle, "data-forge-lifecycle-check": "true" }, "检查环境"),
+          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: runInitLifecycle, "data-forge-lifecycle-init": "true" }, "初始化环境"),
+          h("span", { className: "forge-status", role: "status" }, lifecycleMsg),
+        ),
+        lifecycle
+          ? h("div", { className: "forge-hint", "data-forge-lifecycle-report": "true" }, lifecycleSummaryText(lifecycle))
+          : h("div", { className: "forge-hint" }, "点「检查环境」读取配置 / 主机前提 / 记忆库状态；不会在打开页面时自动 verify 全库。"),
+      );
+
+      return h(
+        "div",
+        { className: "forge-root", "data-forge-settings": "true" },
+        h("style", null, CSS),
+        h(
+          "div",
+          { className: "forge-panel" },
+          h("div", { className: "forge-main-head" }, h("h2", { className: "forge-main-title" }, "压缩与记忆"), h("div", { className: "forge-main-sub" }, "全局设置 · 算法选择在左侧「压缩与记忆」")),
+          policySection,
+          modelSection,
+          lifecycleSection,
+        ),
+      );
+    }
+
+    /** 左侧「压缩与记忆」主面板：只放算法选择 + 算法详情，不放策略 / 模型配置。 */
+    function Panel() {
+      const [state, setState] = React.useState(null);
+      const [picked, setPicked] = React.useState(null);
+      const [status, setStatus] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+      // { kind, id } = 正在查看哪个算法的参数页（null = 配置总览）
+      const [detail, setDetail] = React.useState(null);
+
       const applyState = function (st) {
         if (!st || !st.ok) return;
         setState(st);
         setPicked(st.selection);
-        takePolicy(st);
       };
 
       React.useEffect(function () {
@@ -516,7 +811,6 @@ window.__ModuleLoader__.load({
           if (st && st.ok) {
             setState(st);
             setPicked(st.selection);
-            takePolicy(st);
           } else {
             setStatus("加载失败：" + errorText(st, "未知错误"));
           }
@@ -527,12 +821,17 @@ window.__ModuleLoader__.load({
       }, []);
 
       if (!state) {
-        return h("div", { className: "forge-root forge-main" }, h("style", null, CSS), h("div", { className: "forge-main-inner" }, h("p", { className: "forge-lead" }, "压缩与记忆加载中… " + status)));
+        return h(
+          "div",
+          { className: "forge-root forge-main" },
+          h("style", null, CSS),
+          h("div", { className: "forge-main-inner" }, h("p", { className: "forge-lead" }, "压缩与记忆加载中… " + status)),
+        );
       }
 
       const catalog = state.catalog;
 
-      // v1.9.10：点卡片 → 进该算法的详情/参数页；返回配置时回到总览。
+      // 点卡片 → 进该算法的详情/参数页；返回配置时回到总览。
       const openDetail = function (kind, id) {
         setDetail({ kind: kind, id: id });
         setStatus("");
@@ -582,116 +881,8 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const setPart = function (kind, patch) {
-        setPolicy(function (prev) {
-          return Object.assign({}, prev, { [kind]: Object.assign({}, prev[kind], patch) });
-        });
-        setStatus("");
-      };
-
-      const savePolicy = async function () {
-        if (!policy) return;
-        setBusy(true);
-        setStatus("保存策略中…");
-        const reply = await callApi({ action: "savePolicy", policy: policy });
-        setBusy(false);
-        if (reply && reply.ok) {
-          takePolicy(reply);
-          setStatus("运行策略已保存。");
-        } else {
-          setStatus("保存策略失败：" + errorText(reply, "未知错误"));
-        }
-      };
-
-      const loadLifecycle = async function () {
-        setLifecycleBusy(true);
-        setLifecycleMsg("检查中…");
-        const reply = await callApi({ action: "lifecycle" });
-        setLifecycleBusy(false);
-        if (reply && reply.ok) {
-          setLifecycle(reply);
-          setLifecycleMsg("");
-        } else {
-          setLifecycleMsg("检查失败：" + errorText(reply, "未知错误"));
-        }
-      };
-
-      const runInitLifecycle = async function () {
-        setLifecycleBusy(true);
-        setLifecycleMsg("初始化中…");
-        const reply = await callApi({ action: "lifecycleInit" });
-        setLifecycleBusy(false);
-        if (reply && reply.ok) {
-          setLifecycle(reply.report || null);
-          const changed = reply.changed || {};
-          const created = (Array.isArray(changed.stateDirsCreated) ? changed.stateDirsCreated.length : 0) + (changed.storeRootCreated ? 1 : 0) + (changed.manifestCreated ? 1 : 0);
-          setLifecycleMsg(created > 0 ? "初始化完成：新建 " + created + " 项" : "初始化完成：环境已是就绪状态");
-        } else {
-          setLifecycleMsg("初始化失败：" + errorText(reply, "未知错误"));
-        }
-      };
-
-      const percentOf = function (ratio) {
-        const n = Number(ratio);
-        return Number.isFinite(n) ? Math.round(n * 100) : 35;
-      };
-
-      const policySection = policy
-        ? h(
-            "section",
-            { className: "forge-section forge-policy", key: "forge-policy", "data-forge-policy": "true" },
-            h("h4", { className: "forge-section-title" }, "运行策略", h("span", { className: "forge-section-sub" }, "什么时候自动工作；只放设置，不放状态")),
-            h(
-              "div",
-              { className: "forge-policy-group" },
-              h("div", { className: "forge-policy-title" }, "压缩"),
-              h(ToggleRow, { label: "自动压缩", checked: policy.autoPolicy.enabled, onChange: function (v) { setPart("autoPolicy", { enabled: v }); } }),
-              h(NumberRow, { label: "压力阀（%）", value: percentOf(policy.autoPolicy.defaultPressureThreshold), min: 1, max: 99, onChange: function (v) { setPart("autoPolicy", { defaultPressureThreshold: Math.min(99, Math.max(1, v)) / 100 }); } }),
-              h(NumberRow, { label: "单次压缩超时（ms）", value: policy.autoPolicy.timeoutMs, min: 1, onChange: function (v) { setPart("autoPolicy", { timeoutMs: Math.max(1, Math.round(v)) }); } }),
-              h(ToggleRow, { label: "允许调用模型的压缩算法自动运行（较慢；请把超时调大，例如 15000）", checked: policy.autoPolicy.modelAlgorithmsAllowed, onChange: function (v) { setPart("autoPolicy", { modelAlgorithmsAllowed: v }); } }),
-            ),
-            h(
-              "div",
-              { className: "forge-policy-group" },
-              h("div", { className: "forge-policy-title" }, "记忆读取（召回）"),
-              h(ToggleRow, { label: "自动召回", checked: policy.recall.enabled, onChange: function (v) { setPart("recall", { enabled: v }); } }),
-              h(NumberRow, { label: "每次预算（tokens）", value: policy.recall.budgetTokens, min: 1, onChange: function (v) { setPart("recall", { budgetTokens: Math.max(1, Math.round(v)) }); } }),
-              h(NumberRow, { label: "最多条数", value: policy.recall.limit, min: 1, onChange: function (v) { setPart("recall", { limit: Math.max(1, Math.round(v)) }); } }),
-            ),
-            h(
-              "div",
-              { className: "forge-policy-group" },
-              h("div", { className: "forge-policy-title" }, "记忆写入（提取）"),
-              h(ToggleRow, { label: "自动写入记忆", checked: policy.memoryAuto.enabled, onChange: function (v) { setPart("memoryAuto", { enabled: v }); } }),
-              h(NumberRow, { label: "每 N 轮触发", value: policy.memoryAuto.afterTurns, min: 0, onChange: function (v) { setPart("memoryAuto", { afterTurns: Math.max(0, Math.round(v)) }); } }),
-            ),
-            h(
-              "div",
-              { className: "forge-actions" },
-              h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: savePolicy }, "保存策略"),
-            ),
-          )
-        : null;
-
-      const lifecycleSection = h(
-        "section",
-        { className: "forge-section forge-policy", key: "forge-lifecycle", "data-forge-lifecycle": "true" },
-        h("h4", { className: "forge-section-title" }, "生命周期诊断", h("span", { className: "forge-section-sub" }, "只读检查；初始化不写 claim、不改配置")),
-        h(
-          "div",
-          { className: "forge-actions" },
-          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: loadLifecycle, "data-forge-lifecycle-check": "true" }, "检查环境"),
-          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: runInitLifecycle, "data-forge-lifecycle-init": "true" }, "初始化环境"),
-          h("span", { className: "forge-status", role: "status" }, lifecycleMsg),
-        ),
-        lifecycle
-          ? h("div", { className: "forge-hint", "data-forge-lifecycle-report": "true" }, lifecycleSummaryText(lifecycle))
-          : h("div", { className: "forge-hint" }, "点「检查环境」读取配置 / 主机前提 / 记忆库状态；不会在打开页面时自动 verify 全库。"),
-      );
-
       const sectionHint = { compression: "先选", memory: "怎么找回", extraction: "可选" };
 
-      // v1.9.10：算法详情页取代总览（仍在同一个 main 面板内）；「← 返回配置」回到总览。
       if (detail) {
         const detailSection = (catalog.sections || []).filter(function (s) { return s.kind === detail.kind; })[0];
         const detailAlgo = detailSection ? detailSection.algorithms.filter(function (a) { return a.id === detail.id; })[0] : null;
@@ -728,78 +919,76 @@ window.__ModuleLoader__.load({
             "div",
             { className: "forge-main-head" },
             h("h2", { className: "forge-main-title" }, "压缩与记忆"),
-            h("div", { className: "forge-main-sub" }, "全局生效 · 点卡片查看完整介绍与参数"),
+            h("div", { className: "forge-main-sub" }, "算法选择 · 全局生效 · 点卡片查看完整介绍与参数"),
           ),
-          h(
-          "div",
-          { className: "forge-panel" },
-          (function () {
-            const byKind = {};
-            (catalog.sections || []).forEach(function (s) { byKind[s.kind] = s; });
-            const renderSection = function (section, titleOverride) {
-              if (!section) return null;
-              const cards = [];
-              if (section.kind === "extraction") {
-                cards.push(
-                  h(
-                    "label",
-                    { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
-                    h(
-                      "div",
-                      { className: "forge-card-head" },
-                      h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
-                      h("span", { className: "forge-title" }, "不提取"),
-                    ),
-                    h("div", { className: "forge-tags" }, h("span", { className: "forge-tag" }, "关闭记忆写入")),
-                    h("div", { className: "forge-summary" }, "不自动把会话事件写成记忆。"),
-                  ),
-                );
-              }
-              if (section.algorithms.length === 0) {
-                cards.push(h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器。" : "暂无算法。"));
-              } else {
-                for (const algo of section.algorithms) {
-                  cards.push(
-                    h(AlgorithmCard, {
-                      key: algo.id,
-                      kind: section.kind,
-                      algo: algo,
-                      checked: Boolean(picked && picked[section.kind] === algo.id),
-                      onPick: onPick,
-                      onOpen: openDetail,
-                      customizedCount: customizedCountOf(section.kind, algo),
-                    }),
-                  );
-                }
-              }
-              return h(
-                "section",
-                { className: "forge-section", key: section.kind, "data-forge-section": section.kind },
-                h("h4", { className: "forge-section-title" }, titleOverride || section.title, h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || "")),
-                h("div", { className: "forge-cards", "data-forge-cards": section.kind }, cards),
-              );
-            };
-            return [
-              renderSection(byKind.compression, "压缩算法"),
-              h(
-                "div",
-                { className: "forge-group", key: "forge-memory-group" },
-                h("h3", { className: "forge-group-title" }, "记忆"),
-                renderSection(byKind.memory, "记忆算法 · 读取（召回）"),
-                renderSection(byKind.extraction, "记忆提取 · 写入（提取）"),
-              ),
-            ];
-          })(),
           h(
             "div",
-            { className: "forge-actions" },
-            h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: save }, "保存"),
-            h("button", { type: "button", className: "forge-btn", disabled: busy, onClick: reset }, "恢复默认"),
-            h("span", { className: "forge-status", role: "status" }, status),
-          ),
-          policySection,
-          lifecycleSection,
-          h("div", { className: "forge-foot" }, "默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择与各算法参数写入 context-forge.json"),
+            { className: "forge-panel" },
+            (function () {
+              const byKind = {};
+              (catalog.sections || []).forEach(function (s) { byKind[s.kind] = s; });
+              const renderSection = function (section, titleOverride) {
+                if (!section) return null;
+                const cards = [];
+                if (section.kind === "extraction") {
+                  cards.push(
+                    h(
+                      "label",
+                      { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
+                      h(
+                        "div",
+                        { className: "forge-card-head" },
+                        h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
+                        h("span", { className: "forge-title" }, "不提取"),
+                      ),
+                      h("div", { className: "forge-tags" }, h("span", { className: "forge-tag" }, "关闭记忆写入")),
+                      h("div", { className: "forge-summary" }, "不自动把会话事件写成记忆。"),
+                    ),
+                  );
+                }
+                if (section.algorithms.length === 0) {
+                  cards.push(h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器。" : "暂无算法。"));
+                } else {
+                  for (const algo of section.algorithms) {
+                    cards.push(
+                      h(AlgorithmCard, {
+                        key: algo.id,
+                        kind: section.kind,
+                        algo: algo,
+                        checked: Boolean(picked && picked[section.kind] === algo.id),
+                        onPick: onPick,
+                        onOpen: openDetail,
+                        customizedCount: customizedCountOf(section.kind, algo),
+                      }),
+                    );
+                  }
+                }
+                return h(
+                  "section",
+                  { className: "forge-section", key: section.kind, "data-forge-section": section.kind },
+                  h("h4", { className: "forge-section-title" }, titleOverride || section.title, h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || "")),
+                  h("div", { className: "forge-cards", "data-forge-cards": section.kind }, cards),
+                );
+              };
+              return [
+                renderSection(byKind.compression, "压缩算法"),
+                h(
+                  "div",
+                  { className: "forge-group", key: "forge-memory-group" },
+                  h("h3", { className: "forge-group-title" }, "记忆"),
+                  renderSection(byKind.memory, "记忆算法 · 读取（召回）"),
+                  renderSection(byKind.extraction, "记忆提取 · 写入（提取）"),
+                ),
+              ];
+            })(),
+            h(
+              "div",
+              { className: "forge-actions" },
+              h("button", { type: "button", className: "forge-btn forge-btn-primary", disabled: busy, onClick: save }, "保存"),
+              h("button", { type: "button", className: "forge-btn", disabled: busy, onClick: reset }, "恢复默认"),
+              h("span", { className: "forge-status", role: "status" }, status),
+            ),
+            h("div", { className: "forge-foot" }, "默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 算法选择与参数写入 context-forge.json；运行策略 / 模型配置在设置 →「压缩与记忆」"),
           ),
         ),
       );
@@ -935,7 +1124,7 @@ window.__ModuleLoader__.load({
         kv("算法", sel.compression || "—"),
         kv("最近判定", comp && comp.lastDecision ? reasonOf(comp.lastDecision.reason) + (comp.lastDecision.at ? " · " + agoText(comp.lastDecision.at) : "") : "本会话还没有压缩判定记录"),
         comp && comp.lastDecision && comp.lastDecision.reason === "model-algorithm-not-allowed"
-          ? h("div", { className: "forge-hint" }, "当前算法会调用模型，但全局设置未允许模型算法自动运行：可到左侧「压缩与记忆 → 运行策略」打开，或让助手调用 context_compress_now 手动压缩。")
+          ? h("div", { className: "forge-hint" }, "当前算法会调用模型，但全局设置未允许模型算法自动运行：可到 设置 →「压缩与记忆」→ 运行策略 打开，或让助手调用 context_compress_now 手动压缩。")
           : null,
         comp && comp.lastOutcome ? kv("上次执行", (comp.lastOutcome.benefit ? "有收益" : "无收益") + (comp.lastOutcome.reason ? " · " + reasonOf(comp.lastOutcome.reason) : "") + (Number.isFinite(comp.lastOutcome.droppedTokens) ? " · 净省 " + comp.lastOutcome.droppedTokens + " tokens" : "")) : null,
         comp && comp.lastManualOutcome ? kv("上次手动压缩", comp.lastManualOutcome.ok ? "成功" + (Number.isFinite(comp.lastManualOutcome.droppedTokens) ? " · 净省 " + comp.lastManualOutcome.droppedTokens + " tokens" : "") : reasonOf(comp.lastManualOutcome.reason)) : null,
@@ -952,7 +1141,7 @@ window.__ModuleLoader__.load({
         rec && rec.last && rec.last.ok && Array.isArray(rec.last.claimIds) && rec.last.claimIds.length ? kv("命中 claim", rec.last.claimIds.join(", ")) : null,
         rec && rec.last && rec.last.query ? kv("上次 query", rec.last.query) : null,
         kv("本会话已注入", String(rec ? rec.injected : 0) + " 条"),
-        rec && rec.last && rec.last.skipped === "disabled" ? h("div", { className: "forge-hint" }, "自动召回在全局设置里是关闭的：到左侧「压缩与记忆 → 运行策略」打开。") : null,
+        rec && rec.last && rec.last.skipped === "disabled" ? h("div", { className: "forge-hint" }, "自动召回在全局设置里是关闭的：到 设置 →「压缩与记忆」→ 运行策略 打开。") : null,
       );
 
       const extractionCard = h(
@@ -972,6 +1161,8 @@ window.__ModuleLoader__.load({
         ? mem.claims.map(function (c) {
             const st = c.state || "observed";
             const canRecall = isRecallable(st);
+            const rec = c.recordedBy && typeof c.recordedBy.algorithm === "string" && c.recordedBy.algorithm.trim() !== "" ? c.recordedBy : null;
+            const recAlgo = rec ? rec.algorithm.trim() : "";
             return h(
               "div",
               { className: "forge-mem-row", key: c.id },
@@ -980,6 +1171,17 @@ window.__ModuleLoader__.load({
                 { className: "forge-mem-top" },
                 h("span", { className: "forge-badge " + (canRecall ? "forge-badge-on" : "forge-badge-off") }, st),
                 h("span", { className: "forge-badge" }, c.kind),
+                h(
+                  "span",
+                  {
+                    className: "forge-badge forge-badge-src",
+                    "data-forge-recorded-by": recAlgo,
+                    title: rec
+                      ? "记录算法：" + recAlgo + (rec.version ? " v" + rec.version : "") + (rec.at ? " · " + agoText(rec.at) : "")
+                      : "这条旧记忆没有记录提取算法",
+                  },
+                  recAlgo ? "记录算法：" + recAlgo : "记录算法：未标注",
+                ),
                 h("span", { className: "forge-id" }, c.id),
                 h(
                   "span",
@@ -1058,7 +1260,7 @@ window.__ModuleLoader__.load({
             h("button", { type: "button", className: "forge-btn-sm", onClick: function () { loadStatus(); loadMemory(query, stateFilter); } }, "刷新"),
           ),
         ),
-        h("p", { className: "forge-lead" }, "这一页是本会话的运行记录 + 当前工作区可见的长期记忆（随会话/工作区变化）；算法与运行策略在左侧导航的「压缩与记忆」页面里（点算法卡片可调它的参数），那里是全局的，对所有会话生效。"),
+        h("p", { className: "forge-lead" }, "这一页是本会话的运行记录 + 当前工作区可见的长期记忆（随会话/工作区变化）；算法选择在左侧导航「压缩与记忆」（点算法卡片调参数），运行策略 / 模型配置 / 生命周期诊断在 设置 →「压缩与记忆」。"),
         statusErr ? h("div", { className: "forge-hint" }, statusErr) : null,
         !status ? h("div", { className: "forge-empty-state" }, "加载本会话状态中…") : null,
         status ? h("div", { className: "forge-view-cards" }, compressCard, recallCard, extractionCard) : null,
@@ -1066,7 +1268,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** 左侧导航图标（sidebar.panellist）：三条滑杆 = 「调参数的设置页」；尺寸由侧栏通过 props.size 给。 */
+    /** 左侧导航图标（sidebar.panellist）：三条滑杆 = 「算法选择」；尺寸由侧栏通过 props.size 给。 */
     function ForgeIcon(props) {
       const size = props && Number.isFinite(props.size) ? props.size : 18;
       return h(
@@ -1086,8 +1288,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ["slots"],
       apply(ctx) {
-        // v1.9.10：配置页从「设置」移到左侧导航 —— 注册一个全局主面板（main，key 与 sidebar.panellist 的 id 一致）。
-        // 侧栏的入口只负责打开面板；页面本身是 Panel（算法选择 + 运行策略 + 算法详情页）。
+        // 左侧入口只放算法选择（main，key 与 sidebar.panellist 的 id 一致）+ 算法详情页。
         ctx.slots.inject("main", function () {
           return ctx.slots.register(
             {
@@ -1108,6 +1309,20 @@ window.__ModuleLoader__.load({
               },
             },
             ForgeIcon,
+          );
+        });
+        // 全局设置（运行策略 / 模型配置 / 生命周期诊断）放回设置弹窗。
+        ctx.slots.inject("settings.section", function () {
+          return ctx.slots.register(
+            {
+              name: "settings.section",
+              id: "context-forge",
+              order: 60,
+              label: function () {
+                return "压缩与记忆";
+              },
+            },
+            SettingsSection,
           );
         });
         ctx.slots.inject("conversation.view", function () {
