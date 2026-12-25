@@ -27,7 +27,7 @@
     "names": "node scripts/gen-closed-set.mjs",
     "names:write": "node scripts/gen-closed-set.mjs --write",
     "gate": "node scripts/wiring.mjs --check",
-    "test": "node --test test/",
+    "test": "node --test",
     "reconcile": "node scripts/reconcile.mjs",
     "reconcile:claims": "node scripts/claim-reconcile.mjs",
     "claims:from-store": "node scripts/claims-from-store.mjs",
