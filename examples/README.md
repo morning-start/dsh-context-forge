@@ -32,6 +32,22 @@ npm run conformance -- ./examples/acme-context-algos/index.mjs
 # 或：node scripts/conformance.mjs <你的模块> [--json]
 ```
 
+## 对象形态示例（未来算法需要跨步状态 / 生命周期 / 注入时看这个）
+
+`object-session-algos/index.mjs` 只依赖 SDK，演示 `createSession(context)` 对象会话形态：
+
+| kind | id | 做什么 |
+|---|---|---|
+| compression | `acme-object-compression` | 会话对象里记观察步数，`compress` 取最新真人原话前缀；演示 observe / shouldCompress / reinject / turnEnd / idle / archive / dispose |
+| memory | `acme-object-recall` | 会话对象里做词面召回；演示 observe / recall / inject / refresh / consolidate / dispose |
+
+```bash
+node scripts/conformance.mjs ./examples/object-session-algos/index.mjs
+# → PASS（2/2）
+```
+
+简单形态（`run`）看 `acme-context-algos`，对象形态（`createSession`）看 `object-session-algos`；两者都由同一套 conformance 验收。
+
 ## 另一条路：不接宿主，直接用 SDK 的基础流程
 
 `standalone-kit/run.mjs` 演示目标 B：只 import SDK 的 `contract/`、`flows`、`testing`，

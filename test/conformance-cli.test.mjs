@@ -32,6 +32,19 @@ test("C2：示例插件（只依赖 SDK）—— defineAlgorithmPlugin 导出 na
   assert.equal(mod.results.length, 3);
 });
 
+test("C2：对象形态示例插件（createSession）—— 一致性 / CLI 都验过压缩与记忆两种对象会话", async () => {
+  const objectExample = await import("../examples/object-session-algos/index.mjs");
+  assert.equal(objectExample.name, "acme-object-session-algos");
+  assert.equal(objectExample.providers.compression.length, 1);
+  assert.equal(objectExample.providers.memory.length, 1);
+  const out = await runProviderConformance({ providers: objectExample.providers });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(out.results.map((r) => `${r.kind}:${r.id}`), ["compression:acme-object-compression", "memory:acme-object-recall"]);
+  const mod = await conformanceFromModule(path.join(repoRoot, "examples", "object-session-algos", "index.mjs"));
+  assert.equal(mod.ok, true, JSON.stringify(mod));
+  assert.equal(mod.results.length, 2);
+});
+
 test("C2：示例插件注册进宿主同一 registry → 目录出现、可选中、resolve 到示例实现", () => {
   const registry = createRegistry(BUILTIN);
   const svc = createProviderService({ registry });
