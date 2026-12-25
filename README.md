@@ -15,10 +15,10 @@
 
 ```
 dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
-├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / HS / SHS / TOC / LCR / RPR / LGR / MER / HR / UCE / MEE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
+├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / HS / SHS / TOC / OM / LCR / RPR / LGR / MER / HR / UCE / MEE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（327 条）
+├─ test/                                node:test 用例（341 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
@@ -46,7 +46,7 @@ SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面�
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.1）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，327 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
+常用：`pnpm install`、`pnpm test`（根，341 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -125,7 +125,7 @@ npm run conformance -- <模块路径> [--json]                              # C2
 | 步 | 状态 | 落在哪 |
 |---|---|---|
 | ① 完成契约 | ✅ v2.0（含 v1.7-b / v1.8 / v1.9） | 14 形状 / 13 枚举 / **87 码**；v1.9 多 11 个管理/策略/会话错误码、`checkMemoryConformance` 改 async 并支持 `deterministic:false`、`defineAlgorithmPlugin` 导出 `providers`；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `packages/sdk/contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`packages/sdk/contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write`；**v2.0** 加可选 `provider.settings`（每算法可调参数 schema）+ `contract/algorithm-settings.mjs`（normalize/validate）+ `settings/invalid`（87 码）+ `settingTypes`（13 枚举） |
-| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE/UCF/GFC/GRD/HS/SHS/TOC（压缩）/ LCR/RPR/LGR/MER/HR（记忆读取）/ UCE/MEE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（FFE + LCR + UCE） |
+| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE/UCF/GFC/GRD/HS/SHS/TOC/OM（压缩）/ LCR/RPR/LGR/MER/HR（记忆读取）/ UCE/MEE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取 recommended（当前 GFC + HR + UCE） |
 | ③ 多个算法、用户自选 | 🟡 机制就绪 + 示例第三方插件（`examples/acme-context-algos` 过 conformance；**未真机接入**） | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory, extraction?}, reg)`；验收用 `npm run conformance -- <模块>` |
 
 ## 设置页插件（v1.6；v1.8 起两组：压缩 + 记忆；v1.9.10 起移到左侧导航）
@@ -160,7 +160,7 @@ dsh plugin --profile desktop add <本仓绝对路径>
 仓库里今天自带 5 个算法：压缩 = `failure-first-extractive`（FFE，与 LCR 成套）/ `user-constraint-first`（UCF，独立）；
 记忆 = `lexical-claim-recall`（LCR，与 FFE 成套）/ `rule-recency-recall`（RPR：规则·偏好 + 时间衰减，独立）；
 写侧提取 = `user-constraint-extractive`（UCE v1：真人约束句 → rule/preference，逐字 quote，独立）。
-默认选择是 FFE + LCR + UCE（每类按 id 排序第一个；v1.8 起 extraction 默认选中内置 UCE，老配置缺 extraction 字段也补默认；显式 `extraction:null` = 关闭）。
+默认选择是 GFC + HR + UCE（由生命周期 recommended 决定；v1.8 起 extraction 默认选中内置 UCE，老配置缺 extraction 字段也补默认；显式 `extraction:null` = 关闭）。
 
 ## 内置算法（v1.6 起按端口定义并注册；v1.7-b 加写侧）
 
@@ -523,3 +523,7 @@ npm run reconcile:claims -- --claims tmp/real-claims.jsonl
 - 生命周期与初始化（2026-12-24，v1.9.8–v1.9.9 阶段 0+1+2 已实现）：[docs/design/19-生命周期与初始化.md](docs/design/19-生命周期与初始化.md) —— 参考 dsh-context-enhance 的五层模型；本插件缺的是显式 `/forge init`/`status`/`verify`/`reset-session`、工具 disposer 释放、`agent/created` 与状态版本/清理。
 
 - 待完善清单（backlog，2026-12-24，v1.9.9 之后）：[docs/design/20-待完善清单.md](docs/design/20-待完善清单.md) —— 已确认存在但本轮没做/没验证的项（A 生命周期 / B 自动压缩 / C 记忆 / D 发布与真机 / E 文档），按 P1–P3 排。
+
+- 下一批策略落地与配置/小模型边界（2026-12-25）：[docs/design/33-下一批策略与配置边界.md](docs/design/33-下一批策略与配置边界.md) —— 观测掩码、核心记忆（pinned）、HR 实体 + 2 跳链接传播、可选 SQLite FTS5 适配器、LightMem-lite 自动离线整合与感官过滤；以及后续配置能力增强、小模型 Wasm/外部 API 的边界记录。
+
+- 算法生命周期与标签（2026-12-25）：[docs/design/34-算法生命周期与标签.md](docs/design/34-算法生命周期与标签.md) —— 五态生命周期（实验/稳定/推荐/弃用/退役）、目录与设置页展示、默认选择改为优先 recommended、7 个旧算法 deprecated 与迁移目标；日常默认 = GFC + HR + UCE。

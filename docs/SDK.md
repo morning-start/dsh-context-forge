@@ -182,6 +182,9 @@ engine.resetSession({ sessionId });                                             
   用 `buildRecallInjection` 渲染标准召回消息（默认 placement=`after-claimed`）。`plugin/pre-step.mjs` 调一次
   `session.beforeStep`，把压缩重注入与记忆注入合并后的**全部** Injection 按 placement 插入 `decision.messages`；
   provider 侧失败不会再退化成另一条独立召回链（旧的 `recall-inject` 模块保留供兼容/测试，但不再由 `index.js` 挂载）。
+  另有一条独立的**核心记忆**注入：`beforeStep` 读取 store 里 `pinned===true` 且 scope 可见/可召回状态/有效期通过的 claim，
+  经 `memory:core`（prepend、priority 20、`pinnedBudgetTokens`/`pinnedLimit`）注入，不依赖 query；召回命中里同一个 claim 会去重。
+  `buildPinnedInjection` 是可直接复用的纯函数。
 - **协同协议**：`session.protocols.roots.get/set`、`session.protocols.settled.get/list/set`、`session.protocols.budget.get/list/set`
   统一用 `contract/protocols.mjs` 的形状校验；`get` 返回 `{ok:true, <kind>}`，非法/写入失败返回结构化错误。
   何时写 roots、何时结算由算法/宿主决定；预算一旦写入，`beforeStep` 会在未显式传
@@ -317,3 +320,34 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
   `validity.type:"file"` 在没有同名 precondition 时也会核验，commit/version 由调用方注入 validator。
 - **刻意保留在算法/产品层**：压缩折叠/checkpoint/LLM 摘要引擎，以及 claim 生命周期的自动治理策略/存储链。
   SDK 提供 claim 的 supersede / invalidate / adjudication 纯状态机与生命周期入口，但不替实现决定何时触发或怎么写库。
+
+### v2.4 · 下一批策略（2026-12-25）
+
+- **召回策略契约扩展**（`contract/recall.mjs`）：增加 `pinnedEnabled` / `pinnedBudgetTokens` / `pinnedLimit`，默认 true / 200 / 5；
+  旧配置缺字段自动回落默认。`beforeStep` 返回额外携带 `pinned: {claimIds} | null`。
+- **claim 契约**：`pinned?: boolean` 合法（`validateClaim` + `schema.json`）；schema 同时补齐已在用的 `validFrom/validTo/importance`。
+- **存储适配器**：新增可选 `infra/claim-store-sqlite.mjs`（`node:sqlite` + FTS5；`search({query,scopeKey,limit})`），
+  由 `CONTEXT_FORGE_STORE_BACKEND=sqlite` 或 `opts.backend:"sqlite"` 启用；`createClaimStore` / `readClaimsFromStore` 入口不变。
+  默认仍是文件 store；FTS 候选预筛暂未接入 `engine.recall`。
+- **算法版本**：HR v2（实体 + 1~maxHops 跳链接传播）、MEE v2（感官过滤：短消息/注入/重复文本先过滤，settings 可调）；
+  新增压缩算法 `observation-masking`。默认选择不变。
+- **配置/小模型边界**：后续增强每算法/每策略的配置能力（统一策略 schema、前后端共用、SQLite/自动整合进配置 UI）；
+  额外小模型仅优先考虑可 Wasm 化者，外部 API 需再评估隐私/成本/离线降级。详见 `docs/design/33-下一批策略与配置边界.md`。
+
+### v2.5 · 算法生命周期与标签（2026-12-25）
+
+- **描述符字段**：可选 `lifecycle:{stage,since,replacedBy,removeAfter,note}`、`tags[]`、`avoidFor[]`；
+  `stage` 枚举为 `experimental|stable|recommended|deprecated|retired`。校验在 `contract/provider.mjs`；
+  `deprecated` 必须给 `replacedBy` 或 `note`；第三方缺 `lifecycle` 时按 `stable` 兼容。
+- **默认选择**：`contract/selection.mjs#defaultSelection` 改为优先 `recommended`，其次 `stable`，跳过
+  `deprecated` / `retired`；内置默认因此切到 **GFC + HR + UCE**（不再由 id 字母序决定）。
+- **目录与迁移**：`buildCatalog` 条目带 `lifecycle` / `tags` / `avoidFor`；选中 deprecated / retired 时在
+  `warnings` 里给出 `selection/deprecated` / `selection/retired`；`effectiveSelection` 对 retired 尝试
+  `replacedBy` 自动迁移（`saved:false` + `selection/migrated`），对 deprecated 保留并给警告。
+  `stateResponse` 增加 `selectionWarnings`。
+- **内置标记**：GFC / HR / UCE 为 recommended；OM / TOC / HS / LCR / MEE 为 stable；
+  FFE / UCF / GRD / SHS / RPR / GAR / MER 为 deprecated（替代分别是 GFC / GFC / HS / HS / HR / HR / HR）。
+- **UI**：每个 kind 的可用算法（recommended + stable + experimental）合并成一个列表，弃用（兼容）/ 已退役各自折叠；
+  卡片带生命周期徽章与领域标签；
+  详情页有生命周期步骤条、替代/退役说明、擅长/不适合；当前选中 deprecated 时顶部显示迁移条与“切换到替代”。
+- **范围**：本版不标 retired、不删实现；0.2.0 后再迁移/删除。详见 `docs/design/34-算法生命周期与标签.md`。
