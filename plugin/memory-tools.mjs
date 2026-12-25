@@ -82,6 +82,7 @@ export function searchClaims({ home, scopeKey, query = "", limit = DEFAULT_LIMIT
       scopeKey: c.scopeKey,
       cite: citeOf(c),
       recordedBy: recordedByOf(c),
+      pinned: c.pinned === true,
       ...(c.validFrom !== undefined ? { validFrom: c.validFrom } : {}),
       ...(c.validTo !== undefined ? { validTo: c.validTo } : {}),
       updatedAt: Number.isFinite(Number(c?._store?.updatedAt)) ? Number(c._store.updatedAt) : null,
@@ -133,6 +134,7 @@ export async function markClaimState({ home, scopeKey, id, state, reason = null,
       store.writeManifest(now);
       let verifyOk = null;
       try { verifyOk = store.verify()?.ok !== false; } catch { verifyOk = false; }
+      try { store.close?.(); } catch { /* ignore */ }
       return { put, verifyOk };
     }, { timeoutMs: 3000 });
   } catch (error) {
@@ -145,6 +147,60 @@ export async function markClaimState({ home, scopeKey, id, state, reason = null,
     return { ok: false, error: { code: "memory/write-failed", message: "写入后 manifest 校验失败" } };
   }
   return { ok: true, id, previousState, newState: state, changed: Number(written.put?.written ?? 0) > 0, verifyOk: written.verifyOk };
+}
+
+/**
+ * 把一条可见 claim 固定/取消固定为核心记忆（pinned）：pinned=true 的 claim 会在每步 pre-step
+ * 通过 `memory:core` 注入槽始终注入（独立预算），不依赖 query 命中。
+ * @param {{home:string, scopeKey:string, id:string, pinned:boolean, now?:number}} input
+ */
+export async function setClaimPinned({ home, scopeKey, id, pinned = true, now = Date.now() } = {}) {
+  if (typeof scopeKey !== "string" || scopeKey.trim() === "") {
+    return { ok: false, error: { code: "memory/no-scope", message: "没有工作区 scope（需要当前会话的 cwd）" } };
+  }
+  if (typeof id !== "string" || id.trim() === "") {
+    return { ok: false, error: { code: "memory/not-found", message: "需要 claim id" } };
+  }
+  if (typeof pinned !== "boolean") {
+    return { ok: false, error: { code: "memory/invalid-pinned", message: "pinned 必须是 boolean" } };
+  }
+  const loaded = readClaimsFromStore(memoryStoreRoot(home));
+  if (!loaded.ok) return { ok: false, error: { code: "memory/store-unavailable", message: String(loaded.error ?? "记忆库不可读") } };
+  const claim = loaded.claims.find((c) => c && c.id === id);
+  if (!claim) return { ok: false, error: { code: "memory/not-found", message: `没有这条 claim：${id}` } };
+  if (!isScopeVisible(claim.scopeKey, scopeKey)) {
+    return { ok: false, error: { code: "memory/not-visible", message: `claim ${id} 不在当前可见作用域（${scopeKey}）` } };
+  }
+  if ((claim.pinned === true) === pinned) {
+    return { ok: true, id, pinned, changed: false, verifyOk: null };
+  }
+  const root = memoryStoreRoot(home);
+  const updated = { ...claim };
+  if (pinned) updated.pinned = true;
+  else delete updated.pinned;
+  updated._store = {
+    ...(claim._store && typeof claim._store === "object" ? claim._store : {}),
+    ...(pinned ? { pinnedAt: now } : { unpinnedAt: now }),
+  };
+  let written;
+  try {
+    written = await withStoreLock(root, async () => {
+      const store = createClaimStore({ root, user: "owner" });
+      if (typeof store.ensureDirs === "function") store.ensureDirs();
+      const put = store.putMany("claims", [updated], { at: now });
+      store.writeManifest(now);
+      let verifyOk = null;
+      try { verifyOk = store.verify()?.ok !== false; } catch { verifyOk = false; }
+      try { store.close?.(); } catch { /* ignore */ }
+      return { put, verifyOk };
+    }, { timeoutMs: 3000 });
+  } catch (error) {
+    return { ok: false, error: { code: error?.code === "store/busy" ? "store/busy" : "memory/write-failed", message: String(error?.message ?? error) } };
+  }
+  if (written.verifyOk === false) {
+    return { ok: false, error: { code: "memory/write-failed", message: "写入后 manifest 校验失败" } };
+  }
+  return { ok: true, id, pinned, changed: Number(written.put?.written ?? 0) > 0, verifyOk: written.verifyOk };
 }
 
 function scopeOfExec(exec) {
@@ -224,6 +280,32 @@ export function createMemoryTools({ home, model = null } = {}) {
           reason: typeof args?.reason === "string" ? args.reason : null,
           now: Date.now(),
         });
+      } catch (error) {
+        return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
+      }
+    },
+  };
+
+  const memoryPin = {
+    name: "memory_pin",
+    description: "把当前工作区可见的一条长期记忆（claim）固定/取消固定为「核心记忆」（pinned）。pinned=true 的 claim 会在每步 pre-step 始终注入（独立预算），不依赖 query 召回。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "claim id（从 memory_search 得到）" },
+        pinned: { type: "boolean", description: "true=固定为核心记忆；false=取消固定（默认 true）" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    output: { schema: { type: "object" }, ...textOutput },
+    isConcurrencySafe: () => false,
+    execute: async (args, exec) => {
+      try {
+        const scopeKey = scopeOfExec(exec);
+        if (!scopeKey) return { ok: false, error: { code: "memory/no-scope", message: "当前会话没有 cwd，无法确定工作区" } };
+        const pinned = typeof args?.pinned === "boolean" ? args.pinned : true;
+        return await setClaimPinned({ home, scopeKey, id: args?.id, pinned, now: Date.now() });
       } catch (error) {
         return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
       }
@@ -364,7 +446,7 @@ export function createMemoryTools({ home, model = null } = {}) {
     },
   };
 
-  return [memorySearch, memoryMark, memorySupersede, memoryInvalidate, memoryAdjudicate, memoryConsolidate];
+  return [memorySearch, memoryMark, memoryPin, memorySupersede, memoryInvalidate, memoryAdjudicate, memoryConsolidate];
 }
 
 export { supersedeClaim, invalidateClaim, adjudicateClaims };

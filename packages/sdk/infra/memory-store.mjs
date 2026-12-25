@@ -128,24 +128,28 @@ export async function writeClaimsToStore({ storeRoot, claims, at = Date.now(), c
     }
     try {
       const store = make({ root: storeRoot, user: "owner" });
-      if (typeof store.ensureDirs === "function") store.ensureDirs();
-      const res = store.putMany("claims", list, { at });
-      if (typeof store.writeManifest === "function") store.writeManifest(at);
-      let verifyOk = null;
       try {
-        const v = store.verify();
-        verifyOk = v?.ok !== false;
-      } catch {
-        verifyOk = false;
+        if (typeof store.ensureDirs === "function") store.ensureDirs();
+        const res = store.putMany("claims", list, { at });
+        if (typeof store.writeManifest === "function") store.writeManifest(at);
+        let verifyOk = null;
+        try {
+          const v = store.verify();
+          verifyOk = v?.ok !== false;
+        } catch {
+          verifyOk = false;
+        }
+        return {
+          ...base,
+          ok: verifyOk !== false,
+          written: Number(res?.written ?? 0),
+          unchanged: Number(res?.unchanged ?? 0),
+          total: Number(res?.total ?? list.length),
+          verifyOk,
+        };
+      } finally {
+        try { store.close?.(); } catch { /* ignore */ }
       }
-      return {
-        ...base,
-        ok: verifyOk !== false,
-        written: Number(res?.written ?? 0),
-        unchanged: Number(res?.unchanged ?? 0),
-        total: Number(res?.total ?? list.length),
-        verifyOk,
-      };
     } catch (error) {
       return { ...base, ok: false, error: String(error?.message ?? error) };
     }

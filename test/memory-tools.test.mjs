@@ -124,7 +124,7 @@ test("memory 工具：memory_search / memory_mark / lifecycle 工具用 exec.age
   const scope = workspaceScopeKey(cwd);
   seed(home, [claim({ id: "x-ccc0000000000001", scopeKey: scope, text: "工具可见规则" })]);
   const tools = createMemoryTools({ home });
-  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark", "memory_supersede", "memory_invalidate", "memory_adjudicate", "memory_consolidate"]);
+  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark", "memory_pin", "memory_supersede", "memory_invalidate", "memory_adjudicate", "memory_consolidate"]);
   const exec = { agent: { id: SID, session: { header: { cwd } } } };
   const found = await tools[0].execute({ query: "工具可见" }, exec);
   assert.equal(found.ok, true);
@@ -149,6 +149,11 @@ test("记忆 CLI：search / mark 用 --cwd（或 --scope）显式限定；json �
   const m = await runMemoryCli({ argv: ["mark", "--cwd", cwd, "--id", "x-ddd0000000000001", "--state", "disputed", "--reason", "待确认", "--json"], home });
   assert.equal(m.code, 0);
   assert.equal(m.out.newState, "disputed");
+  const p = await runMemoryCli({ argv: ["pin", "--cwd", cwd, "--id", "x-ddd0000000000001", "--pinned", "true", "--json"], home });
+  assert.equal(p.code, 0);
+  assert.equal(p.out.pinned, true);
+  const s2 = await runMemoryCli({ argv: ["search", "--cwd", cwd, "--query", "cli", "--json"], home });
+  assert.equal(s2.out.claims[0].pinned, true);
   const noScope = await runMemoryCli({ argv: ["search"], home });
   assert.equal(noScope.code, 1);
   assert.equal(noScope.out.error.code, "memory/no-scope");

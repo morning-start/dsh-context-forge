@@ -160,6 +160,33 @@
               ]
             }
           }
+        },
+        "validFrom": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "双时态生效起点（ms；null/缺省=不早于 createdAt）"
+        },
+        "validTo": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "双时态失效终点（ms；null/缺省=仍有效）"
+        },
+        "importance": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "重要度（0~1，可选；HR 召回会用到）"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "核心记忆（pinned）：每步 pre-step 通过 memory:core 注入，不依赖 query 召回"
         }
       }
     },

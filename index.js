@@ -24,6 +24,7 @@ import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
+import { createAutoConsolidate } from "./plugin/auto-consolidate.mjs";
 import { createPreStep } from "./plugin/pre-step.mjs";
 import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
@@ -49,6 +50,7 @@ export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
   const modelPorts = createHostModelPorts({ ctx, readConfig: () => readConfigObject(home) });
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY, model: modelPorts });
+  const autoConsolidate = createAutoConsolidate({ home, model: modelPorts });
   // v1.9.9：agent/created —— 只有 source === "clear" 会复位本会话状态（先备份）；startup/resume/compact 不动（见 lifecycle.mjs）。
   const onAgentCreated = createAgentCreatedHandler({ home });
   // 共享的领域服务运行时 + 每会话缓存：compression / recall / 观察 / 生命周期都走同一个 SessionContext。
@@ -152,7 +154,11 @@ export function apply(ctx) {
         attach("agent/pre-step", memoryAuto.onPreStep);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/turn-stopping", onTurnStopping);
-        attach("agent/disposed", memoryAuto.onSessionEnd);
+        // agent/disposed → 自动提取（若到阈值/有新事件）→ 可选的离线整合（autoConsolidate.enabled）
+  attach("agent/disposed", async (payload) => {
+    try { await memoryAuto.onSessionEnd(payload); } catch { /* ignore */ }
+    try { await autoConsolidate.onSessionEnd(payload); } catch { /* ignore */ }
+  });
         attach("agent/disposed", onAgentDisposed);
         attach("agent/status", onAgentStatus);
         attach("session/event", onSessionEvent);

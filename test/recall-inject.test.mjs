@@ -60,7 +60,7 @@ test("recall-policy：默认开 / 300 tokens / 5 条 / 每会话每 claim 一次
   assert.deepEqual(readRecallPolicy(home), DEFAULT_RECALL_POLICY);
   assert.equal(DEFAULT_RECALL_POLICY.enabled, true);
   writeCfg(home, { recall: { limit: 2, enabled: false } });
-  assert.deepEqual(readRecallPolicy(home), { enabled: false, budgetTokens: 300, limit: 2, perClaimOnce: true });
+  assert.deepEqual(readRecallPolicy(home), { enabled: false, budgetTokens: 300, limit: 2, perClaimOnce: true, pinnedEnabled: true, pinnedBudgetTokens: 200, pinnedLimit: 5 });
   writeCfg(home, { recall: { budgetTokens: -5, limit: "x", perClaimOnce: "yes" } });
   assert.deepEqual(readRecallPolicy(home), DEFAULT_RECALL_POLICY);
   fs.rmSync(home, { recursive: true, force: true });

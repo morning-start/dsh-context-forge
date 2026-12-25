@@ -10,7 +10,8 @@
  *   + 新近度（occurredAt 时间衰减）
  *   + 图锚定（support 的 edgeId/nodeId 仍在当前图里）
  *   + 重要度（claim.importance 可选）
- *   + 链接（_store.links 指向的原子笔记也命中了）
+ *   + 实体（路径/包名/点分标识等；query 与 claim 共享实体时加分）
+ *   + 链接（_store.links 的 1~maxHops 跳传播：邻居的分数按 hopWeight 衰减传给下一跳）
  * 最后可选调用 rerank 端口重排。
  *
  * 没有 embedding / rerank 端口时退化为「词面 + 证据 + 新近 + 图锚定 + 链接」，仍是确定性的，
@@ -26,7 +27,7 @@ import { tokenize } from "./memory-lexical.mjs";
 import { claimOccurredAt } from "./memory-rule-recency.mjs";
 
 export const name = "semantic-hybrid-recall";
-export const version = 1;
+export const version = 2;
 
 export const SETTINGS = Object.freeze([
   Object.freeze({
@@ -59,7 +60,19 @@ export const SETTINGS = Object.freeze([
   }),
   Object.freeze({
     key: "linkWeight", label: "笔记链接权重", type: "number", default: 0.15, min: 0, max: 2, step: 0.05,
-    hint: "_store.links 指向的另一条笔记也命中时加分；没有链接时无影响。",
+    hint: "_store.links 的多跳传播命中时额外加的分；没有链接时无影响。",
+  }),
+  Object.freeze({
+    key: "entityWeight", label: "实体重合权重", type: "number", default: 0.2, min: 0, max: 2, step: 0.05,
+    hint: "query 与 claim 共享实体（文件路径、@scope/包名、foo.bar / snake_case 标识等）时加分；没有实体时无影响。",
+  }),
+  Object.freeze({
+    key: "hopWeight", label: "链接跳传播衰减", type: "number", default: 0.1, min: 0, max: 1, step: 0.05,
+    hint: "沿 _store.links 每多跳一步，邻居分数乘的衰减系数（0=不传播多跳）。",
+  }),
+  Object.freeze({
+    key: "maxHops", label: "链接最多几跳", type: "number", integer: true, default: 2, min: 0, max: 3, step: 1, unit: "跳",
+    hint: "0=不做链接传播；1=只做直接邻居；2=邻居的邻居也能进入候选。",
   }),
   Object.freeze({
     key: "minEmbeddingSimilarity", label: "向量命中阈值", type: "number", default: 0.2, min: 0, max: 1, step: 0.05,
@@ -129,6 +142,31 @@ function linkedIds(claim) {
   return ids;
 }
 
+/**
+ * 抽「实体」：路径、@scope/包名、带 . _ - 的标识、反引号里的代码片段。
+ * 目的不是做完整 NER，而是让「提到同一个文件/包/函数名」在改写措辞后仍能被识别为强信号。
+ * @param {unknown} text
+ * @returns {Set<string>}
+ */
+export function extractEntities(text) {
+  const s = String(text ?? "");
+  const out = new Set();
+  const patterns = [
+    /@[a-z0-9_.-]+\/[a-z0-9_.-]+/gi,
+    /[a-z]:[\\/][^\s`"'()[\]{}<>]+/gi,
+    /(?:[a-z0-9_.-]+[\\/])+[a-z0-9_.-]+/gi,
+    /[a-z0-9][a-z0-9_.-]*[._-][a-z0-9_.-]+/gi,
+    /`([^`]{2,80})`/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of s.matchAll(pattern)) {
+      const raw = String(match[1] ?? match[0] ?? "").trim().replace(/^[\\/]+|[.,;:]+$/g, "").toLowerCase();
+      if (raw.length >= 2 && raw.length <= 160) out.add(raw);
+    }
+  }
+  return out;
+}
+
 async function embeddingScores({ embedding, query, claims }) {
   const scores = new Map();
   if (!embedding || typeof embedding.embed !== "function" || claims.length === 0) return { scores, used: false };
@@ -183,8 +221,12 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
   const graphWeight = num(configured.graphWeight, 0.3);
   const importanceWeight = num(configured.importanceWeight, 0.2);
   const linkWeight = num(configured.linkWeight, 0.15);
+  const entityWeight = num(configured.entityWeight, 0.2);
+  const hopWeight = clamp01(num(configured.hopWeight, 0.1));
+  const maxHops = Number.isInteger(configured.maxHops) && configured.maxHops >= 0 ? Math.min(3, configured.maxHops) : 2;
   const minEmbedding = clamp01(num(configured.minEmbeddingSimilarity, 0.2));
   const queryTokens = [...new Set(tokenize(query))];
+  const queryEntities = extractEntities(query);
   const pool = list.filter((c) => {
     if (scopeKey && !isScopeVisible(c.scopeKey, scopeKey)) return false;
     if (typeof c.state === "string" && !RECALLABLE_STATES.has(c.state)) return false;
@@ -213,7 +255,7 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
   };
 
   /** 第一遍：算可用信号，并确定哪些 claim 是「强命中」。 */
-  /** @type {Map<any, {lexical:number, embedding:number, evidence:number, recency:number, anchored:number, importance:number|null}>} */
+  /** @type {Map<any, {lexical:number, embedding:number, evidence:number, recency:number, anchored:number, importance:number|null, entity:number}>} */
   const signals = new Map();
   let maxLexical = 0;
   const strongIds = new Set();
@@ -229,12 +271,17 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
     const evidence = Math.max(0, supportCount - 1) * 0.15 + (c.state === "semantic" ? 0.2 : 0);
     const impRaw = c.importance ?? c?._store?.importance;
     const importance = impRaw !== undefined && impRaw !== null && Number.isFinite(Number(impRaw)) ? clamp01(Number(impRaw)) : null;
-    signals.set(c, { lexical, embedding: embeddingScore, evidence, recency: recency(c), anchored, importance });
-    if (lexical > 0 || embeddingScore >= minEmbedding || anchored > 0) strongIds.add(id);
+    const claimText = [c.text ?? "", ...(Array.isArray(c.support) ? c.support : []).map((s) => s?.quote ?? "")].join("\n");
+    const claimEntities = extractEntities(claimText);
+    let matchedEntities = 0;
+    for (const entity of queryEntities) if (claimEntities.has(entity)) matchedEntities += 1;
+    const entity = queryEntities.size > 0 ? matchedEntities / queryEntities.size : 0;
+    signals.set(c, { lexical, embedding: embeddingScore, evidence, recency: recency(c), anchored, importance, entity });
+    if (lexical > 0 || embeddingScore >= minEmbedding || anchored > 0 || entity > 0) strongIds.add(id);
     if (lexical > maxLexical) maxLexical = lexical;
   }
 
-  // 链接：两端任一强命中，另一端也获得加成并允许进入候选。
+  // 链接邻接（双向）：供 maxHops 跳的分数传播使用。
   const linkAdj = new Map();
   for (const c of pool) {
     const id = String(c.id ?? "");
@@ -247,27 +294,15 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
       linkAdj.get(other).add(id);
     }
   }
-  const linkBoosted = new Set();
-  for (const c of pool) {
-    const id = String(c.id ?? "");
-    const neighbors = linkAdj.get(id);
-    if (!neighbors) continue;
-    for (const other of neighbors) {
-      if (strongIds.has(other)) {
-        linkBoosted.add(id);
-        break;
-      }
-    }
-  }
 
-  const scored = [];
+  // 基分只给强命中；其他 claim 靠链接传播（1~maxHops 跳）进入候选。
+  const baseScores = new Map();
   for (const c of pool) {
-    const sig = signals.get(c);
     const id = String(c.id ?? "");
-    if (!strongIds.has(id) && !linkBoosted.has(id)) continue;
+    if (!strongIds.has(id)) continue;
+    const sig = signals.get(c);
     const lexicalNorm = maxLexical > 0 ? sig.lexical / maxLexical : 0;
     const graphSignal = Math.min(1, sig.anchored * 0.5);
-    const linkSignal = linkBoosted.has(id) ? 1 : 0;
     const rawScore =
       lexicalNorm +
       embeddingWeight * sig.embedding +
@@ -275,7 +310,38 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
       recencyWeight * sig.recency +
       graphWeight * graphSignal +
       importanceWeight * (sig.importance ?? 0) +
-      linkWeight * linkSignal;
+      entityWeight * sig.entity;
+    baseScores.set(id, rawScore);
+  }
+  const propagated = new Map(baseScores);
+  let frontier = new Map(baseScores);
+  for (let hop = 1; hop <= maxHops; hop += 1) {
+    const next = new Map();
+    for (const [id, score] of frontier) {
+      const neighbors = linkAdj.get(id);
+      if (!neighbors) continue;
+      for (const other of neighbors) {
+        if (other === id) continue;
+        const value = score * hopWeight;
+        if (value > (next.get(other) ?? 0)) next.set(other, value);
+      }
+    }
+    if (next.size === 0) break;
+    for (const [id, value] of next) {
+      if (value > (propagated.get(id) ?? 0)) propagated.set(id, value);
+    }
+    frontier = next;
+  }
+
+  const scored = [];
+  for (const c of pool) {
+    const sig = signals.get(c);
+    const id = String(c.id ?? "");
+    const base = baseScores.get(id) ?? 0;
+    const prop = propagated.get(id) ?? 0;
+    if (base <= 0 && prop <= 0) continue;
+    const linkSignal = prop > base ? 1 : 0;
+    const rawScore = Math.max(base, prop) + linkWeight * linkSignal;
     const score = Math.max(1e-6, Math.round(rawScore * 1000) / 1000 || 0.001);
     scored.push({ claim: c, score, signals: sig, linkSignal });
   }
@@ -335,6 +401,7 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
         recency: Math.round(sig.recency * 1000) / 1000,
         graphAnchored: sig.anchored,
         importance: sig.importance,
+        entity: Math.round(sig.entity * 1000) / 1000,
         link: linkSignal === 1,
       },
     };
@@ -363,7 +430,8 @@ export async function recallHybrid({ claims = [], query = "", scopeKey = null, b
       reranked,
       graphAnchored: pool.filter((c) => (signals.get(c)?.anchored ?? 0) > 0).length,
       candidates: scored.length,
-      linkBoosted: linkBoosted.size,
+      linkBoosted: scored.filter((row) => row.linkSignal === 1).length,
+      entityQuery: queryEntities.size,
     },
   };
 }

@@ -48,7 +48,7 @@ test("host 入口：同时在 agent/pre-step 上注册自动压缩钩子（经 c
   assert.equal(typeof handler, "function");
 });
 
-test("host 入口：注册 7 个工具 —— memory_extract_now / memory_search / memory_mark / memory_supersede / memory_invalidate / memory_adjudicate / context_compress_now", () => {
+test("host 入口：注册 10 个工具 —— memory_extract_now / memory_search / memory_mark / memory_pin / memory_supersede / memory_invalidate / memory_adjudicate / memory_consolidate / context_compress_now / context_restore", () => {
   const names = [];
   const ctx = {
     webServer: { register: () => () => {} },
@@ -63,6 +63,7 @@ test("host 入口：注册 7 个工具 —— memory_extract_now / memory_search
     "memory_extract_now",
     "memory_invalidate",
     "memory_mark",
+    "memory_pin",
     "memory_search",
     "memory_supersede",
   ]);
@@ -115,6 +116,7 @@ test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/�
     "memory_extract_now",
     "memory_invalidate",
     "memory_mark",
+    "memory_pin",
     "memory_search",
     "memory_supersede",
   ]);

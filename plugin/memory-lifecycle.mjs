@@ -45,6 +45,7 @@ async function writeLifecycle({ root, claims = [], adjudications = [], now }) {
       store.writeManifest(now);
       let verifyOk = null;
       try { verifyOk = store.verify()?.ok !== false; } catch { verifyOk = false; }
+      try { store.close?.(); } catch { /* ignore */ }
       return { claimPut, adjudicationPut, verifyOk };
     }, { timeoutMs: 3000 });
     if (written.verifyOk === false) return fail("memory/write-failed", "写入后 manifest 校验失败");

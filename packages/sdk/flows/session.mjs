@@ -27,12 +27,16 @@ import { createContextForgeEngine } from "./create-engine.mjs";
 import { createHostPorts, createJobBag, modelPortFor } from "../ports/index.mjs";
 import { effectiveSelection } from "../contract/catalog.mjs";
 import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
-import { workspaceScopeKey } from "../contract/scope.mjs";
+import { workspaceScopeKey, isScopeVisible } from "../contract/scope.mjs";
+import { normalizeRecallPolicy } from "../contract/recall.mjs";
 import { validate } from "../contract/validate.mjs";
 import { episodeIdForSession } from "../engine/extract.mjs";
 import { validateProviderSession } from "../contract/provider.mjs";
 import { makeInjection, mergeInjections } from "../contract/injection.mjs";
 import { makeRoots, makeSettled, makeBudget, validateProtocol } from "../contract/protocols.mjs";
+import { estimateTokens } from "../contract/tokens.mjs";
+import { checkClaimValidity, baseDirFromScope } from "../infra/claim-validity.mjs";
+import { recordedByOf } from "../infra/claim-provenance.mjs";
 
 function isObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -140,6 +144,50 @@ export function buildRecallInjection(recallOutcome, { scopeKey = null, slot = "m
       claimIds: hits.map((h) => String(h.claimId ?? "")),
       tokensEstimate: Number.isFinite(tokensEstimate) ? tokensEstimate : null,
     },
+  });
+}
+
+/**
+ * 核心记忆（pinned）注入：把 `claim.pinned === true` 的约束渲染成一条独立 Injection。
+ * 与按 query 的召回分开：slot = "memory:core"，priority 20、placement "prepend"，
+ * 让硬约束/长期偏好尽量出现在上下文开头（避免被中段上下文稀释）。
+ * 预算/条数独立（recall policy 的 pinnedBudgetTokens / pinnedLimit）；一条都装不下 → null。
+ *
+ * @param {any[]} claims
+ * @param {{scopeKey?:string|null, budgetTokens?:number, limit?:number}} [opts]
+ */
+export function buildPinnedInjection(claims, { scopeKey = null, budgetTokens = 200, limit = 5 } = {}) {
+  const list = (Array.isArray(claims) ? claims : []).filter((c) => c && typeof c === "object");
+  const lines = [];
+  lines.push(`[context-forge · 核心记忆（pinned） · scope=${scopeKey ?? "(未过滤)"}]`);
+  lines.push("下面是固定为核心记忆的长期约束/偏好（始终有效；与当前用户消息冲突时以当前消息为准）：");
+  const claimIds = [];
+  let used = estimateTokens(lines.join("\n"));
+  for (const claim of list) {
+    if (claimIds.length >= limit) break;
+    const support = Array.isArray(claim.support) ? claim.support[0] : null;
+    if (!support) continue;
+    const text = String(claim.text || support.quote || "").trim();
+    if (!text) continue;
+    const recorded = recordedByOf(claim);
+    const recordedText = recorded && typeof recorded.algorithm === "string" && recorded.algorithm.trim() !== "" ? ` · 记录算法：${recorded.algorithm}` : "";
+    const line = `- [${claim.kind}] ${text} — (${support.episode} seq ${support.seq})${recordedText}`;
+    const cost = estimateTokens(line);
+    if (used + cost > budgetTokens) break;
+    used += cost;
+    lines.push(line);
+    claimIds.push(String(claim.id ?? ""));
+  }
+  if (claimIds.length === 0) return null;
+  return makeInjection({
+    slot: "memory:core",
+    kind: "dsh-context-forge",
+    form: "core",
+    priority: 20,
+    placement: "prepend",
+    id: randomUUID(),
+    text: lines.join("\n"),
+    source: { algorithm: "pinned", scopeKey: scopeKey ?? null, claimIds },
   });
 }
 
@@ -647,7 +695,55 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       }),
     });
 
-    // ── 步前流水线：压缩一步 → 压缩重注入 → 记忆召回 → 记忆注入 → 合并 ──
+    // ── 核心记忆（pinned）候选：不依赖 query；只看 pinned + 可见 scope + 可召回状态 + 有效期 ──
+    function collectPinnedClaims(input, policy) {
+      if (!policy.pinnedEnabled) return [];
+      let list = Array.isArray(input.claims) ? input.claims : null;
+      if (!list) {
+        try {
+          const loaded = basePorts.store && typeof basePorts.store.read === "function" ? basePorts.store.read() : null;
+          if (loaded && loaded.ok === true && Array.isArray(loaded.claims)) list = loaded.claims;
+        } catch {
+          list = null;
+        }
+      }
+      if (!Array.isArray(list)) return [];
+      const dir = baseDirFromScope(scope);
+      const now = basePorts.clock.now();
+      const custom = typeof basePorts.claimValidity === "function"
+        ? basePorts.claimValidity
+        : basePorts.claimValidity && typeof basePorts.claimValidity.check === "function"
+          ? basePorts.claimValidity.check
+          : null;
+      const valid = (claim) => {
+        try {
+          if (custom) {
+            const r = custom(claim, { baseDir: dir, scopeKey: scope, now });
+            if (r === false || (r && typeof r === "object" && (r.ok === false || r.valid === false))) return false;
+            return true;
+          }
+          return checkClaimValidity(claim, { baseDir: dir, now });
+        } catch {
+          return true;
+        }
+      };
+      return list
+        .filter((claim) => {
+          if (!claim || typeof claim !== "object" || claim.pinned !== true) return false;
+          if (scope && !isScopeVisible(claim.scopeKey, scope)) return false;
+          const state = claim.state ?? "observed";
+          if (state !== "observed" && state !== "candidate" && state !== "semantic") return false;
+          return valid(claim);
+        })
+        .sort((a, b) => {
+          const ta = Number(a?._store?.pinnedAt ?? 0) || 0;
+          const tb = Number(b?._store?.pinnedAt ?? 0) || 0;
+          if (ta !== tb) return tb - ta;
+          return String(a.id ?? "").localeCompare(String(b.id ?? ""));
+        });
+    }
+
+    // ── 步前流水线：压缩一步 → 压缩重注入 → 核心记忆注入 → 记忆召回 → 记忆注入 → 合并 ──
     async function beforeStep(input = {}) {
       if (disposed) return { ok: false, error: "session disposed" };
       const compression = await compressionBeforeStep(input);
@@ -655,6 +751,14 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       // 两侧都还没有协议预算时保持旧行为（不设限），最终仍由 injectionBudgetTokens 做总预算截断。
       const reinjectBudget = input.reinjectBudgetTokens ?? protocolBudgetCap("compact");
       const recallBudget = input.recallBudgetTokens ?? protocolBudgetCap("memory");
+      const recallPolicy = normalizeRecallPolicy(input.recallPolicy ?? null);
+      const pinnedClaims = collectPinnedClaims(input, recallPolicy);
+      const pinnedInjection = buildPinnedInjection(pinnedClaims, {
+        scopeKey: input.scopeKey ?? scope,
+        budgetTokens: recallPolicy.pinnedBudgetTokens,
+        limit: recallPolicy.pinnedLimit,
+      });
+      const pinnedIds = new Set(pinnedInjection ? pinnedInjection.message.source.claimIds : []);
       const compressionInjections = compression?.ok ? await compressionReinject({ events: input.events, compression, budgetTokens: reinjectBudget }) : { injections: [], dropped: [], errors: [] };
       let recall = null;
       let memoryInjections = { injections: [], dropped: [], errors: [] };
@@ -667,16 +771,24 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
           claimValidity: input.claimValidity,
           graph: input.graph,
         });
+        // 核心记忆已注入的 claim 不再在召回里重复出现。
+        if (pinnedIds.size > 0 && recall?.ok && Array.isArray(recall.hits)) {
+          const hits = recall.hits.filter((hit) => !pinnedIds.has(String(hit?.claimId ?? "")));
+          if (hits.length !== recall.hits.length) {
+            recall = { ...recall, hits, ...(recall.result && typeof recall.result === "object" ? { result: { ...recall.result, hits } } : {}) };
+          }
+        }
         if (recall?.ok && Array.isArray(recall.hits) && recall.hits.length > 0) {
           memoryInjections = await memoryInject(recall, { query: input.query, scopeKey: input.scopeKey, priority: input.recallPriority, budgetTokens: recallBudget });
         }
       }
-      const allRaw = [...(compressionInjections.injections ?? []), ...(memoryInjections.injections ?? [])];
+      const allRaw = [...(compressionInjections.injections ?? []), ...(pinnedInjection ? [pinnedInjection] : []), ...(memoryInjections.injections ?? [])];
       const merged = mergeInjections(allRaw, { budgetTokens: input.injectionBudgetTokens ?? null });
       return {
         ok: true,
         compression,
         recall,
+        pinned: pinnedInjection ? { claimIds: [...pinnedIds] } : null,
         injections: merged.injections,
         injectionTokens: merged.tokensEstimate,
         droppedInjections: [...(compressionInjections.dropped ?? []), ...(memoryInjections.dropped ?? []), ...merged.dropped],
@@ -832,4 +944,4 @@ export function createSessionCache(runtime, { max = 64 } = {}) {
   });
 }
 
-export default { createSessionRuntime, openSession, createSessionCache, buildRecallInjection };
+export default { createSessionRuntime, openSession, createSessionCache, buildRecallInjection, buildPinnedInjection };

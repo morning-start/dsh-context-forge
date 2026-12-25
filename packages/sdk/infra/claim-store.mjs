@@ -25,6 +25,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { createSqliteClaimStore, sqliteClaimDbPath, sqliteAvailable } from "./claim-store-sqlite.mjs";
+export { createSqliteClaimStore, sqliteClaimDbPath, sqliteAvailable };
+
+/** opt-in：环境变量 CONTEXT_FORGE_STORE_BACKEND=sqlite 或显式 opts.backend="sqlite"。 */
+function useSqliteStore(opts = {}) {
+  return opts.backend === "sqlite" || String(process.env.CONTEXT_FORGE_STORE_BACKEND ?? "").toLowerCase() === "sqlite";
+}
 
 export const STORE_VERSION = 1;
 export const STORE_SCHEMA = "dsh-kifuin/memory-store@1";
@@ -117,6 +124,9 @@ export function createClaimStore(opts = {}) {
   const root = path.resolve(opts.root);
   const user = typeof opts.user === "string" && opts.user !== "" ? opts.user : "owner";
   const clock = typeof opts.now === "function" ? opts.now : () => (Number.isFinite(opts.now) ? opts.now : Date.now());
+  if (useSqliteStore(opts)) {
+    return createSqliteClaimStore({ root, user, now: clock });
+  }
   const manifestPath = path.join(root, MANIFEST_FILE);
   const journalPath = path.join(root, "journal", "archive.jsonl");
 
@@ -377,6 +387,30 @@ export function createClaimStore(opts = {}) {
  */
 export function readClaimsFromStore(storeRoot) {
   const store = path.resolve(String(storeRoot ?? ""));
+  if (useSqliteStore()) {
+    const base = { ok: false, store, claims: [], total: 0, broken: 0, backend: "sqlite" };
+    const dbPath = sqliteClaimDbPath(store);
+    if (!fs.existsSync(dbPath)) return { ...base, error: `SQLite claim store 不存在：${dbPath}` };
+    let sqliteStore = null;
+    try {
+      sqliteStore = createSqliteClaimStore({ root: store });
+      const claims = [];
+      let broken = 0;
+      for (const row of sqliteStore.list("claims")) {
+        const rec = row?.record;
+        if (!rec || typeof rec !== "object" || !Array.isArray(rec.support)) {
+          broken += 1;
+          continue;
+        }
+        claims.push(rec);
+      }
+      return { ok: true, store, claims, total: claims.length, broken, backend: "sqlite" };
+    } catch (error) {
+      return { ...base, error: `SQLite claim store 读取失败：${String(error?.message ?? error)}` };
+    } finally {
+      try { sqliteStore?.close?.(); } catch { /* ignore */ }
+    }
+  }
   const dir = path.join(store, "claims");
   const base = { ok: false, store, claims: [], total: 0, broken: 0 };
   if (!fs.existsSync(dir)) return { ...base, error: `claims 目录不存在：${dir}` };
@@ -398,4 +432,4 @@ export function readClaimsFromStore(storeRoot) {
   return { ok: true, store, claims, total: claims.length, broken };
 }
 
-export default { createClaimStore, readClaimsFromStore, STORE_SCHEMA, STORE_VERSION, ENTRY_KINDS, STORE_DIRS };
+export default { createClaimStore, readClaimsFromStore, createSqliteClaimStore, sqliteClaimDbPath, sqliteAvailable, STORE_SCHEMA, STORE_VERSION, ENTRY_KINDS, STORE_DIRS };

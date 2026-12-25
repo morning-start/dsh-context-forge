@@ -209,6 +209,9 @@ export function validateClaim(claim) {
   ) {
     errors.push({ path: "validTo", code: "claim/validity", message: "claim.validTo must be >= claim.validFrom" });
   }
+  if (claim.pinned !== undefined && typeof claim.pinned !== "boolean") {
+    errors.push({ path: "pinned", code: "claim/validity", message: "claim.pinned must be a boolean when present" });
+  }
   if (claim.preconditions !== undefined) {
     if (!Array.isArray(claim.preconditions)) {
       errors.push({ path: "preconditions", code: "claim/preconditions", message: "claim.preconditions must be an array" });

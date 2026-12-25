@@ -18,7 +18,7 @@ import { CLAIM_KINDS } from "@morning-start/dsh-context-forge-sdk/contract/names
 import { eventText, normalizeText } from "@morning-start/dsh-context-forge-sdk/contract/session-log.mjs";
 
 export const name = "user-model-evidence-extraction";
-export const version = 1;
+export const version = 2;
 export const DEFAULT_LIMIT = 12;
 
 export const SETTINGS = Object.freeze([
@@ -33,6 +33,18 @@ export const SETTINGS = Object.freeze([
   Object.freeze({
     key: "maxEventChars", label: "每条事件最多送多少字", type: "number", integer: true, default: 2000, min: 100, max: 20000, step: 100, unit: "字符",
     hint: "单条事件送进模型时最多保留多少字；过长只送前缀。",
+  }),
+  Object.freeze({
+    key: "minEventChars", label: "过滤短于多少字的事件（感官过滤）", type: "number", integer: true, default: 20, min: 0, max: 2000, step: 10, unit: "字符",
+    hint: "LightMem-lite 的感官过滤：归一化后短于这个长度的事件不送给模型（0=不过滤）。",
+  }),
+  Object.freeze({
+    key: "skipInjected", label: "跳过插件注入消息", type: "boolean", default: true,
+    hint: "召回/摘要/运行上下文等插件注入的 user 消息不送给模型，避免把系统生成内容当用户约束再抽取。",
+  }),
+  Object.freeze({
+    key: "dedupeExact", label: "相同文本只保留最近一条", type: "boolean", default: true,
+    hint: "重复出现的同一段文本只送最近一次（降低重复刷屏的噪声）。",
   }),
 ]);
 
@@ -130,9 +142,31 @@ export async function extractWithModel({ events = [], episode = "", scopeKey = "
   const quoteChars = pickCount(configured.maxQuoteChars) ?? 240;
   const maxEvents = pickCount(configured.maxEvents) ?? 40;
   const maxEventChars = pickCount(configured.maxEventChars) ?? 2000;
+  const minEventChars = pickCount(configured.minEventChars) ?? 20;
+  const skipInjected = typeof configured.skipInjected === "boolean" ? configured.skipInjected : true;
+  const dedupeExact = typeof configured.dedupeExact === "boolean" ? configured.dedupeExact : true;
   const max = Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_LIMIT;
 
-  const { selected, corpus } = buildCorpus(list, { maxEvents, maxEventChars });
+  // LightMem-lite 感官过滤：短消息/插件注入先挡掉，重复文本只留最近一次，再交给 selectEvents。
+  let filtered = list.filter((ev) => normalizeText(eventText(ev)).length >= minEventChars);
+  if (skipInjected) {
+    filtered = filtered.filter((ev) => !(ev.type === "user/message" && !isRealUser(ev)));
+  }
+  if (dedupeExact) {
+    const keep = new Set();
+    const seenText = new Set();
+    for (const ev of [...filtered].reverse()) {
+      const key = normalizeText(eventText(ev));
+      if (!seenText.has(key)) {
+        seenText.add(key);
+        keep.add(ev);
+      }
+    }
+    filtered = filtered.filter((ev) => keep.has(ev));
+  }
+  if (filtered.length === 0) return [];
+
+  const { selected, corpus } = buildCorpus(filtered, { maxEvents, maxEventChars });
   if (corpus === "") return [];
 
   let parsed;

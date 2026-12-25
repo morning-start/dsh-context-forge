@@ -6,6 +6,8 @@
  *                                  (--scope <w:...> | --cwd <dir>) [--home <DSH_HOME>] [--json]
  *   node scripts/memory.mjs mark --id <claim id> --state <state> [--reason <text>]
  *                                  (--scope <w:...> | --cwd <dir>) [--home <DSH_HOME>] [--json]
+ *   node scripts/memory.mjs pin --id <claim id> [--pinned true|false]
+ *                                  (--scope <w:...> | --cwd <dir>) [--home <DSH_HOME>] [--json]
  *   node scripts/memory.mjs supersede --id <old id> --by <new id> [--reason <text>] ...
  *   node scripts/memory.mjs invalidate --id <claim id> [--reason <text>] ...
  *   node scripts/memory.mjs adjudicate --winner <id> --claims <id,id,...> [--losers <id,...>]
@@ -19,7 +21,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
-import { searchClaims, markClaimState, supersedeClaim, invalidateClaim, adjudicateClaims } from "../plugin/memory-tools.mjs";
+import { searchClaims, markClaimState, setClaimPinned, supersedeClaim, invalidateClaim, adjudicateClaims } from "../plugin/memory-tools.mjs";
 
 function makeValue(argv) {
   return (name) => {
@@ -68,6 +70,19 @@ export async function runMemoryCli({ argv, home }) {
     });
     return { code: out.ok ? 0 : 1, out };
   }
+  if (command === "pin") {
+    if (!scopeKey) return { code: 1, out: { ok: false, error: { code: "memory/no-scope", message: "需要 --scope <w:...> 或 --cwd <dir>" } } };
+    const pinnedRaw = value("--pinned");
+    const pinned = pinnedRaw === undefined ? true : !/^(false|0|no)$/i.test(String(pinnedRaw));
+    const out = await setClaimPinned({
+      home,
+      scopeKey,
+      id: value("--id"),
+      pinned,
+      now: Date.now(),
+    });
+    return { code: out.ok ? 0 : 1, out };
+  }
   if (command === "supersede") {
     if (!scopeKey) return { code: 1, out: { ok: false, error: { code: "memory/no-scope", message: "需要 --scope <w:...> 或 --cwd <dir>" } } };
     const out = await supersedeClaim({
@@ -108,7 +123,7 @@ export async function runMemoryCli({ argv, home }) {
     });
     return { code: out.ok ? 0 : 1, out };
   }
-  return { code: 1, out: { ok: false, error: { code: "memory/unknown-command", message: `未知子命令：${String(command ?? "")}（只支持 search / mark / supersede / invalidate / adjudicate）` } } };
+  return { code: 1, out: { ok: false, error: { code: "memory/unknown-command", message: `未知子命令：${String(command ?? "")}（只支持 search / mark / pin / supersede / invalidate / adjudicate）` } } };
 }
 
 /** @param {any} out @param {boolean} json */
@@ -123,7 +138,7 @@ export function renderMemoryCli(out, json = false) {
     for (const c of out.claims) {
       const cite = c.cite ? ` — (${c.cite.episode} seq ${c.cite.seq})` : "";
       const recorded = c.recordedBy && typeof c.recordedBy.algorithm === "string" ? c.recordedBy.algorithm : "";
-      lines.push(`- ${c.id} · [${c.kind}] ${c.state}${c.state === "observed" ? "" : "（不召回）"} · 记录算法：${recorded || "未标注"} · ${c.text}${cite}`);
+      lines.push(`- ${c.id} · [${c.kind}] ${c.state}${c.state === "observed" ? "" : "（不召回）"}${c.pinned ? " · 核心记忆(pinned)" : ""} · 记录算法：${recorded || "未标注"} · ${c.text}${cite}`);
     }
     if (out.claims.length === 0) lines.push("（没有命中：换关键词，或该 scope 下没有可见的记忆）");
     return `${lines.join("\n")}\n`;
@@ -133,6 +148,9 @@ export function renderMemoryCli(out, json = false) {
   }
   if (out.adjudicationId !== undefined) {
     return `memory adjudicate · ${out.adjudicationId} · winner=${out.winnerId}(${out.winnerState}) · losers=${out.loserIds.join(",")}(${out.loserState}) · changed=${out.changed}${out.verifyOk === false ? " · VERIFY FAILED" : ""}\n`;
+  }
+  if (out.pinned !== undefined && out.changed !== undefined) {
+    return `memory pin · ${out.id} · pinned=${out.pinned} · changed=${out.changed}${out.verifyOk === false ? " · VERIFY FAILED" : ""}\n`;
   }
   if (out.newState !== undefined) {
     return `memory mark · ${out.id} · ${out.previousState} → ${out.newState} · changed=${out.changed}${out.verifyOk === false ? " · VERIFY FAILED" : ""}\n`;

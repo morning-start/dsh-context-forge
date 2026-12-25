@@ -186,6 +186,7 @@ export async function consolidateClaims({ home, scopeKey, model = null, now = Da
         if (typeof store.ensureDirs === "function") store.ensureDirs();
         store.putMany("claims", toWrite, { at: now });
         store.writeManifest(now);
+        try { store.close?.(); } catch { /* ignore */ }
       }, { timeoutMs: 3000 });
     } catch (error) {
       return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
