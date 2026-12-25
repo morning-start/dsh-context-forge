@@ -34,6 +34,9 @@ test("内置算法已按 v1.3 契约注册：描述符冻结、声明 determinis
     "failure-first-extractive",
     "goal-and-recent-decisions",
     "goal-failure-constraint",
+    "hierarchical-summary",
+    "structured-handoff",
+    "tool-output-compact",
     "user-constraint-first",
   ]);
   assert.deepEqual(REGISTRY.ids("memory"), [
@@ -41,6 +44,7 @@ test("内置算法已按 v1.3 契约注册：描述符冻结、声明 determinis
     "lexical-graph-recall",
     "multi-evidence-recall",
     "rule-recency-recall",
+    "semantic-hybrid-recall",
   ]);
   assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }); // v1.8 默认选内置 UCE
   assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "failure-first-extractive"));
@@ -192,7 +196,10 @@ test("第三个算法可按同一契约注册并被用户选中（机制存在�
     "failure-first-extractive",
     "goal-and-recent-decisions",
     "goal-failure-constraint",
+    "hierarchical-summary",
     "keep-first-line",
+    "structured-handoff",
+    "tool-output-compact",
     "user-constraint-first",
   ]);
   assert.deepEqual({ ...defaultSelection(reg) }, { ...DEFAULT_SELECTION }, "加了一个也不改默认");

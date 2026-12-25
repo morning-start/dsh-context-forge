@@ -17,7 +17,7 @@ export { episodeIdForSession };
  * @returns {Promise<{ok:boolean, provider:string|null, episode:string|null, scopeKey:string|null, limit:number|null,
  *   claims:any[], accepted:number, errors:{code:string,path:string,message:string}[], error?:string}>}
  */
-export async function runExtractionCore({ home = null, events, episode, scopeKey, limit = 12, providerId = null, registry, now = Date.now() } = {}) {
+export async function runExtractionCore({ home = null, events, episode, scopeKey, limit = 12, providerId = null, registry, now = Date.now(), model = null } = {}) {
   const base = { ok: false, provider: providerId ?? null, episode: episode ?? null, scopeKey: scopeKey ?? null, limit, claims: [], accepted: 0, errors: [] };
   if (!registry || typeof registry.select !== "function") return { ...base, error: "没有 registry" };
   if (typeof scopeKey !== "string" || scopeKey.trim() === "") return { ...base, error: "缺少 scopeKey：extraction 需要 scopeKey（例如 w:e:/your/workspace）" };
@@ -29,7 +29,7 @@ export async function runExtractionCore({ home = null, events, episode, scopeKey
     return { ...base, error: String(error?.message ?? error) };
   }
   const settings = home ? effectiveSettingsFor(home, "extraction", provider) : {};
-  const result = await runExtraction({ provider, events, episode, scopeKey, limit, settings, now });
+  const result = await runExtraction({ provider, events, episode, scopeKey, limit, settings, now, model });
   return {
     ...result,
     provider: providerId,

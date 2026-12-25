@@ -57,7 +57,9 @@ test("host 入口：注册 7 个工具 —— memory_extract_now / memory_search
   apply(ctx);
   assert.deepEqual([...names].sort(), [
     "context_compress_now",
+    "context_restore",
     "memory_adjudicate",
+    "memory_consolidate",
     "memory_extract_now",
     "memory_invalidate",
     "memory_mark",
@@ -107,7 +109,9 @@ test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/�
   cleanup();
   assert.deepEqual([...disposed].sort(), [
     "context_compress_now",
+    "context_restore",
     "memory_adjudicate",
+    "memory_consolidate",
     "memory_extract_now",
     "memory_invalidate",
     "memory_mark",

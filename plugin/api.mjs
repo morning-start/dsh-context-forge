@@ -39,6 +39,7 @@ import { searchClaims, markClaimState } from "./memory-tools.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
 import { lifecycleReport, initLifecycle, resetSessionRuntime } from "./lifecycle.mjs";
 import { readModelConfig, validateModelConfig } from "./model-config.mjs";
+import { createHostModelPort } from "./model-port.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
 
@@ -424,6 +425,8 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
 
   if (action === "extract") {
     // async（其他 action 仍是同步返回）；route 会 await。
+    // 提取也可能走模型（MEE）；没有 ctx（CLI/单测）时 model=null，模型算法会返回空数组。
+    const model = ctx ? createHostModelPort({ ctx, readConfig: () => readConfigObject(home), role: "memory" }) : null;
     return extractOnce({
       home,
       sessionPrefix: input?.sessionPrefix ?? input?.session ?? "",
@@ -432,6 +435,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
       providerId: typeof input?.provider === "string" && input.provider !== "" ? input.provider : null,
       registry,
       saveLast: true,
+      model,
     }).then((res) => ({
       status: res.ok ? 200 : 400,
       body: { ok: res.ok, extraction: res, ...(res.error ? { error: { code: "extract/failed", message: res.error } } : {}) },

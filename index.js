@@ -27,6 +27,7 @@ import { createMemoryAuto } from "./plugin/memory-auto.mjs";
 import { createPreStep } from "./plugin/pre-step.mjs";
 import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
+import { createRestoreTool } from "./plugin/context-restore.mjs";
 import { registerForgeCommands } from "./plugin/commands.mjs";
 import { createAgentCreatedHandler } from "./plugin/lifecycle.mjs";
 import { createHostStatePort } from "./plugin/state-port.mjs";
@@ -46,14 +47,14 @@ export const inject = ["webServer", "tools"];
 
 export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
-  const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
+  const modelPorts = createHostModelPorts({ ctx, readConfig: () => readConfigObject(home) });
+  const memoryAuto = createMemoryAuto({ home, registry: REGISTRY, model: modelPorts });
   // v1.9.9：agent/created —— 只有 source === "clear" 会复位本会话状态（先备份）；startup/resume/compact 不动（见 lifecycle.mjs）。
   const onAgentCreated = createAgentCreatedHandler({ home });
   // 共享的领域服务运行时 + 每会话缓存：compression / recall / 观察 / 生命周期都走同一个 SessionContext。
   // 状态仍落在宿主既有文件布局（plugin/state-port.mjs 分发 auto:/recall:/memory: + cap: 命名空间）。
   const hostState = createHostStatePort({ home });
   // 模型端口：读 DSH 的 llm / agentDefaultModel；设置页的「模型配置」按压缩/记忆两个角色决定跟随默认还是固定。
-  const modelPorts = createHostModelPorts({ ctx, readConfig: () => readConfigObject(home) });
   const sessionRuntime = createSessionRuntime({
     registry: REGISTRY,
     config: () => readConfigObject(home) ?? {},
@@ -73,8 +74,9 @@ export function apply(ctx) {
   // 并把所有 Injection 按 placement 插入 decision.messages；autoPreStep 只保留给手动压缩工具用。
   const preStep = createPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid), sessionCache });
   // B1：记忆管理工具（memory_search / memory_mark）；C1：手动压缩工具（context_compress_now）。
-  const memoryTools = createMemoryTools({ home });
+  const memoryTools = createMemoryTools({ home, model: modelPorts });
   const compressTool = createCompressTool({ autoPreStep });
+  const restoreTool = createRestoreTool({ home });
   // HTTP API 与命令面共享同一个会话缓存（生命周期 reset-session 需要它来释放对象 provider 会话）。
   const route = createRoute({ home, registry: REGISTRY, ctx, sessionCache });
   const register = () => ctx.webServer.register(route);
@@ -162,7 +164,7 @@ export function apply(ctx) {
     }
     try {
       if (typeof ctx?.tools?.register === "function") {
-        for (const tool of [...memoryTools, memoryAuto.tool, compressTool]) {
+        for (const tool of [...memoryTools, memoryAuto.tool, compressTool, restoreTool]) {
           try {
             // v1.9.8：register 返回 disposer（dsh-tools registry.ts：removes exactly this registration）。
             // 之前丢掉了 → 插件禁用/热重载后 4 个工具不释放。收进 offs，与 ctx.on / ctx.provide 一起在 effect 清理时调。

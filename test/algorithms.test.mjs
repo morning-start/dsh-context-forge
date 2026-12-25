@@ -24,12 +24,15 @@ test("内置注册表：两类各有算法，默认仍是 FFE + LCR", () => {
   assert.equal(MEM_NAME, "lexical-claim-recall");
   assert.equal(DEFAULT_COMPRESSION.id, COMP_NAME);
   assert.equal(DEFAULT_MEMORY.id, MEM_NAME);
-  assert.equal(BUILTIN.compression.length, 4);
-  assert.equal(BUILTIN.memory.length, 4);
+  assert.equal(BUILTIN.compression.length, 7);
+  assert.equal(BUILTIN.memory.length, 5);
   assert.deepEqual(BUILTIN.compression.map((d) => d.id).sort(), [
     "failure-first-extractive",
     "goal-and-recent-decisions",
     "goal-failure-constraint",
+    "hierarchical-summary",
+    "structured-handoff",
+    "tool-output-compact",
     "user-constraint-first",
   ]);
   assert.deepEqual(BUILTIN.memory.map((d) => d.id).sort(), [
@@ -37,6 +40,7 @@ test("内置注册表：两类各有算法，默认仍是 FFE + LCR", () => {
     "lexical-graph-recall",
     "multi-evidence-recall",
     "rule-recency-recall",
+    "semantic-hybrid-recall",
   ]);
 });
 

@@ -63,6 +63,26 @@ function annotate(claim, { action, at, reason = null, previousState, extra = nul
   return { ...claim, _store: store };
 }
 
+const CLOSED_STATES = new Set(["invalidated", "stale", "disputed"]);
+
+/** 双时态（v2.3）：失效/争议时给 validTo 收尾（取 at，若已有更早的 validTo 则保留更早的）。 */
+function endValidity(claim, at) {
+  const previous = claim.validTo;
+  if (previous !== undefined && previous !== null && Number.isFinite(Number(previous)) && Number(previous) <= at) return claim;
+  const store = isObject(claim._store) ? { ...claim._store } : {};
+  store.validToAuto = true;
+  return { ...claim, validTo: at, _store: store };
+}
+
+/** 重新打开（invalidated/stale/disputed → observed/candidate/semantic）时，撤掉自动收尾的 validTo。 */
+function reopenValidity(claim, previousState, toState) {
+  if (CLOSED_STATES.has(previousState) && !CLOSED_STATES.has(toState) && claim?._store?.validToAuto === true) {
+    const { validTo: _dropped, ...rest } = claim;
+    return { ...rest, _store: { ...(isObject(rest._store) ? rest._store : {}), validToAuto: false } };
+  }
+  return claim;
+}
+
 /**
  * 把一条 claim 迁到目标状态；不修改入参。返回新 claim（created 副本）。
  * @param {any} claim
@@ -78,7 +98,9 @@ export function transitionClaimState(claim, toState, { at = Date.now(), reason =
     return fail("claim/invalid-transition", `${previousState} → ${toState} is not allowed`);
   }
   const changed = previousState !== toState;
-  const next = annotate({ ...claim, state: toState }, { action, at: finiteTime(at, Date.now()), reason, previousState, extra });
+  let next = annotate({ ...claim, state: toState }, { action, at: finiteTime(at, Date.now()), reason, previousState, extra });
+  if (CLOSED_STATES.has(toState)) next = endValidity(next, finiteTime(at, Date.now()));
+  else next = reopenValidity(next, previousState, toState);
   return { ok: true, changed, previousState, newState: toState, claim: next };
 }
 
@@ -111,6 +133,10 @@ export function supersedeClaim(claim, { by, at = Date.now(), reason = null } = {
   });
   next._store.supersededBy = by.trim();
   next._store.supersededAt = time;
+  if (!(Number.isFinite(Number(next.validTo)) && Number(next.validTo) <= time)) {
+    next.validTo = time;
+    next._store.validToAuto = true;
+  }
   return { ok: true, changed: previousState !== "invalidated" || !claim._store?.supersededBy, previousState, newState: "invalidated", claim: next };
 }
 
@@ -166,13 +192,14 @@ export function adjudicateClaims({
   const transition = (claim, state, role) => {
     const previousState = CLAIM_STATES.includes(claim.state) ? claim.state : "observed";
     if (!canTransitionClaimState(previousState, state)) return fail("claim/invalid-transition", `${claim.id}: ${previousState} → ${state} is not allowed`);
-    const next = annotate({ ...claim, state }, {
+    let next = annotate({ ...claim, state }, {
       action: "adjudicate",
       at: time,
       reason,
       previousState,
       extra: { adjudicationId, role, winnerId },
     });
+    if (role === "loser" && CLOSED_STATES.has(state)) next = endValidity(next, time);
     updated.push(next);
     return null;
   };

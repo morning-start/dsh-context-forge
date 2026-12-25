@@ -15,10 +15,10 @@
 
 ```
 dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
-├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / LCR / RPR / LGR / MER / UCE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
+├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / HS / SHS / TOC / LCR / RPR / LGR / MER / HR / UCE / MEE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
-├─ test/                                node:test 用例（307 条）
+├─ test/                                node:test 用例（327 条）
 ├─ examples/acme-context-algos/         第三方算法插件示例（只依赖 SDK；conformance CLI 的验收对象）
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
@@ -31,7 +31,7 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15
 │     │   ├─ names.mjs / validate.mjs / scope.mjs / conformance.mjs / provider.mjs / registry.mjs …
 │     │   ├─ closed-set.json / schema.json / wiring.json
 │     │   └─ fixtures/
-│     ├─ infra/                         基础设施：paths / atomic / state-store / auto-state / algorithm-settings / claim-store / memory-store / claim-validity / claim-store-port
+│     ├─ infra/                         基础设施：paths / atomic / state-store / auto-state / algorithm-settings / claim-store / memory-store / claim-reconcile / claim-validity / claim-store-port
 │     ├─ engine/                        一次动作的编排：surface-range / compress（attemptCompression）/ extract / recall
 │     ├─ ports/                         Clock / Logger / State / ClaimStore / HostPorts 形状 + 默认实现
 │     ├─ flows/                         createContextForgeEngine（beforeModelStep / compressNow / recall / extract / resetSession）+ session（openSession：SessionContext 领域服务）+ memory-auto / lifecycle
@@ -46,7 +46,7 @@ SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面�
 
 `pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.1）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
-常用：`pnpm install`、`pnpm test`（根，307 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
+常用：`pnpm install`、`pnpm test`（根，327 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 
 ## SDK：第三方算法插件快速接入
 
@@ -104,7 +104,7 @@ await engine.extract({ sessionId, events, scopeKey });                          
 ## 常用命令
 
 ```bash
-npm test        # 307 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务、claim 生命周期状态机、新增内置算法
+npm test        # 327 条：契约校验、夹具、门禁 CLI、对账探针、插件 API/客户端/钩子/区间、写侧（提取器/extract:once/claimsGate）、自包含 claim store、召回注入、策略/诊断/记忆管理/写锁/生成式压缩/conformance、SDK 独立流程/端口/边界/领域服务、claim 生命周期状态机、新增内置算法、写侧对账/双时态/整合反思/原文回溯/分层摘要
 npm run gate    # 接线闸门：扫真实棋谱，A–E 五段全绿才 exit 0（E 段 = 写侧能力 providers/callers）
 npm run reconcile  # 只读对账：两侧根是否一致、图侧四数、记忆侧在不在
 npm run reconcile:claims -- --claims <file.jsonl> [--root <棋谱根>]   # claim 侧：结构 + 回指 + 重复
@@ -125,7 +125,7 @@ npm run conformance -- <模块路径> [--json]                              # C2
 | 步 | 状态 | 落在哪 |
 |---|---|---|
 | ① 完成契约 | ✅ v2.0（含 v1.7-b / v1.8 / v1.9） | 14 形状 / 13 枚举 / **87 码**；v1.9 多 11 个管理/策略/会话错误码、`checkMemoryConformance` 改 async 并支持 `deterministic:false`、`defineAlgorithmPlugin` 导出 `providers`；端口 `provider.mjs`（compression / memory / **extraction 写侧**）、注册表 `registry.mjs`、选择 `selection.mjs`、一致性 `conformance.mjs`；v1.6 加 `digest.covers`/`digestItem.ref`/role 六类/`guarantees`/`retention`/`mode`/`quoted`；v1.7 加 `extraction` kind + `checkExtractionConformance`；**v1.7-b** 加可选 `selection.extraction`、目录第三段、内置 `user-constraint-extractive`、`extract:once`、写库前闸门 `claimsGate`；**v1.8** 加 `packages/sdk/contract/scope.mjs`（`w:`/`u:` 作用域、可见性）、`SCOPE_KINDS`（12 枚举）、`scope/format`（75 码）、`checkExtractionConformance` 的 `allowedScopes`、一致性/召回按可见性、默认选择含 `extraction`（UCE）、`packages/sdk/contract/memory-auto.mjs`（10 轮/100 步/5 次压缩）、自动记忆写入钩子与 `memory_extract_now` 工具、`extract:once --write`；**v2.0** 加可选 `provider.settings`（每算法可调参数 schema）+ `contract/algorithm-settings.mjs`（normalize/validate）+ `settings/invalid`（87 码）+ `settingTypes`（13 枚举） |
-| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE/UCF/GFC/GRD（压缩）/ LCR/RPR/LGR/MER（记忆读取）/ UCE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（v1.8：FFE + LCR + UCE） |
+| ② 补默认压缩与记忆能力 | ✅ | 内置 FFE/UCF/GFC/GRD/HS/SHS/TOC（压缩）/ LCR/RPR/LGR/MER/HR（记忆读取）/ UCE/MEE（记忆写入）已按端口定义并注册进 `REGISTRY`；默认选择 = 三类各取排序第一个（FFE + LCR + UCE） |
 | ③ 多个算法、用户自选 | 🟡 机制就绪 + 示例第三方插件（`examples/acme-context-algos` 过 conformance；**未真机接入**） | `createRegistry(BUILTIN)` → `register` → `resolveSelection({compression, memory, extraction?}, reg)`；验收用 `npm run conformance -- <模块>` |
 
 ## 设置页插件（v1.6；v1.8 起两组：压缩 + 记忆；v1.9.10 起移到左侧导航）
@@ -164,13 +164,18 @@ dsh plugin --profile desktop add <本仓绝对路径>
 
 ## 内置算法（v1.6 起按端口定义并注册；v1.7-b 加写侧）
 
-本仓自带五个可用的算法实现（根主包 `algorithms/`，零依赖、确定性、不调模型；压缩 2 · 记忆 2 · 写侧提取 1），注册表唯一一份在 `algorithms/index.mjs`：
+本仓自带十二个可用的算法实现（根主包 `algorithms/`：压缩 7 · 记忆 5 · 写侧提取 2），注册表唯一一份在 `algorithms/index.mjs`。默认压缩/记忆仍为确定性、不调模型；`structured-handoff` / `hierarchical-summary` 与 `user-model-evidence-extraction` 声明 `usesModel:true`（有模型时更好，没有模型时前者退回逐字锚点、后者返回空数组）：
 
 | 端口 | 内置实现 | 选什么 / 怎么排 | 不变量（可被退出码证明） |
 |---|---|---|---|
 | 压缩 | `failure-first-extractive`（FFE） | ① 图里的 failure 边（含 residue/candidate 悬空边）→ 用边 `evidence` 找到事件 → 取「错误行」（剔掉 PowerShell 样板行）；② **真人** `user/message`（`source.kind==='user'`）最近两条 | 每项 `text` 都是该 seq 事件原文（归一化后）的**逐字子串**；超预算先保 failure，丢掉的进 `dropped` |
 | 记忆 | `lexical-claim-recall`（LCR） | ASCII 词 + 中文 2-gram，IDF 求和 × kind 权重（antipattern ×1.3、rule ×1.15）；作用域**严格相等**；`invalidated/stale/disputed` 不召回；按分数装进预算 | 每个命中带 `cite{episode,seq,quote}`；预算内、不跨域 |
 | 写侧提取 | `user-constraint-extractive`（UCE v1） | **真人** `user/message`（`source.kind==='user'` 或缺省）按句切；硬约束词（必须/不要/禁止/只能/永远/never/must…）→ `rule`，只命中软约束词（记得/注意/最好/避免/remember…）→ `preference`；无约束词不产；从最新往前装到 `limit`（默认 12）；`scopeKey` 空 → 不产 | 每条 `support.quote` 逐字来自该 seq 事件（`normalizeText(eventText)` 子串、≤200 码点）；`claim.scopeKey === sample.scopeKey`；`claims.length ≤ limit`；同输入两次 JSON 相同；`checkExtractionConformance` 绿 |
+| 压缩 | `structured-handoff`（SHS，生成式） | 确定性锚点（goal / user / constraint / failure / decision，全部 `quoted:true`）+ 可选模型概括句（`quoted:false`，仍挂真实 seq）；模型不可用/报错时只用锚点 | `digest.mode="generative"`；`quoted:true` 的项仍逐字；模型把非逐字文本标成 `quoted:true` 时自动降级；`guarantees:["goal"]` |
+| 压缩 | `tool-output-compact`（TOC） | 长 `tool/result` 按「错误 → 退出码 → 摘要 → 头部 → 尾部」每个事件最多 `maxLinesPerEvent` 行；短于 `minEventChars` 不选；不调模型、不改写 | 抽取式逐字；`verifyDigest` 全项通过；失败行优先装预算 |
+| 压缩 | `hierarchical-summary`（HS，生成式 / 对象会话） | 在 SHS 之上用 session state 维护摘要树：每次 compress 记 level 1 节点（带 covers/items），同层 3 条由模型（或截断拼接）合并成 level+1，最高 4 层；`reinject` 把 level 2+ 上层摘要补注入 | digest 仍为 generative；`quoted:true` 逐字；无模型退化；原文用 `context_restore` 取回 |
+| 记忆 | `semantic-hybrid-recall`（HR） | 融合词面 IDF、证据（多出处/semantic）、新近（occurredAt 衰减）、图锚定（edgeId/nodeId）、`claim.importance`、`_store.links` 笔记链接；宿主提供 `embedding` / `rerank` 端口时再叠加向量相似度与重排；无端口时是确定性混合排序 | 只召回可见 scope 的 observed/candidate/semantic；cite 来自 support；预算超出记 `dropped.count`；没有 embedding 端口时不要求向量 |
+| 写侧提取 | `user-model-evidence-extraction`（MEE，生成式） | 调用「记忆」角色模型从用户/助手/工具事件抽 fact / rule / preference / antipattern / pattern；每条必须带逐字 `quote`；可用 `op`（add/update/delete）、`targetClaimId`、`importance` 提示写侧对账与排序；无模型/输出非 JSON → `[]` | quote 必须是事件原文子串，不合格整条丢弃；scope/episode/limit 过 `checkExtractionConformance` |
 
 两块输出都有契约形状与校验器：`digest`（`validateDigest` + `verifyDigest`）、`recall`（`validateRecall`）。
 CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`algo:recall` 红 ⇒ 命中形状/cite 坏。
@@ -198,6 +203,21 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - **信息归属（别混）**：`context-forge.json` 的 `selection` / `memoryAuto` / `recall` / `autoPolicy` = **全局**（profile 级，`<DSH_HOME>`，所有会话/工作区共用）；`memory-auto/<sid>.json`（提取计数+游标）、`recall/<sid>.json`（已注入 claim）、`auto/<sid>.json` = **每会话**；`<home>/memory-context` = **全局一份库**，每条 claim 的 `scopeKey`（`w:<cwd>` / `u:<owner>`）才是工作区/全局的归属；`extract-last.json` / `recall-last.json` 只是**全局 last-writer-wins 的运行结果**，不代表某会话/某工作区 —— 不放在设置页展示。
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
+
+### 未发版 · 压缩与记忆策略扩展：4 个新算法 + 写侧对账 + 双时态 + 整合反思 + 原文回溯
+
+- **新增内置算法（默认不变）**：
+  - `structured-handoff`（SHS）：确定性逐字锚点（目标/约束/失败/决定）+ 可选模型概括句；模型不可用退回纯锚点；`mode:"generative"`。
+  - `tool-output-compact`（TOC）：长工具输出只挑错误/退出码/摘要/头尾几行，逐字、不调模型。
+  - `hierarchical-summary`（HS）：在 SHS 之上维护 session 级摘要树（level 1 每次压缩节点 → 同层 3 条合并 level+1，最高 4 层），`reinject` 补注入上层摘要；原文仍用 `context_restore` 按 episode/seq 取回。
+  - `semantic-hybrid-recall`（HR）：词面 + 证据 + 新近 + 图锚定 + importance + 笔记链接融合；宿主提供 embedding/rerank 端口时叠加向量召回与重排，没有端口时确定性退化。
+  - `user-model-evidence-extraction`（MEE）：模型抽事实/规则/偏好/踩坑/做法，quote 必须逐字，否则整条丢弃；无模型返回空。
+- **模型接线**：提取流（`flows/memory-auto`）与 `extract-core` / `extract-once` / `api.extract` 都把「记忆」角色模型端口传进 provider；生成式压缩走自动路径需在策略里允许模型算法并调大超时（默认 80ms）。
+- **写侧对账**：`infra/claim-reconcile.mjs` 纯函数 + `writeClaimsToStoreWithReconcile`：同 scope/kind 规范化文本完全一致 → NOOP 并合并证据；相似度 ≥0.6 且有差异 → UPDATE（旧 claim 置 invalidated/supersededBy/validTo）；显式 `op:"delete"` 才删除；ADD 时与相似旧 claim 建 `_store.links: related`；`extract-once --write` 与自动写入默认走对账。
+- **双时态**：claim 可选 `validFrom` / `validTo`；`temporalValidity` 在召回前过滤未生效/已过期；生命周期失效时自动收尾 `validTo`，重新打开只撤销自动收尾值。
+- **整合反思 + 原文回溯**：新增工具 `memory_consolidate`（同 kind 相近 claim 交模型合并为 `state:"candidate"` 结论，带 support 并集与 `derived_from` 链接，幂等）与 `context_restore`（按 episode/seq 从会话日志取回归一化原文）。host 工具从 7 个变 9 个。
+- **暂不做**：embedding/rerank 宿主适配器（沿用 design 29）、HippoRAG 式图检索、LLMLingua-2 / KV 压缩 / MemGPT 分页。
+- 详见 [design 32](docs/design/32-压缩与记忆策略扩展落地.md)；验证 327 pass / 0 fail、wiring gate PASS。
 
 ### 未发版 · 设置页首屏精简：卡片网格 + 特征标签；完整介绍移到算法详情
 

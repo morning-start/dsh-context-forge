@@ -6,7 +6,7 @@
  * 默认实现：readClaimsFromStore + writeClaimsToStore（与宿主的自动提取/手动提取同一条写路径）。
  */
 import { readClaimsFromStore } from "./claim-store.mjs";
-import { writeClaimsToStore } from "./memory-store.mjs";
+import { writeClaimsToStore, writeClaimsToStoreWithReconcile } from "./memory-store.mjs";
 
 /**
  * @param {{root:string, createStore?:Function|null, env?:Record<string,string|undefined>, lockTimeoutMs?:number, lockStaleMs?:number}} opts
@@ -19,8 +19,8 @@ export function createClaimStorePort({ root, createStore = null, env = process.e
     read() {
       return readClaimsFromStore(abs);
     },
-    async write(claims, { at = Date.now() } = {}) {
-      const res = await writeClaimsToStore({
+    async write(claims, { at = Date.now(), reconcile = true } = {}) {
+      const args = {
         storeRoot: abs,
         claims: Array.isArray(claims) ? claims : [],
         at,
@@ -28,7 +28,10 @@ export function createClaimStorePort({ root, createStore = null, env = process.e
         env,
         lockTimeoutMs,
         lockStaleMs,
-      });
+      };
+      const res = reconcile
+        ? await writeClaimsToStoreWithReconcile(args)
+        : await writeClaimsToStore(args);
       return res;
     },
     verify() {

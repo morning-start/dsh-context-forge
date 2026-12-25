@@ -17,6 +17,8 @@
 
 > **领域服务层（2026-12-24）**：compression / memory 描述符可选对象形态 `createSession(context) → 会话对象`（纯函数 `run` 保持；extraction 暂只 `run`），`validateProviderSession` + `COMPRESSION_SESSION_METHODS` / `MEMORY_SESSION_METHODS`；新 `contract/injection.mjs`：`makeInjection` / `validateInjection` / `validateInjections` / `mergeInjections`（slot / priority / placement / tokens / source 标记；单步 priority 降序 → slot 去重 → 预算截断）；`names.mjs` 加 `injection/invalid`（**88 码**）。领域服务入口在 `flows/session.mjs`（`openSession` → `SessionContext` 的 `.compression` / `.memory` / 生命周期），详见 design 24。`session.memory.inject(recallOutcome)` 对简单形态（`run`）记忆 provider 也用 `buildRecallInjection` 产出标准 Injection；宿主统一把 `session/event`、`idle`、`turnEnd`、`archive`、`reset`、`dispose` 转发到会话上下文。
 
+> **v2.3（写侧对账 + 双时态，2026-12-25）**：`infra/claim-reconcile.mjs` 提供纯函数写侧对账（NOOP / UPDATE / DELETE / ADD）；claim 新增可选顶层 `validFrom` / `validTo`（毫秒时间戳，`validFrom <= validTo`，否则 `claim/validity`），`temporalValidity` 在召回前过滤未生效/已过期；生命周期 closed 状态自动收尾 `validTo`（记 `_store.validToAuto`），重新打开只撤销自动收尾值。`memory-store` 的 `writeClaimsToStoreWithReconcile` 与 `claim-store-port.write({reconcile})` 把对账接到写库前。新增 host 工具 `memory_consolidate` / `context_restore`（总数 9）。形状/枚举不变，错误码不变。
+
 ## 1. 这份契约固定了什么
 
 | 层 | 模块 | 内容 |
@@ -38,7 +40,7 @@
 | 形状 | 用途 | 备注 |
 |---|---|---|
 | `graph` / `node` / `edge` | 一局棋谱 | 边 `from` 可为 `null`（根边）；`result ∈ {success,failure,unverified,untested}` |
-| `claim` / `support` | 记忆条目 | 必填 `id,kind,scopeKey,support[]`；可选 `text,state,preconditions,validity`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId`；**v1.8**：`scopeKey` 只接受 `w:<workspace>` / `u:<user>`，否则 `scope/format` |
+| `claim` / `support` | 记忆条目 | 必填 `id,kind,scopeKey,support[]`；可选 `text,state,preconditions,validity,importance,validFrom,validTo`；`support[]` 可带 `edgeId/nodeId/occurredAt/threadId`；**v1.8**：`scopeKey` 只接受 `w:<workspace>` / `u:<user>`，否则 `scope/format`；`validFrom/validTo` 为双时态语义有效期（v2.3） |
 | `roots` / `settled` / `budget` | 跨插件的三个小协议 | `roots`（图根坐标）、`settled`（结算标记）、`budget`（注入预算） |
 | `digest` / `digestItem` | 压缩输出 | `episode, items[], budgetTokens, tokensEstimate, dropped`；每项 `seq, role(failure|user), text, reason`；**v1.6 可选**：`digest.covers = {startSeq,endSeq}`（这次替换的 seq 区间，item.seq 必须落在里面 → `digest/coverage`）、`digestItem.ref = {edgeId?,nodeId?}`（图上出处，至少一个非空字符串 → `digest/ref`）；**v1.6-b**：`role` ∈ `goal|constraint|failure|unverified|decision|user`（六类封闭集 `digestRoles`）、`digest.retention = {required:[role], counts:{role:n}}`（required 里每类 counts≥1，counts 必须与 items 实际计数完全一致 → `digest/retention`）；**v1.6-c**：`digest.mode? ∈ extractive|generative`（`digest/mode`）、`digestItem.quoted?: boolean`（extractive 禁 `quoted:false`） |
 | `recall` / `recallHit` / `cite` | 记忆召回输出 | `query, hits[], budgetTokens, tokensEstimate, dropped`；每命中 `claimId, kind, score, text, cite{episode,seq,quote}` |

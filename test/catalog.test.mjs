@@ -17,6 +17,9 @@ test("目录：两个 section，压缩在上面、记忆在下面", () => {
     "failure-first-extractive",
     "goal-and-recent-decisions",
     "goal-failure-constraint",
+    "hierarchical-summary",
+    "structured-handoff",
+    "tool-output-compact",
     "user-constraint-first",
   ]);
   assert.deepEqual(cat.sections[1].algorithms.map((a) => a.id), [
@@ -24,12 +27,13 @@ test("目录：两个 section，压缩在上面、记忆在下面", () => {
     "lexical-graph-recall",
     "multi-evidence-recall",
     "rule-recency-recall",
+    "semantic-hybrid-recall",
   ]);
 });
 
 test("每个算法都有介绍（summary）与擅长（bestFor）；元数据齐全", () => {
   const cat = buildCatalog(REGISTRY);
-  const objectIds = new Set(["goal-failure-constraint", "goal-and-recent-decisions", "lexical-graph-recall"]);
+  const objectIds = new Set(["goal-failure-constraint", "goal-and-recent-decisions", "lexical-graph-recall", "hierarchical-summary"]);
   for (const section of cat.sections) {
     for (const a of section.algorithms) {
       assert.ok(a.title && a.summary && a.description, `${a.id} 缺 title/summary/description`);
@@ -79,7 +83,7 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
   assert.equal(ghost.saved, false);
   assert.deepEqual(ghost.selection, { ...DEFAULT_SELECTION });
   const builtinCount = BUILTIN.compression.length + BUILTIN.memory.length;
-  assert.equal(builtinCount, 8);
+  assert.equal(builtinCount, 12);
 });
 import { checkCompressionConformance, checkMemoryConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
 
@@ -136,7 +140,9 @@ test("目录 v1.6-b：压缩算法带 guarantees（FFE=[failure,user]、UCF=[use
 
 test("目录 v1.6-c：压缩算法条目带 mode（缺省 extractive，generative 如实标）；记忆算法没有该字段", () => {
   const cat = buildCatalog(REGISTRY);
-  for (const a of cat.sections[0].algorithms) assert.equal(a.mode, "extractive");
+  for (const a of cat.sections[0].algorithms) {
+    assert.equal(a.mode, ["structured-handoff", "hierarchical-summary"].includes(a.id) ? "generative" : "extractive", a.id);
+  }
   for (const a of cat.sections[1].algorithms) assert.equal(a.mode, undefined);
   const reg = createRegistry({ compression: [{ id: "gen-x", version: 1, title: "x", deterministic: false, usesModel: true, mode: "generative", run: () => ({}) }], memory: [] });
   const c2 = buildCatalog(reg);
@@ -147,5 +153,5 @@ test("目录 v1.7-b：第三段「记忆提取」；无 provider 时 algorithms=
   const cat = buildCatalog(REGISTRY);
   assert.equal(cat.sections[2].kind, "extraction");
   assert.equal(cat.sections[2].title, "记忆提取");
-  assert.deepEqual(cat.sections[2].algorithms.map((a) => a.id), ["user-constraint-extractive"], "Batch 2 后：1 个内置提取器");
+  assert.deepEqual(cat.sections[2].algorithms.map((a) => a.id), ["user-constraint-extractive", "user-model-evidence-extraction"], "内置 2 个提取器");
 });

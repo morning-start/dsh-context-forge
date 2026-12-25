@@ -10,8 +10,12 @@
  *   pairedWith —— 若与另一类的某个算法**成套匹配**，写对方的 id（设置页据此显示"推荐搭配"）；
  *                 普通算法不写这个字段，设置页就不会给它挂推荐。
  *
- * 内置八个：压缩 = FFE（与 LCR 成套）/ UCF / GFC（目标+失败+约束，与 ECR 成套）/ GRD（目标+最近决定）；
- *          记忆 = LCR（与 FFE 成套）/ RPR / GAR（图锚定）/ ECR（多证据共识，与 GFC 成套）。
+ * 内置十四个：压缩 = FFE（与 LCR 成套）/ UCF / GFC（目标+失败+约束，与 ECR 成套）/ GRD（目标+最近决定）
+ *                      / SHS（结构化交接，生成式+确定性锚点，与 HR 成套）/ HS（分层递归摘要）
+ *                      / TOC（工具输出压缩）；
+ *            记忆 = LCR（与 FFE 成套）/ RPR / GAR（图锚定）/ ECR（多证据共识，与 GFC 成套）
+ *                  / HR（混合召回：词面+向量+证据+新近+图+链接+可选重排）；
+ *            提取 = UCE（用户约束抽取）/ MEE（模型证据抽取）。
  */
 import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
@@ -20,11 +24,16 @@ import * as compressionFailureFirst from "./compression-failure-first.mjs";
 import * as compressionUserFirst from "./compression-user-constraint-first.mjs";
 import * as compressionGoalFailure from "./compression-goal-failure-constraint.mjs";
 import * as compressionGoalDecisions from "./compression-goal-recent-decisions.mjs";
+import * as compressionStructuredHandoff from "./compression-structured-handoff.mjs";
+import * as compressionHierarchical from "./compression-hierarchical-summary.mjs";
+import * as compressionToolOutput from "./compression-tool-output-compact.mjs";
 import * as memoryLexical from "./memory-lexical.mjs";
 import * as memoryRuleRecency from "./memory-rule-recency.mjs";
 import * as memoryGraphAnchored from "./memory-graph-anchored.mjs";
 import * as memoryEvidenceConsensus from "./memory-evidence-consensus.mjs";
+import * as memoryHybrid from "./memory-hybrid-recall.mjs";
 import * as extractionConstraint from "./extraction-constraint.mjs";
+import * as extractionModel from "./extraction-model.mjs";
 
 /** @type {readonly any[]} */
 export const BUILTIN = Object.freeze({
@@ -89,6 +98,53 @@ export const BUILTIN = Object.freeze({
       run: compressionGoalDecisions.compressGoalRecentDecisions,
       createSession: compressionGoalDecisions.createGoalRecentDecisionsSession,
     }),
+    defineCompressionAlgorithm({
+      id: "hierarchical-summary",
+      version: compressionHierarchical.version,
+      title: "分层递归摘要（HS）",
+      summary: "在结构化交接摘要之上维护摘要树：每次压缩产出一层摘要，同层 3 条合并成上层摘要，重注入上层摘要；原文仍可用 context_restore 取回。",
+      description: "适合超长会话：单次摘要在反复压缩后会越压越薄。HS 用对象会话 state 保存一棵摘要树（level 1 来自每次 compress，同层 3 条由模型或确定性拼接合并成 level+1），reinject 把 level 2+ 的上层摘要补注入；digest 本身与 structured-handoff 相同（逐字锚点 + 可选概括句）。没有模型或模型失败时退化为确定性锚点与截断拼接。",
+      bestFor: ["超长会话", "不希望反复压缩丢掉早期阶段", "有模型时想要多层摘要"],
+      pairedWith: "semantic-hybrid-recall",
+      deterministic: false,
+      usesModel: true,
+      mode: "generative",
+      lossless: false,
+      guarantees: ["goal"],
+      settings: compressionHierarchical.SETTINGS,
+      run: compressionStructuredHandoff.compressStructuredHandoff,
+      createSession: compressionHierarchical.createHierarchicalSummarySession,
+    }),
+    defineCompressionAlgorithm({
+      id: "structured-handoff",
+      version: compressionStructuredHandoff.version,
+      title: "结构化交接摘要（SHS）",
+      summary: "逐字锚点保住目标、约束、失败和最近决定；有模型时再用概括句补充已完成与未决事项，模型不可用时退回纯锚点。",
+      description: "适合长任务交接：最怕丢的不是 token 而是最早目标、后来的硬约束和失败尝试。SHS 先以确定性规则逐字抽取这些锚点（goal/user/constraint/failure/decision），再可选地让模型写概括句（quoted:false，仍挂真实 seq）。没有模型或模型失败时，产出的仍是可用的逐字交接摘要。",
+      bestFor: ["长任务交接", "目标/约束/失败容易丢", "有模型时想要可读摘要"],
+      pairedWith: "semantic-hybrid-recall",
+      deterministic: false,
+      usesModel: true,
+      mode: "generative",
+      lossless: false,
+      guarantees: ["goal"],
+      settings: compressionStructuredHandoff.SETTINGS,
+      run: compressionStructuredHandoff.compressStructuredHandoff,
+    }),
+    defineCompressionAlgorithm({
+      id: "tool-output-compact",
+      version: compressionToolOutput.version,
+      title: "工具输出压缩（TOC）",
+      summary: "给长工具输出挑出错误行、退出码、摘要行、头尾，逐字保留关键行，不调模型、不改写。",
+      description: "适合构建/测试日志很长、容易被整段塞进上下文的会话。每个超过门槛的 tool/result 按「错误 → 退出码 → 摘要 → 头部 → 尾部」最多保留若干行，每条都是事件原文的逐字子串，能用 (episode, seq) 回查。它不负责用户消息或助手结论，那些交给 FFE/GRD/SHS。",
+      bestFor: ["构建/测试日志很长", "工具输出刷屏", "需要逐字出处"],
+      deterministic: true,
+      usesModel: false,
+      mode: "extractive",
+      lossless: false,
+      settings: compressionToolOutput.SETTINGS,
+      run: compressionToolOutput.compressToolOutput,
+    }),
   ]),
   memory: Object.freeze([
     defineMemoryAlgorithm({
@@ -142,6 +198,19 @@ export const BUILTIN = Object.freeze({
       settings: memoryEvidenceConsensus.SETTINGS,
       run: memoryEvidenceConsensus.recallEvidenceConsensus,
     }),
+    defineMemoryAlgorithm({
+      id: "semantic-hybrid-recall",
+      version: memoryHybrid.version,
+      title: "混合召回（HR）",
+      summary: "融合词面、证据、新近、图锚定、笔记链接；宿主提供 embedding/rerank 端口时再叠加向量相似度与重排。",
+      description: "适合想让「换个说法也能找回来」的会话。没有向量端口时退化为确定性的词面+证据+新近+图锚定+链接混合排序；宿主补齐 EmbeddingPort/RerankPort 后无需改算法即可启用向量召回与重排。只召回可见 scope 内 observed/candidate/semantic 的记忆。",
+      bestFor: ["想按语义找记忆", "综合多种可信信号", "宿主已提供向量/重排端口"],
+      pairedWith: "structured-handoff",
+      deterministic: true,
+      usesModel: false,
+      settings: memoryHybrid.SETTINGS,
+      run: memoryHybrid.recallHybrid,
+    }),
   ]),
   // v1.7-b：第三类 kind —— 记忆写侧（会话事件 → claims[]）。
   extraction: Object.freeze([
@@ -156,6 +225,18 @@ export const BUILTIN = Object.freeze({
       usesModel: false,
       settings: extractionConstraint.SETTINGS,
       run: extractionConstraint.extractUserConstraints,
+    }),
+    defineExtractionAlgorithm({
+      id: "user-model-evidence-extraction",
+      version: extractionModel.version,
+      title: "模型证据抽取（MEE）",
+      summary: "让模型从用户消息、助手结论和工具报错里抽取事实/规则/偏好/踩坑/做法，每条都必须带逐字引文；没有模型就不产出。",
+      description: "写侧（提取）算法的生成式版本：调用「记忆」角色的模型，把值得跨会话记住的 claim 写成 JSON；引文 quote 必须逐字来自对应 seq 的事件原文，不合格整条丢弃。可用 op/targetClaimId 提示写侧对账（add/update/delete），importance 参与召回排序。没有模型或输出不是 JSON 时返回空数组，不会编造记忆。",
+      bestFor: ["从长会话里抽事实与决定", "需要逐字引文把关", "已配置模型并希望更全的抽取"],
+      deterministic: false,
+      usesModel: true,
+      settings: extractionModel.SETTINGS,
+      run: extractionModel.extractWithModel,
     }),
   ]),
 });

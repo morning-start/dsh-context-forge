@@ -19,6 +19,8 @@ import { recordedByOf } from "@morning-start/dsh-context-forge-sdk/infra/claim-p
 import { createClaimStore, readClaimsFromStore } from "./claim-store.mjs";
 import { memoryStoreRoot, withStoreLock } from "./memory-store.mjs";
 import { supersedeClaim, invalidateClaim, adjudicateClaims } from "./memory-lifecycle.mjs";
+import { consolidateClaims } from "./memory-consolidate.mjs";
+import { modelPortFor } from "@morning-start/dsh-context-forge-sdk/ports/index.mjs";
 
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
@@ -80,6 +82,8 @@ export function searchClaims({ home, scopeKey, query = "", limit = DEFAULT_LIMIT
       scopeKey: c.scopeKey,
       cite: citeOf(c),
       recordedBy: recordedByOf(c),
+      ...(c.validFrom !== undefined ? { validFrom: c.validFrom } : {}),
+      ...(c.validTo !== undefined ? { validTo: c.validTo } : {}),
       updatedAt: Number.isFinite(Number(c?._store?.updatedAt)) ? Number(c._store.updatedAt) : null,
     })),
   };
@@ -112,6 +116,11 @@ export async function markClaimState({ home, scopeKey, id, state, reason = null,
   }
   const root = memoryStoreRoot(home);
   const updated = { ...claim, state };
+  // 双时态：从失效/争议状态改回可召回状态时，撤掉自动收尾的 validTo（只清 validToAuto 标记的，不动手工设置的有效期）。
+  if (["observed", "candidate", "semantic"].includes(state) && claim._store?.validToAuto === true) {
+    delete updated.validTo;
+    updated._store = { ...(claim._store && typeof claim._store === "object" ? claim._store : {}), validToAuto: false };
+  }
   if (typeof reason === "string" && reason.trim() !== "") {
     updated._store = { ...(claim._store && typeof claim._store === "object" ? claim._store : {}), stateReason: reason.trim().slice(0, 500) };
   }
@@ -153,7 +162,7 @@ const textOutput = {
  * @param {{home:string}} deps
  * @returns {any[]} host 工具数组（index.js 逐个 ctx.tools.register）
  */
-export function createMemoryTools({ home } = {}) {
+export function createMemoryTools({ home, model = null } = {}) {
   const memorySearch = {
     name: "memory_search",
     description: "查看/搜索当前工作区能看到的长期记忆（claims）：传 query 按文本词面过滤（空=列出最近的）；返回 id / kind / state / text / scopeKey / 出处（cite） / 记录算法（recordedBy，旧记忆可能为 null）。管理用——含已失效的记忆（看 state）。",
@@ -324,7 +333,38 @@ export function createMemoryTools({ home } = {}) {
     },
   };
 
-  return [memorySearch, memoryMark, memorySupersede, memoryInvalidate, memoryAdjudicate];
+  const memoryConsolidate = {
+    name: "memory_consolidate",
+    description: "用模型把当前工作区可见、措辞相近的同 kind 记忆整合成更短的候选结论（state=candidate，带来源出处与 derived_from 链接）；不删除来源、不改来源状态。没有模型时不产出。",
+    parameters: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "最多整合几组（默认 5，最小 1，最大 20）" },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    output: { schema: { type: "object" }, ...textOutput },
+    isConcurrencySafe: () => false,
+    execute: async (args, exec) => {
+      try {
+        const scopeKey = scopeOfExec(exec);
+        if (!scopeKey) return { ok: false, error: { code: "memory/no-scope", message: "当前会话没有 cwd，无法确定工作区" } };
+        const limit = Number.isInteger(args?.limit) ? Math.max(1, Math.min(20, args.limit)) : 5;
+        return await consolidateClaims({
+          home,
+          scopeKey,
+          model: modelPortFor({ model }, "memory"),
+          now: Date.now(),
+          limit,
+        });
+      } catch (error) {
+        return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
+      }
+    },
+  };
+
+  return [memorySearch, memoryMark, memorySupersede, memoryInvalidate, memoryAdjudicate, memoryConsolidate];
 }
 
 export { supersedeClaim, invalidateClaim, adjudicateClaims };

@@ -63,8 +63,33 @@ function validatorSaysValid(result) {
 }
 
 /**
- * 通用 claim 有效性检查（v2.2）：
- *   1. 先跑所有 file-exists precondition（方向感知）；
+ * 双时态语义有效期（v2.3）：claim.validFrom / claim.validTo（毫秒时间戳）。
+ *   · validFrom 在未来 → 还没生效，不召回；
+ *   · validTo 在过去 → 已过期，不召回；
+ *   · 任一边缺/非数字 → 那一侧不设限（兼容旧记录）。
+ * `now` 由调用方传入（召回引擎传 input.now），不读系统时钟。
+ * @param {any} claim
+ * @param {number} [now]
+ * @returns {{ok:boolean, reason?:string}}
+ */
+export function temporalValidity(claim, now = Date.now()) {
+  const t = Number(now);
+  if (!Number.isFinite(t)) return { ok: true };
+  const from = claim?.validFrom;
+  if (from !== undefined && from !== null && Number.isFinite(Number(from)) && t < Number(from)) {
+    return { ok: false, reason: "not-yet-valid" };
+  }
+  const to = claim?.validTo;
+  if (to !== undefined && to !== null && Number.isFinite(Number(to)) && t > Number(to)) {
+    return { ok: false, reason: "expired" };
+  }
+  return { ok: true };
+}
+
+/**
+ * 通用 claim 有效性检查（v2.2 + v2.3）：
+ *   0. 先看双时态 validFrom/validTo（now 落在区间内才有效；缺省不设限）；
+ *   1. 再跑所有 file-exists precondition（方向感知）；
  *   2. 再按 claim.validity.type 走：优先用调用方注入的 validator；type=file 且未覆盖时做内置文件核验；
  *      commit/version 没有 validator 时放行。
  *
@@ -76,6 +101,7 @@ function validatorSaysValid(result) {
  * @returns {boolean}
  */
 export function checkClaimValidity(claim, { baseDir = null, validators = null, now = Date.now() } = {}) {
+  if (!temporalValidity(claim, now).ok) return false;
   if (!fileExistsPreconditionOk(claim, { baseDir })) return false;
   const validity = claim?.validity;
   if (!validity || typeof validity !== "object") return true;
@@ -103,4 +129,4 @@ export function checkClaimValidity(claim, { baseDir = null, validators = null, n
   return expect === "missing" ? !exists : exists;
 }
 
-export default { fileExistsPreconditionOk, baseDirFromScope, checkClaimValidity };
+export default { fileExistsPreconditionOk, baseDirFromScope, checkClaimValidity, temporalValidity };

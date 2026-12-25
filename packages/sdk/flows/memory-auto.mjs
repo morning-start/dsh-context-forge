@@ -31,7 +31,7 @@ import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
 import { workspaceScopeKey } from "../contract/scope.mjs";
 import { runExtraction, episodeIdForSession } from "../engine/extract.mjs";
 import { stampClaimProvenance } from "../infra/claim-provenance.mjs";
-import { createHostPorts } from "../ports/index.mjs";
+import { createHostPorts, modelPortFor } from "../ports/index.mjs";
 
 export const MEMORY_AUTO_FLOW_VERSION = 1;
 const PREFIX = "memory:";
@@ -191,6 +191,7 @@ export function createMemoryAutoFlow({
         limit: lim,
         settings: settingsOf(cfg, provider),
         now: at,
+        model: modelPortFor(p, "memory"),
       });
       if (core.error || core.ok !== true) {
         return {

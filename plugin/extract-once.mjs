@@ -20,7 +20,7 @@ import { readSelection } from "./auto-hook.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
 import { stampClaimProvenance } from "@morning-start/dsh-context-forge-sdk/infra/claim-provenance.mjs";
-import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
+import { writeClaimsToStoreWithReconcile, memoryStoreRoot } from "./memory-store.mjs";
 import { readStateText, statePath } from "./paths.mjs";
 
 /** @param {string} home */
@@ -81,7 +81,7 @@ export function findSessionsByPrefix(home, prefix) {
  * `write`（CLI `--write`）→ 过检后再经 longmemory store 写库（与自动触发同一条写路径）；默认只读预览。
  * @param {{home?:string, sessionPrefix:string, scope?:string, limit?:number, providerId?:string|null, registry:any, saveLast?:boolean, now?:number, write?:boolean, createStore?:Function|null}} input
  */
-export async function extractOnce({ home, sessionPrefix, scope, limit = 12, providerId = null, registry, saveLast = true, now = Date.now(), write = false, createStore = null } = {}) {
+export async function extractOnce({ home, sessionPrefix, scope, limit = 12, providerId = null, registry, saveLast = true, now = Date.now(), write = false, createStore = null, model = null } = {}) {
   const started = Date.now();
   const dshHome = path.resolve(home || process.env.DSH_HOME || path.join(os.homedir(), ".dsh"));
   /** @type {any} */
@@ -123,19 +123,23 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   }
   if (!id) return finish({ ...base, error: "没有选中 extraction provider（设置页「记忆提取」里选一个，或加 --provider <id>）" });
   const episode = episodeIdForSession(hit.sid);
-  const core = await runExtractionCore({ home: dshHome, events: log.events, episode, scopeKey, limit, providerId: id, registry, now });
+  const core = await runExtractionCore({ home: dshHome, events: log.events, episode, scopeKey, limit, providerId: id, registry, now, model });
   if (core.error) return finish({ ...base, provider: id, sessionId: hit.sid, episode, scopeKey, error: core.error });
   let written = 0;
   let writeOk = true;
   let writeError = null;
   let storeAvailable = true;
+  let operations = null;
+  let summary = null;
   if (write && core.ok && core.claims.length > 0) {
     const claimsToWrite = stampClaimProvenance(core.claims, { algorithm: id, at: now });
-    const wr = await writeClaimsToStore({ storeRoot: memoryStoreRoot(dshHome), claims: claimsToWrite, at: now, createStore });
+    const wr = await writeClaimsToStoreWithReconcile({ storeRoot: memoryStoreRoot(dshHome), claims: claimsToWrite, at: now, createStore });
     written = Number(wr.written ?? 0);
     writeOk = wr.ok !== false;
     if (!writeOk) writeError = wr.error ?? "写库失败";
     if (wr.available === false) storeAvailable = false;
+    if (Array.isArray(wr.operations)) operations = wr.operations;
+    if (wr.summary) summary = wr.summary;
   }
   return finish({
     ...base,
@@ -147,7 +151,7 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
     claims: core.claims.length,
     accepted: core.accepted,
     errors: core.errors,
-    ...(write ? { written } : {}),
+    ...(write ? { written, ...(operations ? { operations } : {}), ...(summary ? { operationSummary: summary } : {}) } : {}),
     ...(writeError ? { error: writeError } : {}),
     ...(write && storeAvailable === false ? { storeAvailable: false } : {}),
   });

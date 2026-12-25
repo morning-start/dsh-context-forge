@@ -14,7 +14,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { createClaimStore } from "./claim-store.mjs";
+import { createClaimStore, readClaimsFromStore } from "./claim-store.mjs";
+import { reconcileClaims } from "./claim-reconcile.mjs";
 
 /** @param {string} home */
 export function memoryStoreRoot(home) {
@@ -157,4 +158,38 @@ export async function writeClaimsToStore({ storeRoot, claims, at = Date.now(), c
   }
 }
 
-export default { memoryStoreRoot, resolveMemoryStore, writeClaimsToStore, withStoreLock, STORE_LOCK_FILE };
+/**
+ * 带写侧对账的 claim 写入：先读现有 claims，与新抽取的 claims 做 ADD/UPDATE/DELETE/NOOP 对账，
+ * 再把对账产出的最终 claims（新增 / 被替代的旧 claim / 合并证据的旧 claim）写回 store。
+ * 返回在 writeClaimsToStore 的基础上多带 operations / summary / reconcile。
+ *
+ * @param {{storeRoot:string, claims:any[], at?:number, createStore?:Function|null, env?:Record<string,string|undefined>,
+ *          lockTimeoutMs?:number, lockStaleMs?:number, reconcile?:boolean, reconcileSettings?:any}} input
+ */
+export async function writeClaimsToStoreWithReconcile({ storeRoot, claims, at = Date.now(), createStore = null, env = process.env, lockTimeoutMs = 3000, lockStaleMs = 30000, reconcile = true, reconcileSettings = null } = {}) {
+  const incoming = Array.isArray(claims) ? claims.filter(Boolean) : [];
+  if (incoming.length === 0) return writeClaimsToStore({ storeRoot, claims: [], at, createStore, env, lockTimeoutMs, lockStaleMs });
+  let plan = null;
+  if (reconcile) {
+    let existing = [];
+    try {
+      const loaded = readClaimsFromStore(storeRoot);
+      if (loaded && loaded.ok === true && Array.isArray(loaded.claims)) existing = loaded.claims;
+    } catch {
+      existing = [];
+    }
+    plan = reconcileClaims({ incoming, existing, now: at, settings: reconcileSettings });
+  }
+  const toWrite = plan ? plan.toWrite : incoming;
+  const res = await writeClaimsToStore({ storeRoot, claims: toWrite, at, createStore, env, lockTimeoutMs, lockStaleMs });
+  if (!plan) return { ...res, reconcile: false };
+  return {
+    ...res,
+    total: incoming.length,
+    unchanged: Number(res.unchanged ?? 0) + plan.skippedNoop,
+    ...(res.ok ? { operations: plan.operations, summary: plan.summary } : {}),
+    reconcile: true,
+  };
+}
+
+export default { memoryStoreRoot, resolveMemoryStore, writeClaimsToStore, writeClaimsToStoreWithReconcile, withStoreLock, STORE_LOCK_FILE };

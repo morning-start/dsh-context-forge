@@ -123,7 +123,7 @@ test("save v1.7-b：带 extraction 的选择写入/读回；state 带回；不�
   assert.equal(readSavedSelection(home).extraction, "user-constraint-extractive");
   const st = handleApi({ action: "state" }, { home, registry: REGISTRY });
   assert.equal(st.body.selection.extraction, "user-constraint-extractive");
-  assert.deepEqual(st.body.catalog.sections[2].algorithms.map((a) => a.id), ["user-constraint-extractive"]);
+  assert.deepEqual(st.body.catalog.sections[2].algorithms.map((a) => a.id), ["user-constraint-extractive", "user-model-evidence-extraction"]);
   const home2 = tmpHome();
   handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home: home2, registry: REGISTRY });
   assert.equal("extraction" in readSavedSelection(home2), false);

@@ -19,7 +19,7 @@
 ```
 packages/sdk/                     @morning-start/dsh-context-forge-sdk
 ├─ contract/      契约：封闭集/校验/schema/作用域/注册表/选择/一致性/自动策略/召回策略/settings schema/夹具/协同协议
-├─ infra/         基础设施：路径/原子写/状态端口/claim-store/memory-store/适用条件与有效期核验/算法参数解析
+├─ infra/         基础设施：路径/原子写/状态端口/claim-store/memory-store/claim-reconcile（写侧对账）/适用条件与有效期核验/算法参数解析
 ├─ engine/        编排（一次动作）：surface 规划 / 压缩尝试 / 提取 / 召回
 ├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / Protocol / ClaimValidity / HostPorts / JobsPort（createJobBag）
 ├─ flows/         流程（多步、有状态）：createContextForgeEngine
@@ -190,6 +190,14 @@ engine.resetSession({ sessionId });                                             
 - **claim 有效期**：`session.memory.recall({ claimValidity })` / `ports.claimValidity` 可以注入实现特定的检查函数；
   默认仍只核 file-exists，因此旧行为不变。`infra/claim-validity.mjs#checkClaimValidity` 也把 claim 自身的
   `validity.type:"file"` 纳入了检查；commit/version 需要调用方提供 validator，没有时按「无法核验放行」。
+  v2.3 起还支持双时态 `claim.validFrom` / `claim.validTo`：`temporalValidity(claim, now)` 在召回前过滤未生效/
+  已过期；生命周期把 claim 置 invalidated/stale/disputed 时自动收尾 `validTo`，重新打开时只撤销自动收尾值。
+- **写侧对账**：`infra/claim-reconcile.mjs` 提供纯函数 `reconcileClaims({ incoming, existing, now, settings })`
+  → NOOP（同 scope/kind 同文，合并 support 证据，保留第一个 recordedBy）/ UPDATE（同 kind 词面相似 ≥ 0.6：
+  旧 claim 失效并记 supersededBy/validTo，新 claim 继承 support 与 supersedes 链接）/ DELETE（仅显式
+  `op:"delete"` + `targetClaimId`）/ ADD（相近但未到阈值记 related 链接）。`infra/memory-store.mjs` 的
+  `writeClaimsToStoreWithReconcile` 与 `claim-store-port.write(claims, {at, reconcile})` 把这条链路接到写库前；
+  `op`/`targetClaimId` 是写侧瞬时提示，落盘前被消费，不改变 claim 基本形状。
 - **claim 生命周期状态机**：`contract/claim-lifecycle.mjs` 提供纯规则 `supersedeClaim / invalidateClaim /
   adjudicateClaims / transitionClaimState`（状态迁移表 + 幂等 + 非法迁移拒绝）。它只生成新的 claim 副本与
   adjudication 记录，不碰存储；宿主/记忆 provider 负责 `putMany` 与 `verify`。本包的宿主层用
@@ -219,7 +227,7 @@ engine.resetSession({ sessionId });                                             
 - DSH 适配：`plugin/auto-hook.mjs`（事件绑定）、`plugin/recall-inject.mjs`（消息注入 + 诊断文件）、
   `plugin/extract-once.mjs`（会话日志查找）、
   `plugin/lifecycle.mjs`（probeHost/probeStore/命令实现）、`plugin/api.mjs` / `route.mjs` / `commands.mjs`、
-  `plugin/status.mjs`、`plugin/session-meta.mjs`、`plugin/memory-tools.mjs`、`plugin/memory-lifecycle.mjs`、`plugin/compress-tool.mjs`。
+  `plugin/status.mjs`、`plugin/session-meta.mjs`、`plugin/memory-tools.mjs`、`plugin/memory-lifecycle.mjs`、`plugin/memory-consolidate.mjs`（整合反思）、`plugin/context-restore.mjs`（原文回溯）、`plugin/compress-tool.mjs`。
 - 客户端 UI（`client.js`）、设置页、HTTP 路由、host 工具声明。
 - 某个商店 / 某个产品专属规则、模板、文案。
 - **压缩折叠策略 / checkpoint / LLM 摘要引擎**：属于算法实现（provider）本身，不是通用契约；SDK 只提供

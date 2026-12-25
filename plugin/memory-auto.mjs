@@ -23,7 +23,7 @@ import path from "node:path";
 
 import { createMemoryAutoFlow, resolveMemoryPolicy } from "@morning-start/dsh-context-forge-sdk/flows/memory-auto.mjs";
 import { emptyMemoryRunState } from "@morning-start/dsh-context-forge-sdk/contract/memory-auto.mjs";
-import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
+import { writeClaimsToStoreWithReconcile, memoryStoreRoot } from "./memory-store.mjs";
 import { lastExtractionPath } from "./extract-once.mjs";
 import { readConfigObject, readStateText, statePath } from "./paths.mjs";
 
@@ -137,11 +137,11 @@ function createMemoryStatePort(home) {
 /**
  * @param {{home:string, registry:any, now?:()=>number, writeClaims?:Function|null, createStore?:Function|null, limit?:number, env?:any}} deps
  */
-export function createMemoryAuto({ home, registry, now = () => Date.now(), writeClaims = null, createStore = null, limit = 12, env = process.env } = {}) {
+export function createMemoryAuto({ home, registry, now = () => Date.now(), writeClaims = null, createStore = null, limit = 12, env = process.env, model = null } = {}) {
   const flow = createMemoryAutoFlow({
     registry,
     config: () => readConfigObject(home) ?? {},
-    ports: { clock: { now }, state: createMemoryStatePort(home) },
+    ports: { clock: { now }, state: createMemoryStatePort(home), model },
     limit,
     storeRoot: memoryStoreRoot(home),
     writeClaims: async (args) => {
@@ -149,7 +149,7 @@ export function createMemoryAuto({ home, registry, now = () => Date.now(), write
       if (typeof writeClaims === "function") {
         return await writeClaims({ storeRoot, claims: args.claims, at: args.at });
       }
-      return await writeClaimsToStore({ storeRoot, claims: args.claims, at: args.at, createStore, env });
+      return await writeClaimsToStoreWithReconcile({ storeRoot, claims: args.claims, at: args.at, createStore, env });
     },
     onResult: (res) => writeLastExtraction(home, res),
   });

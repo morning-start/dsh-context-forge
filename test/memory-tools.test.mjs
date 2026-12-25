@@ -124,7 +124,7 @@ test("memory 工具：memory_search / memory_mark / lifecycle 工具用 exec.age
   const scope = workspaceScopeKey(cwd);
   seed(home, [claim({ id: "x-ccc0000000000001", scopeKey: scope, text: "工具可见规则" })]);
   const tools = createMemoryTools({ home });
-  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark", "memory_supersede", "memory_invalidate", "memory_adjudicate"]);
+  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark", "memory_supersede", "memory_invalidate", "memory_adjudicate", "memory_consolidate"]);
   const exec = { agent: { id: SID, session: { header: { cwd } } } };
   const found = await tools[0].execute({ query: "工具可见" }, exec);
   assert.equal(found.ok, true);

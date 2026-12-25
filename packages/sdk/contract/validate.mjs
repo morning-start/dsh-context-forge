@@ -195,6 +195,20 @@ export function validateClaim(claim) {
       message: `claim.state must be one of ${CLAIM_STATES.join("|")}, got ${JSON.stringify(claim.state)}`,
     });
   }
+  // 双时态（v2.3）：validFrom / validTo 是可选的语义有效期（毫秒时间戳）；recordedAt 见 _store.recordedBy.at。
+  if (claim.validFrom !== undefined && claim.validFrom !== null && !Number.isFinite(Number(claim.validFrom))) {
+    errors.push({ path: "validFrom", code: "claim/validity", message: "claim.validFrom must be a finite timestamp when present" });
+  }
+  if (claim.validTo !== undefined && claim.validTo !== null && !Number.isFinite(Number(claim.validTo))) {
+    errors.push({ path: "validTo", code: "claim/validity", message: "claim.validTo must be a finite timestamp when present" });
+  }
+  if (
+    claim.validFrom !== undefined && claim.validFrom !== null && Number.isFinite(Number(claim.validFrom))
+    && claim.validTo !== undefined && claim.validTo !== null && Number.isFinite(Number(claim.validTo))
+    && Number(claim.validFrom) > Number(claim.validTo)
+  ) {
+    errors.push({ path: "validTo", code: "claim/validity", message: "claim.validTo must be >= claim.validFrom" });
+  }
   if (claim.preconditions !== undefined) {
     if (!Array.isArray(claim.preconditions)) {
       errors.push({ path: "preconditions", code: "claim/preconditions", message: "claim.preconditions must be an array" });
