@@ -135,7 +135,7 @@ test("主面板组件在加载态能渲染（不抛、包含「加载中」文�
 
 test("client.js 文案含「压缩算法」「记忆算法」「推荐搭配」「擅长」布局提示 + 运行策略区（只设置）", () => {
   const code = fs.readFileSync(path.join(repoRoot, "client.js"), "utf8");
-  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "main", "sidebar.panellist", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed", "conversation.view", "data-forge-view", "sessionStatus", "memorySearch", "memoryMark", "saveAlgorithmSettings", "resetAlgorithmSettings", "forge-detail", "data-forge-open", "data-forge-setting", "algorithmSettings", "点开调整参数"]) {
+  for (const needle of ["压缩算法", "记忆算法", "记忆提取", "推荐搭配", "擅长", "自动触发阀位", "forge-empty", "main", "sidebar.panellist", "save", "reset", "运行策略", "保存策略", "savePolicy", "data-forge-policy", "modelAlgorithmsAllowed", "conversation.view", "data-forge-view", "sessionStatus", "memorySearch", "memoryMark", "saveAlgorithmSettings", "resetAlgorithmSettings", "forge-detail", "data-forge-open", "data-forge-setting", "algorithmSettings", "点开调整参数", "forge-cards", "data-forge-tags", "forge-tag"]) {
     assert.ok(code.includes(needle), `client.js missing ${needle}`);
   }
 });

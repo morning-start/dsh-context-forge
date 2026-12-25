@@ -1,17 +1,11 @@
 /**
  * 浏览器半边（DSH Client module）：设置页里的「压缩与记忆」一节。
  *
- * 页面布局（按用户要求）：
- *   ┌ 压缩算法 ────────────────────────────┐   ← 上面
- *   │ ◉ 失败优先抽取（FFE）  确定性 · 不调模型 │
- *   │   介绍…  擅长：…   ★ 推荐搭配：词面召回  │
- *   │ ○ 用户约束优先（UCF）  … 擅长：…        │
- *   └──────────────────────────────────────┘
- *   ┌ 记忆算法 ────────────────────────────┐   ← 下面
- *   │ ◉ 词面召回（LCR）      … ★ 推荐搭配：FFE │
- *   │ ○ 规则与偏好·近因召回（RPR） … 擅长：…   │
- *   └──────────────────────────────────────┘
- *   [保存] [恢复默认]  状态行
+ * 页面布局（按用户要求：首屏卡片只放短介绍与特征标签；完整介绍进详情页）：
+ *   压缩算法 / 记忆算法 / 记忆提取（卡片网格）
+ *     每张卡：标题 + id + 特征标签（确定性 / 是否调用模型 / 形态 / 对象会话 …）+ 一句简介 + 展开提示
+ *     点卡片 → 算法详情页：完整简介 / 擅长 / 保证保留 / 推荐搭配 / 执行形态 / 参数
+ *   [保存] [恢复默认] → 运行策略 → 生命周期诊断
  *
  * 推荐规则：只有算法描述符里写了 pairedWith（成套匹配）的才显示「★ 推荐搭配」；
  * 普通算法不显示推荐，只显示「擅长：…」。数据全部来自 Host 的 /context-forge/api。
@@ -36,7 +30,8 @@ window.__ModuleLoader__.load({
       ".forge-group-lead{margin:0;opacity:.78}",
       ".forge-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
       ".forge-section-sub{font-size:12px;font-weight:400;opacity:.62}",
-      ".forge-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid rgba(127,127,127,.3);border-radius:10px;cursor:pointer;transition:border-color .12s,box-shadow .12s}",
+      ".forge-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:stretch}",
+      ".forge-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid rgba(127,127,127,.3);border-radius:12px;cursor:pointer;transition:border-color .12s,box-shadow .12s;min-width:0}",
       ".forge-card:hover{border-color:rgba(96,148,255,.65)}",
       ".forge-card-on{border-color:#4c8bf5;box-shadow:0 0 0 1px #4c8bf5 inset}",
       ".forge-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
@@ -44,6 +39,9 @@ window.__ModuleLoader__.load({
       ".forge-title{font-size:14px;font-weight:600}",
       ".forge-id{font-size:11px;font-weight:400;opacity:.55;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}",
       ".forge-badges{margin-left:auto;font-size:11px;opacity:.68;white-space:nowrap}",
+      ".forge-tags{display:flex;flex-wrap:wrap;gap:5px}",
+      ".forge-tag{display:inline-block;font-size:11px;line-height:1.5;padding:1px 8px;border-radius:999px;border:1px solid rgba(127,127,127,.35);opacity:.88;white-space:nowrap}",
+      ".forge-tag-rec{color:#3f7fe8;border-color:rgba(76,139,245,.45);background:rgba(76,139,245,.08)}",
       ".forge-summary{margin:0}",
       ".forge-bestfor{font-size:12px;opacity:.8}",
       ".forge-guarantees{font-size:12px;opacity:.8}",
@@ -194,8 +192,15 @@ window.__ModuleLoader__.load({
       return s.length > 26 ? s.slice(0, 14) + "…" + s.slice(-6) : s;
     }
 
-    function badgesText(algo) {
-      return (algo.deterministic ? "确定性" : "非确定性") + " · " + (algo.usesModel ? "会调用模型" : "不调用模型") + (algo.mode === "generative" ? " · 生成式" : " · 抽取式") + (algo.session && algo.session.form === "object" ? " · 对象会话" : "");
+    function algoTags(algo) {
+      const tags = [];
+      tags.push(algo.deterministic ? "确定性" : "非确定性");
+      tags.push(algo.usesModel ? "会调用模型" : "不调用模型");
+      tags.push(algo.mode === "generative" ? "生成式" : "抽取式");
+      if (algo.lossless === true) tags.push("无损");
+      if (algo.session && algo.session.form === "object") tags.push("对象会话");
+      if (algo.recommendation) tags.push("★ 有搭配");
+      return tags;
     }
 
     function sessionText(algo) {
@@ -268,17 +273,18 @@ window.__ModuleLoader__.load({
           }),
           h("span", { className: "forge-title" }, algo.title),
           h("span", { className: "forge-id" }, algo.id),
-          h("span", { className: "forge-badges" }, badgesText(algo)),
           customizedCount > 0
             ? h("span", { className: "forge-card-custom", "data-forge-customized": String(customizedCount) }, "已自定义 " + customizedCount + " 项")
             : null,
         ),
-        h("div", { className: "forge-summary" }, algo.summary),
-        algo.bestFor && algo.bestFor.length ? h("div", { className: "forge-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
-        algo.guarantees && algo.guarantees.length ? h("div", { className: "forge-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
-        algo.autoTrigger ? h("div", { className: "forge-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
-        algo.recommendation ? h("div", { className: "forge-rec" }, "★ " + algo.recommendation.text) : null,
-        algo.description ? h("div", { className: "forge-desc" }, algo.description) : null,
+        h(
+          "div",
+          { className: "forge-tags", "data-forge-tags": kind + ":" + algo.id },
+          algoTags(algo).map(function (tag) {
+            return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
+          }),
+        ),
+        algo.summary ? h("div", { className: "forge-summary" }, algo.summary) : null,
         h("div", { className: "forge-card-foot" }, h("span", { className: "forge-card-open" }, hasSettings ? "点开调整参数 ›" : "点开查看详情 ›")),
       );
     }
@@ -398,12 +404,19 @@ window.__ModuleLoader__.load({
           "div",
           { className: "forge-detail-head" },
           h("h3", { className: "forge-detail-title" }, algo.title, h("span", { className: "forge-id" }, algo.id)),
-          h("div", { className: "forge-detail-badges" }, badgesText(algo)),
+          h(
+            "div",
+            { className: "forge-detail-badges forge-tags", "data-forge-detail-tags": kind + ":" + algo.id },
+            algoTags(algo).map(function (tag) {
+              return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
+            }),
+          ),
           h("p", { className: "forge-lead" }, algo.summary || ""),
           sessionText(algo) ? h("div", { className: "forge-session", "data-forge-session": algo.session.form }, sessionText(algo)) : null,
           algo.description ? h("p", { className: "forge-desc" }, algo.description) : null,
           algo.bestFor && algo.bestFor.length ? h("div", { className: "forge-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
           algo.guarantees && algo.guarantees.length ? h("div", { className: "forge-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
+          algo.autoTrigger ? h("div", { className: "forge-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
           algo.recommendation ? h("div", { className: "forge-rec" }, "★ " + algo.recommendation.text) : null,
         ),
         h(
@@ -676,7 +689,7 @@ window.__ModuleLoader__.load({
           : h("div", { className: "forge-hint" }, "点「检查环境」读取配置 / 主机前提 / 记忆库状态；不会在打开页面时自动 verify 全库。"),
       );
 
-      const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来", extraction: "最后选提取（可选）：把会话事件变成要写进记忆库的 claims" };
+      const sectionHint = { compression: "先选", memory: "怎么找回", extraction: "可选" };
 
       // v1.9.10：算法详情页取代总览（仍在同一个 main 面板内）；「← 返回配置」回到总览。
       if (detail) {
@@ -715,47 +728,55 @@ window.__ModuleLoader__.load({
             "div",
             { className: "forge-main-head" },
             h("h2", { className: "forge-main-title" }, "压缩与记忆"),
-            h("div", { className: "forge-main-sub" }, "全局配置 · 对所有会话生效 · 点任意算法卡片进入它的参数页"),
+            h("div", { className: "forge-main-sub" }, "全局生效 · 点卡片查看完整介绍与参数"),
           ),
           h(
           "div",
           { className: "forge-panel" },
-          h("p", { className: "forge-lead" }, "下面两组：压缩，以及记忆。记忆是同一份记忆的两个算法位：写入（提取器）把会话事件变成待写入的 claims，读取（召回器）按关键词把记下的找回来；不想自动写记忆就在「记忆提取」里选「不提取」。标了「★ 推荐搭配」的是成套匹配的组合；没标推荐的，看「擅长」挑合你场景的就行。每张算法卡片都可以点开，调这个算法自己的参数（只作用于它，没动过的保持默认）；卡片头里的圆点仍然是「选它来用」。"),
           (function () {
             const byKind = {};
             (catalog.sections || []).forEach(function (s) { byKind[s.kind] = s; });
             const renderSection = function (section, titleOverride) {
               if (!section) return null;
+              const cards = [];
+              if (section.kind === "extraction") {
+                cards.push(
+                  h(
+                    "label",
+                    { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
+                    h(
+                      "div",
+                      { className: "forge-card-head" },
+                      h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
+                      h("span", { className: "forge-title" }, "不提取"),
+                    ),
+                    h("div", { className: "forge-tags" }, h("span", { className: "forge-tag" }, "关闭记忆写入")),
+                    h("div", { className: "forge-summary" }, "不自动把会话事件写成记忆。"),
+                  ),
+                );
+              }
+              if (section.algorithms.length === 0) {
+                cards.push(h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器。" : "暂无算法。"));
+              } else {
+                for (const algo of section.algorithms) {
+                  cards.push(
+                    h(AlgorithmCard, {
+                      key: algo.id,
+                      kind: section.kind,
+                      algo: algo,
+                      checked: Boolean(picked && picked[section.kind] === algo.id),
+                      onPick: onPick,
+                      onOpen: openDetail,
+                      customizedCount: customizedCountOf(section.kind, algo),
+                    }),
+                  );
+                }
+              }
               return h(
                 "section",
                 { className: "forge-section", key: section.kind, "data-forge-section": section.kind },
                 h("h4", { className: "forge-section-title" }, titleOverride || section.title, h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || "")),
-                section.kind === "extraction"
-                  ? h(
-                      "label",
-                      { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
-                      h(
-                        "div",
-                        { className: "forge-card-head" },
-                        h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
-                        h("span", { className: "forge-title" }, "不提取（关闭记忆写入）"),
-                        h("span", { className: "forge-badges" }, "显式关闭 = 不自动写入"),
-                      ),
-                    )
-                  : null,
-                section.algorithms.length === 0
-                  ? h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器（extraction provider）：写侧端口已在契约里（contract/provider.mjs 的 extraction），但内置算法里还没有实现——所以这一栏暂时没有可选项。" : "这个分组还没有算法。")
-                  : section.algorithms.map(function (algo) {
-                      return h(AlgorithmCard, {
-                        key: algo.id,
-                        kind: section.kind,
-                        algo: algo,
-                        checked: Boolean(picked && picked[section.kind] === algo.id),
-                        onPick: onPick,
-                        onOpen: openDetail,
-                        customizedCount: customizedCountOf(section.kind, algo),
-                      });
-                    }),
+                h("div", { className: "forge-cards", "data-forge-cards": section.kind }, cards),
               );
             };
             return [
@@ -764,7 +785,6 @@ window.__ModuleLoader__.load({
                 "div",
                 { className: "forge-group", key: "forge-memory-group" },
                 h("h3", { className: "forge-group-title" }, "记忆"),
-                h("p", { className: "forge-group-lead" }, "同一份记忆的两个算法位：写入（提取器）决定从会话事件里记什么，读取（召回器）决定以后怎么找回来。两个算法位仍是契约里的两个 kind（extraction / memory），可各选各的。"),
                 renderSection(byKind.memory, "记忆算法 · 读取（召回）"),
                 renderSection(byKind.extraction, "记忆提取 · 写入（提取）"),
               ),

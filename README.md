@@ -199,6 +199,14 @@ CLI 退出码 = 校验结果：`algo:compress` 红 ⇒ 引文不是原文；`alg
 - 当时契约版本仍是 1.8（不改形状/枚举/错误码；v1.9.4 起契约升为 1.9）；`packages/sdk/contract/wiring.json` 的 `memory.callers` 0 → 1（召回现在是生产调用）。
 - 沙盒/真机读数见 `docs/caption/self-contained-recall.md`。
 
+### 未发版 · 设置页首屏精简：卡片网格 + 特征标签；完整介绍移到算法详情
+
+- 设置页首屏改为卡片网格：每张算法卡只保留标题 / id、特征标签（确定性、是否调用模型、抽取式 / 生成式、无损、对象会话、★ 有搭配）与一句简短介绍；不再在卡片里展开长说明、擅长清单、保证保留、触发阀位、推荐长文。
+- 页面级的大段引导文案、分组长说明、section hint 全部收紧为短语（如「先选」「怎么找回」「可选」）；记忆组不再重复解释读取/写入概念。
+- 完整介绍集中在点开后的算法详情页：简介、擅长、保证保留、自动触发阀位、推荐搭配、执行形态（函数式 / 对象会话与生命周期）、参数表单。
+- 「不提取」伪卡片同步精简为「不提取 + 关闭记忆写入标签 + 一句简介」；真实沙盒验证首屏布局与 FFE 详情页。
+- 全量测试 280 pass / 0 fail；wiring gate PASS；standalone example OK。
+
 ### 未发版 · 插件层生命周期入口：设置页诊断区 + 会话视图重置按钮
 
 - API 新增 `lifecycleInit` / `lifecycleResetSession`：写路径与 `/forge init`、`/forge reset-session` 共用 `initLifecycle` / `resetSessionRuntime`；reset 需要 sessionId，若该会话已有 `SessionContext` 则一并走 `session.reset()`（备份状态文件 → 释放对象 provider 会话 / 清 `cap:` 状态）。HTTP route 现在接收插件共享的 `sessionCache`。
