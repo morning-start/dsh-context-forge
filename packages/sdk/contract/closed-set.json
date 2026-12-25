@@ -34,6 +34,11 @@
       "invalidated",
       "stale"
     ],
+    "claimLifecycleActions": [
+      "supersede",
+      "invalidate",
+      "adjudicate"
+    ],
     "validityTypes": [
       "none",
       "file",
@@ -53,6 +58,11 @@
     "budgetOwners": [
       "compact",
       "memory"
+    ],
+    "protocolKinds": [
+      "roots",
+      "settled",
+      "budget"
     ],
     "scopeKinds": [
       "workspace",
@@ -185,6 +195,11 @@
     "claim/log-missing",
     "claim/text",
     "claim/state",
+    "claim/invalid-state",
+    "claim/invalid-transition",
+    "claim/already-superseded",
+    "claim/supersedes",
+    "claim/adjudicate",
     "claim/validity",
     "claim/preconditions",
     "claim/edge-unresolved",

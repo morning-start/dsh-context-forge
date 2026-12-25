@@ -59,7 +59,7 @@ test("isScopeVisible：同 scope / u: 对任意 w: / w: 祖先对子路径 可�
   assert.equal(sameScope("w:e:/a", "u:owner"), false);
 });
 
-test("validateClaim：坏 scopeKey → scope/format；w:/u: 合法；闭集 13 枚举 / 88 码", () => {
+test("validateClaim：坏 scopeKey → scope/format；w:/u: 合法；闭集 15 枚举 / 93 码", () => {
   const base = { id: "c1", kind: "rule", scopeKey: "w:e:/a", support: [{ episode: "ep-abcdefgh", seq: 1, quote: "x" }] };
   assert.equal(validateClaim(base).ok, true, JSON.stringify(validateClaim(base).errors));
   assert.equal(validateClaim({ ...base, scopeKey: "u:owner" }).ok, true);
@@ -71,7 +71,7 @@ test("validateClaim：坏 scopeKey → scope/format；w:/u: 合法；闭集 13 �
   }
   const cs = closedSet();
   assert.deepEqual(cs.enums.scopeKinds, ["workspace", "user"]);
-  assert.equal(Object.keys(cs.enums).length, 13);
-  assert.equal(cs.errorCodes.length, 88);
+  assert.equal(Object.keys(cs.enums).length, 15);
+  assert.equal(cs.errorCodes.length, 93);
   assert.ok(ERROR_CODES.includes("scope/format"));
 });

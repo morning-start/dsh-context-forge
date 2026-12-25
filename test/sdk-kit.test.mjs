@@ -407,10 +407,13 @@ test("独立使用 · flows：openSession —— 对象形态压缩/记忆 provi
   assert.equal(host.state.load("auto:session-kit-session-1").lastDecision.algorithm, "acme-session-compression");
   assert.equal(jobBags[0].pending(), 1, "provider 登记的后台任务应被 SessionContext 跟踪");
 
-  // 注入预算：8 留热清单（5）、丢记忆卡（7）—— 新会话避免自动压缩的步数闸
+  // 注入预算：protocols.budget（compact=5 / memory=6）留热清单（5）、丢记忆卡（7）；
+  // 新会话避免自动压缩的步数闸。
   const { session: fakeSession2 } = createFakeSession({ id: "session-kit-session-2", messages: sampleMessages() });
   const session2 = runtime.openSession({ sessionId: "session-kit-session-2", session: fakeSession2, scopeKey: "w:e:/demo" });
-  const tight = await session2.beforeStep({ usage: { promptTokens: 8000, windowTokens: 20000 }, query: "测试怎么跑", events: fakeSession2.snapshotEvents(), injectionBudgetTokens: 8 });
+  assert.equal(session2.protocols.budget.set({ owner: "compact", stepCapTokens: 5 }).ok, true);
+  assert.equal(session2.protocols.budget.set({ owner: "memory", stepCapTokens: 6 }).ok, true);
+  const tight = await session2.beforeStep({ usage: { promptTokens: 8000, windowTokens: 20000 }, query: "测试怎么跑", events: fakeSession2.snapshotEvents() });
   assert.deepEqual(tight.injections.map((x) => x.slot), ["compression:hot"]);
   assert.equal(tight.droppedInjections.some((d) => d.reason === "budget"), true);
   session2.dispose();
@@ -470,6 +473,42 @@ test("独立使用 · flows：openSession 兼容简单形态（run）provider + 
   assert.equal(cache.size(), 1);
   cache.dispose();
   assert.equal(cache.size(), 0);
+});
+
+test("独立使用 · flows：claimValidity 端口能接入实现特定的有效期检查（commit/version 等）", async () => {
+  const claim = {
+    id: "claim-validity-port-1",
+    kind: "rule",
+    scopeKey: "w:e:/demo",
+    state: "observed",
+    text: "测试必须用 pnpm test",
+    validity: { type: "commit", value: "abc123" },
+    support: [{ episode: "ep-kit", seq: 0, quote: "测试必须用 pnpm test" }],
+  };
+  const host = createFakeHost({ claims: [claim] });
+  let allow = true;
+  const runtime = createSessionRuntime({
+    registry: kitRegistry(),
+    config: { selection: SELECTION },
+    ports: {
+      ...host,
+      claimValidity: (c, ctx) => {
+        assert.equal(ctx.scopeKey, "w:e:/demo");
+        return c.id === claim.id ? allow : false;
+      },
+    },
+  });
+  const session = runtime.openSession({ sessionId: "session-validity-port-1", scopeKey: "w:e:/demo" });
+  const first = await session.memory.recall({ query: "测试怎么跑" });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.hits.length, 1);
+
+  allow = false;
+  const second = await session.memory.recall({ query: "测试怎么跑", injectedIds: [] });
+  assert.equal(second.ok, true);
+  assert.equal(second.skipped, "no-usable-claims");
+  assert.equal(second.hits.length, 0);
+  session.dispose();
 });
 
 test("独立使用 · ports：createJobBag（after/every 登记、cancel/clear/pending、回调异常不抛出）", () => {

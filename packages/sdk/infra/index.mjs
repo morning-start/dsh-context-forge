@@ -8,6 +8,7 @@
  *   algorithm-settings   —— 每算法可调参数：schema 默认值 ← 配置里的合法值
  *   claim-store          —— 自包含 claim store（与 longmemory 同字节格式）
  *   memory-store         —— 写 claims 到 store（带跨进程写锁）+ 位置解析
+ *   claim-provenance     —— claim 的记录算法溯源（_store.recordedBy）
  *   claim-validity       —— 召回前 file-exists 适用条件核验
  */
 export * from "./paths.mjs";
@@ -17,5 +18,6 @@ export * from "./auto-state.mjs";
 export * from "./algorithm-settings.mjs";
 export * from "./claim-store.mjs";
 export * from "./memory-store.mjs";
+export * from "./claim-provenance.mjs";
 export * from "./claim-validity.mjs";
 export * from "./claim-store-port.mjs";

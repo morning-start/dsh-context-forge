@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { fileExistsPreconditionOk, baseDirFromScope } from "../plugin/claim-validity.mjs";
+import { fileExistsPreconditionOk, baseDirFromScope, checkClaimValidity } from "../plugin/claim-validity.mjs";
 import { createClaimStore } from "../plugin/claim-store.mjs";
 import { memoryStoreRoot, withStoreLock, writeClaimsToStore, STORE_LOCK_FILE } from "../plugin/memory-store.mjs";
 import { recallOnce } from "../plugin/recall-inject.mjs";
@@ -49,6 +49,28 @@ test("fileExistsPreconditionOk：方向感知（expect exists/missing）、旧�
   assert.equal(baseDirFromScope("w:e:/work/demo"), "e:/work/demo");
   assert.equal(baseDirFromScope("u:owner"), null);
   assert.equal(baseDirFromScope(""), null);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test("checkClaimValidity：validity=file 可在没有 precondition 时生效；commit/version 走注入 checker；无 checker 放行", () => {
+  const base = tmpDir("forge-cv-");
+  fs.writeFileSync(path.join(base, "here.txt"), "x");
+  // type=file，但没有 file-exists precondition
+  assert.equal(checkClaimValidity(claim({ validity: { type: "file", value: "here.txt", expect: "exists" } }), { baseDir: base }), true);
+  assert.equal(checkClaimValidity(claim({ validity: { type: "file", value: "nope.txt", expect: "exists" } }), { baseDir: base }), false);
+  assert.equal(checkClaimValidity(claim({ validity: { type: "file", value: "nope.txt", expect: "missing" } }), { baseDir: base }), true);
+  // commit/version 没有 validator：无法核验 → 放行
+  assert.equal(checkClaimValidity(claim({ validity: { type: "commit", value: "abc123" } }), { baseDir: base }), true);
+  // 注入 checker 后生效（false / {ok:false} / {valid:false} 都算失效）
+  const validators = {
+    commit: (_claim, ctx) => ctx.validity.value === "abc123",
+    version: () => ({ valid: false, reason: "version mismatch" }),
+  };
+  assert.equal(checkClaimValidity(claim({ validity: { type: "commit", value: "abc123" } }), { baseDir: base, validators }), true);
+  assert.equal(checkClaimValidity(claim({ validity: { type: "commit", value: "deadbeef" } }), { baseDir: base, validators }), false);
+  assert.equal(checkClaimValidity(claim({ validity: { type: "version", value: "2" } }), { baseDir: base, validators }), false);
+  // checker 抛错 → 无法核验放行
+  assert.equal(checkClaimValidity(claim({ validity: { type: "commit", value: "abc123" } }), { baseDir: base, validators: { commit: () => { throw new Error("git unavailable"); } } }), true);
   fs.rmSync(base, { recursive: true, force: true });
 });
 

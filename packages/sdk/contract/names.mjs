@@ -41,6 +41,9 @@ export const CLAIM_KINDS = Object.freeze(["fact", "rule", "antipattern", "prefer
  */
 export const CLAIM_STATES = Object.freeze(["observed", "candidate", "semantic", "disputed", "invalidated", "stale"]);
 
+/** claim 生命周期的三个显式动作（supersede / invalidate / adjudicate）。 */
+export const CLAIM_LIFECYCLE_ACTIONS = Object.freeze(["supersede", "invalidate", "adjudicate"]);
+
 /** claim 的有效性断言类型。`longmemory:src/rooms/claim.mjs:35`：none|file|commit|version。 */
 export const VALIDITY_TYPES = Object.freeze(["none", "file", "commit", "version"]);
 
@@ -52,6 +55,12 @@ export const SETTLED_BY = Object.freeze(["turn-stopping", "build", "manual"]);
 
 /** 注入预算的归属方。两侧各有一个今天互不相认的预算（`longmemory:plugin.mjs:158` = 500）。 */
 export const BUDGET_OWNERS = Object.freeze(["compact", "memory"]);
+
+/**
+ * 跨算法协同协议（v2.2）：压缩 / 记忆实现之间可能需要共享的三种小协议。
+ * 形状校验在 validate.mjs；生产/消费入口在 SessionContext.protocols（底层走 ProtocolPort）。
+ */
+export const PROTOCOL_KINDS = Object.freeze(["roots", "settled", "budget"]);
 
 /**
  * digestItem 的角色（封闭集）。v1.6-b：由 failure|user 扩成六类（借 gokifu 的「重注入契约」：哪些东西该保）。
@@ -106,6 +115,11 @@ export const ERROR_CODES = Object.freeze([
   "claim/log-missing",
   "claim/text",
   "claim/state",
+  "claim/invalid-state",
+  "claim/invalid-transition",
+  "claim/already-superseded",
+  "claim/supersedes",
+  "claim/adjudicate",
   "claim/validity",
   "claim/preconditions",
   "claim/edge-unresolved",
@@ -203,10 +217,12 @@ export function closedSet() {
       danglingKinds: [...DANGLING_KINDS],
       claimKinds: [...CLAIM_KINDS],
       claimStates: [...CLAIM_STATES],
+      claimLifecycleActions: [...CLAIM_LIFECYCLE_ACTIONS],
       validityTypes: [...VALIDITY_TYPES],
       preconditionChecks: [...PRECONDITION_CHECKS],
       settledBy: [...SETTLED_BY],
       budgetOwners: [...BUDGET_OWNERS],
+      protocolKinds: [...PROTOCOL_KINDS],
       scopeKinds: [...SCOPE_KINDS],
       digestRoles: [...DIGEST_ROLES],
       digestModes: [...DIGEST_MODES],

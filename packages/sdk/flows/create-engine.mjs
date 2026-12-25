@@ -37,7 +37,8 @@ import { planSurfaceReplacement } from "../engine/surface-range.mjs";
 import { runExtraction, episodeIdForSession } from "../engine/extract.mjs";
 import { runRecall } from "../engine/recall.mjs";
 import { initialState as initialAutoState, tickStep, observeUsage, applyRunOutcome } from "../infra/auto-state.mjs";
-import { createHostPorts } from "../ports/index.mjs";
+import { stampClaimProvenance } from "../infra/claim-provenance.mjs";
+import { createHostPorts, modelPortFor } from "../ports/index.mjs";
 
 const AUTO_PREFIX = "auto:";
 const RECALL_PREFIX = "recall:";
@@ -174,6 +175,7 @@ export function createContextForgeEngine({
         manual: true,
         settings: settings !== undefined ? settings : settingsFor(cfg, "compression", algorithm),
         graph: graph !== undefined ? graph : (typeof readGraph === "function" ? readGraph(sid) : null),
+        model: modelPortFor(p, "compression"),
         planReplacement: planReplacement ?? undefined,
         applyReplacement,
       });
@@ -292,6 +294,7 @@ export function createContextForgeEngine({
       timeoutMs: timeoutMs ?? pol.timeoutMs,
       settings: settings !== undefined ? settings : settingsFor(cfg, "compression", algorithm),
       graph: graph !== undefined ? graph : (typeof readGraph === "function" ? readGraph(sid) : null),
+      model: modelPortFor(p, "compression"),
       planReplacement: planReplacement ?? undefined,
       applyReplacement,
     });
@@ -370,7 +373,7 @@ export function createContextForgeEngine({
    * @returns {Promise<{ok:boolean, skipped?:string, error?:string, hits?:any[], result?:any, selection?:any,
    *   injectedIds?:string[], policy?:any}>}
    */
-  async function recall({ sessionId = null, claims = null, query, scopeKey, policy = null, injectedIds = null, now: at = null } = {}) {
+  async function recall({ sessionId = null, claims = null, query, scopeKey, policy = null, injectedIds = null, now: at = null, claimValidity = null, graph = null } = {}) {
     const cfg = cfgNow();
     const pol = policy ? resolveRecallPolicy(policy) : resolveRecallPolicy(cfg.recall);
     if (!pol.enabled) return { ok: false, skipped: "disabled", policy: pol };
@@ -417,6 +420,10 @@ export function createContextForgeEngine({
       injectedIds: injected,
       settings: settingsFor(cfg, "memory", provider),
       now: at ?? now(),
+      claimValidity,
+      graph,
+      embedding: p.embedding,
+      rerank: p.rerank,
     });
     if (outcome.ok && recallKey && Array.isArray(outcome.hits) && outcome.hits.length > 0) {
       const added = outcome.hits.map((h) => String(h.claimId ?? "")).filter(Boolean);
@@ -457,6 +464,7 @@ export function createContextForgeEngine({
       limit,
       settings: settingsFor(cfg, "extraction", provider),
       now: at ?? now(),
+      model: modelPortFor(p, "memory"),
     });
     const base = {
       ok: core.ok === true,
@@ -476,7 +484,9 @@ export function createContextForgeEngine({
     if (!storePort || typeof storePort.write !== "function") return { ...base, ok: false, error: "没有可用的 store.write" };
     let res;
     try {
-      res = await storePort.write(core.claims, { at: at ?? now() });
+      const writeAt = at ?? now();
+      const claimsToWrite = stampClaimProvenance(core.claims, { algorithm: provider.id, version: provider.version ?? null, at: writeAt });
+      res = await storePort.write(claimsToWrite, { at: writeAt });
     } catch (error) {
       return { ...base, ok: false, error: String(error?.message ?? error) };
     }

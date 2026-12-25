@@ -24,7 +24,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createContextForgeEngine } from "./create-engine.mjs";
-import { createHostPorts, createJobBag } from "../ports/index.mjs";
+import { createHostPorts, createJobBag, modelPortFor } from "../ports/index.mjs";
 import { effectiveSelection } from "../contract/catalog.mjs";
 import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
 import { workspaceScopeKey } from "../contract/scope.mjs";
@@ -32,6 +32,7 @@ import { validate } from "../contract/validate.mjs";
 import { episodeIdForSession } from "../engine/extract.mjs";
 import { validateProviderSession } from "../contract/provider.mjs";
 import { makeInjection, mergeInjections } from "../contract/injection.mjs";
+import { makeRoots, makeSettled, makeBudget, validateProtocol } from "../contract/protocols.mjs";
 
 function isObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -106,9 +107,10 @@ function normalizeContributions(raw) {
  * 对象形态 provider 可以自己实现 `inject(recallOutcome)` 覆盖它；简单形态（`run`）用这个默认实现。
  *
  * @param {{result?:any, hits?:any[], algorithm?:string, algorithmVersion?:any, tokensEstimate?:number}} recallOutcome
- * @param {{scopeKey?:string|null, slot?:string, kind?:string, form?:string, priority?:number, tokens?:number}} [options]
+ * @param {{scopeKey?:string|null, slot?:string, kind?:string, form?:string, priority?:number, tokens?:number,
+ *          placement?:"append"|"prepend"|"after-claimed"}} [options]
  */
-export function buildRecallInjection(recallOutcome, { scopeKey = null, slot = "memory:recall", kind = "dsh-context-forge", form = "recall", priority = 0, tokens } = {}) {
+export function buildRecallInjection(recallOutcome, { scopeKey = null, slot = "memory:recall", kind = "dsh-context-forge", form = "recall", priority = 0, tokens, placement = "after-claimed" } = {}) {
   const result = recallOutcome?.result ?? null;
   const hits = Array.isArray(result?.hits) ? result.hits : Array.isArray(recallOutcome?.hits) ? recallOutcome.hits : [];
   if (hits.length === 0) return null;
@@ -117,13 +119,17 @@ export function buildRecallInjection(recallOutcome, { scopeKey = null, slot = "m
   const lines = [];
   lines.push(`[context-forge · 长期记忆召回 · ${algorithm}${version ? ` v${version}` : ""} · scope=${scopeKey ?? "(未过滤)"}]`);
   lines.push("下面是从以前会话里记下的长期记忆（每条带出处，仅作参考；与当前用户消息冲突时以当前消息为准）：");
-  for (const hit of hits) lines.push(`- [${hit.kind}] ${hit.text} — (${hit.cite.episode} seq ${hit.cite.seq})`);
+  for (const hit of hits) {
+    const recorded = hit?.recordedBy && typeof hit.recordedBy.algorithm === "string" ? hit.recordedBy.algorithm.trim() : "";
+    lines.push(`- [${hit.kind}] ${hit.text} — (${hit.cite.episode} seq ${hit.cite.seq})${recorded ? ` · 记录算法：${recorded}` : ""}`);
+  }
   const tokensEstimate = result?.tokensEstimate ?? recallOutcome?.tokensEstimate;
   return makeInjection({
     slot,
     kind,
     form,
     priority,
+    placement,
     ...(Number.isInteger(tokens) ? { tokens } : {}),
     id: randomUUID(),
     text: lines.join("\n"),
@@ -228,6 +234,11 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
           logger: basePorts.logger,
           state: namespacedState(basePorts.state, `cap:${kind}:${id}:${sid}:`),
           store: basePorts.store,
+          protocols: basePorts.protocols,
+          claimValidity: basePorts.claimValidity,
+          model: modelPortFor(basePorts, kind),
+          embedding: basePorts.embedding,
+          rerank: basePorts.rerank,
           session,
           jobs,
         });
@@ -438,6 +449,8 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
         policy: input.policy ?? null,
         injectedIds: input.injectedIds ?? null,
         now: input.now ?? null,
+        claimValidity: input.claimValidity ?? basePorts.claimValidity ?? null,
+        graph: input.graph ?? null,
       });
     }
 
@@ -498,17 +511,164 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       }
     }
 
+    // ── 跨算法协同协议：roots / settled / budget（v2.2） ──────────────
+    // 形状校验在 contract/protocols.mjs；持久化在 ports.protocols（默认走 state 的 cap: 空间）。
+    // 这里只提供统一的读写入口与结构化结果；何时写、何时读是算法/宿主策略。
+    function protocolStore() {
+      const port = basePorts.protocols;
+      return port && typeof port.get === "function" && typeof port.set === "function" ? port : null;
+    }
+
+    /** 读取某归属方的协议预算（compact / memory）；没有/非法/读失败都当作“不设上限”。 */
+    function protocolBudgetCap(owner) {
+      const port = protocolStore();
+      if (!port) return null;
+      try {
+        const value = port.get("budget", owner);
+        if (!value) return null;
+        const check = validateProtocol("budget", value);
+        return check.ok && Number.isInteger(value.stepCapTokens) && value.stepCapTokens > 0 ? value.stepCapTokens : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function protocolRead(kind, key = null) {
+      const port = protocolStore();
+      if (!port) return { ok: false, error: "no-protocol-port" };
+      let value;
+      try {
+        value = port.get(kind, key);
+      } catch (error) {
+        basePorts.logger.warn(`protocols get ${kind} failed`, { error: String(error?.message ?? error) });
+        return { ok: false, error: "read-failed" };
+      }
+      if (value === null || value === undefined) return { ok: true, value: null };
+      const check = validateProtocol(kind, value);
+      if (!check.ok) return { ok: false, error: "invalid", errors: check.errors };
+      return { ok: true, value };
+    }
+
+    function protocolWrite(kind, value) {
+      const check = validateProtocol(kind, value);
+      if (!check.ok) return { ok: false, error: "invalid", errors: check.errors };
+      const port = protocolStore();
+      if (!port) return { ok: false, error: "no-protocol-port" };
+      let saved;
+      try {
+        saved = port.set(kind, value);
+      } catch (error) {
+        basePorts.logger.warn(`protocols set ${kind} failed`, { error: String(error?.message ?? error) });
+        saved = false;
+      }
+      if (saved === false || saved === null || saved === undefined) {
+        return { ok: false, error: "write-failed", errors: [{ path: "", code: "storage/write-failed", message: `protocol ${kind} could not be saved` }] };
+      }
+      return { ok: true, [kind]: value };
+    }
+
+    function protocolList(kind) {
+      const port = protocolStore();
+      if (!port || typeof port.list !== "function") return { ok: false, error: "no-protocol-port" };
+      let raw;
+      try {
+        raw = port.list(kind);
+      } catch (error) {
+        basePorts.logger.warn(`protocols list ${kind} failed`, { error: String(error?.message ?? error) });
+        return { ok: false, error: "read-failed" };
+      }
+      const list = Array.isArray(raw) ? raw : [];
+      for (const item of list) {
+        const check = validateProtocol(kind, item);
+        if (!check.ok) return { ok: false, error: "invalid", errors: check.errors };
+      }
+      return { ok: true, [kind]: list };
+    }
+
+    function makeProtocol(kind, input) {
+      try {
+        if (kind === "roots") return makeRoots(input, { now: basePorts.clock.now() });
+        if (kind === "settled") return makeSettled(input, { now: basePorts.clock.now() });
+        if (kind === "budget") return makeBudget(input, { now: basePorts.clock.now() });
+      } catch (error) {
+        return { __error: { ok: false, error: "invalid", errors: [{ path: String(error?.path ?? ""), code: String(error?.code ?? "contract/unknown-shape"), message: String(error?.message ?? error) }] } };
+      }
+      return { __error: { ok: false, error: "unknown-kind" } };
+    }
+
+    const protocols = Object.freeze({
+      roots: Object.freeze({
+        get() {
+          const read = protocolRead("roots");
+          if (!read.ok) return read;
+          return { ok: true, roots: read.value };
+        },
+        set(input = {}) {
+          const built = makeProtocol("roots", input);
+          if (built?.__error) return built.__error;
+          return protocolWrite("roots", built);
+        },
+      }),
+      settled: Object.freeze({
+        get(edgeId) {
+          if (typeof edgeId !== "string" || edgeId === "") {
+            return { ok: false, error: "invalid", errors: [{ path: "edgeId", code: "settled/edgeId", message: "edgeId must be a non-empty string" }] };
+          }
+          const read = protocolRead("settled", edgeId);
+          if (!read.ok) return read;
+          return { ok: true, settled: read.value };
+        },
+        list() {
+          return protocolList("settled");
+        },
+        set(input = {}) {
+          const built = makeProtocol("settled", input);
+          if (built?.__error) return built.__error;
+          return protocolWrite("settled", built);
+        },
+      }),
+      budget: Object.freeze({
+        get(owner) {
+          if (typeof owner !== "string" || owner === "") {
+            return { ok: false, error: "invalid", errors: [{ path: "owner", code: "budget/owner", message: "owner must be a non-empty string" }] };
+          }
+          const read = protocolRead("budget", owner);
+          if (!read.ok) return read;
+          return { ok: true, budget: read.value };
+        },
+        list() {
+          return protocolList("budget");
+        },
+        set(input = {}) {
+          const built = makeProtocol("budget", input);
+          if (built?.__error) return built.__error;
+          return protocolWrite("budget", built);
+        },
+      }),
+    });
+
     // ── 步前流水线：压缩一步 → 压缩重注入 → 记忆召回 → 记忆注入 → 合并 ──
     async function beforeStep(input = {}) {
       if (disposed) return { ok: false, error: "session disposed" };
       const compression = await compressionBeforeStep(input);
-      const compressionInjections = compression?.ok ? await compressionReinject({ events: input.events, compression, budgetTokens: input.reinjectBudgetTokens ?? null }) : { injections: [], dropped: [], errors: [] };
+      // budget 协议（v2.2）：显式入参优先，否则用 owner=compact/memory 的协议预算作为各自注入上限；
+      // 两侧都还没有协议预算时保持旧行为（不设限），最终仍由 injectionBudgetTokens 做总预算截断。
+      const reinjectBudget = input.reinjectBudgetTokens ?? protocolBudgetCap("compact");
+      const recallBudget = input.recallBudgetTokens ?? protocolBudgetCap("memory");
+      const compressionInjections = compression?.ok ? await compressionReinject({ events: input.events, compression, budgetTokens: reinjectBudget }) : { injections: [], dropped: [], errors: [] };
       let recall = null;
       let memoryInjections = { injections: [], dropped: [], errors: [] };
       if (typeof input.query === "string" && input.query.trim() !== "") {
-        recall = await memoryRecall({ query: input.query, claims: input.claims, policy: input.recallPolicy, scopeKey: input.scopeKey });
+        recall = await memoryRecall({
+          query: input.query,
+          claims: input.claims,
+          policy: input.recallPolicy,
+          scopeKey: input.scopeKey,
+          claimValidity: input.claimValidity,
+          graph: input.graph,
+        });
         if (recall?.ok && Array.isArray(recall.hits) && recall.hits.length > 0) {
-          memoryInjections = await memoryInject(recall, { query: input.query, scopeKey: input.scopeKey, priority: input.recallPriority, budgetTokens: input.recallBudgetTokens ?? null });
+          memoryInjections = await memoryInject(recall, { query: input.query, scopeKey: input.scopeKey, priority: input.recallPriority, budgetTokens: recallBudget });
         }
       }
       const allRaw = [...(compressionInjections.injections ?? []), ...(memoryInjections.injections ?? [])];
@@ -594,6 +754,7 @@ export function createSessionRuntime({ registry, config = null, ports = null, en
       engine,
       compression,
       memory,
+      protocols,
       snapshot,
       observe,
       beforeStep,

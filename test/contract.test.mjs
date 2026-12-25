@@ -30,8 +30,18 @@ const claims = () => [
 const memSample = () => ({ claims: claims(), query: "download failed", scopeKey: "w:e:/a", budgetTokens: 300, limit: 5 });
 
 test("内置算法已按 v1.3 契约注册：描述符冻结、声明 deterministic/usesModel、默认选择就是它", () => {
-  assert.deepEqual(REGISTRY.ids("compression"), ["failure-first-extractive", "user-constraint-first"]);
-  assert.deepEqual(REGISTRY.ids("memory"), ["lexical-claim-recall", "rule-recency-recall"]);
+  assert.deepEqual(REGISTRY.ids("compression"), [
+    "failure-first-extractive",
+    "goal-and-recent-decisions",
+    "goal-failure-constraint",
+    "user-constraint-first",
+  ]);
+  assert.deepEqual(REGISTRY.ids("memory"), [
+    "lexical-claim-recall",
+    "lexical-graph-recall",
+    "multi-evidence-recall",
+    "rule-recency-recall",
+  ]);
   assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }); // v1.8 默认选内置 UCE
   assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "failure-first-extractive"));
   assert.equal(DEFAULT_MEMORY.deterministic, true);
@@ -178,7 +188,13 @@ test("第三个算法可按同一契约注册并被用户选中（机制存在�
       return { ...full, items: user ? [user] : [], dropped: { failures: full.items.filter((i) => i.role === "failure").map((i) => i.seq), users: [] }, tokensEstimate: 1 };
     },
   });
-  assert.deepEqual(reg.ids("compression").sort(), ["failure-first-extractive", "keep-first-line", "user-constraint-first"]);
+  assert.deepEqual(reg.ids("compression").sort(), [
+    "failure-first-extractive",
+    "goal-and-recent-decisions",
+    "goal-failure-constraint",
+    "keep-first-line",
+    "user-constraint-first",
+  ]);
   assert.deepEqual({ ...defaultSelection(reg) }, { ...DEFAULT_SELECTION }, "加了一个也不改默认");
   const chosen = resolveSelection({ compression: "keep-first-line", memory: "lexical-claim-recall" }, reg);
   assert.equal(chosen.compression.id, "keep-first-line");

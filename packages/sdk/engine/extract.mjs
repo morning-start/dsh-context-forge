@@ -17,11 +17,11 @@ export function episodeIdForSession(sessionId) {
 
 /**
  * @param {{provider:any, events?:any[], episode:string, scopeKey:string, limit?:number,
- *          settings?:object, now?:number}} input
+ *          settings?:object, now?:number, model?:any}} input
  * @returns {Promise<{ok:boolean, provider:string|null, episode:string|null, scopeKey:string|null, limit:number|null,
  *   claims:any[], accepted:number, errors:{code:string,path:string,message:string}[], error?:string}>}
  */
-export async function runExtraction({ provider, events = [], episode, scopeKey, limit = 12, settings = {}, now = Date.now() } = {}) {
+export async function runExtraction({ provider, events = [], episode, scopeKey, limit = 12, settings = {}, now = Date.now(), model = null } = {}) {
   const base = {
     ok: false,
     provider: provider?.id ?? null,
@@ -33,7 +33,7 @@ export async function runExtraction({ provider, events = [], episode, scopeKey, 
     errors: [],
   };
   if (!provider || typeof provider.run !== "function") return { ...base, error: "没有可用的 extraction provider" };
-  const sample = { events: Array.isArray(events) ? events : [], episode, scopeKey, limit, settings: settings ?? {}, now };
+  const sample = { events: Array.isArray(events) ? events : [], episode, scopeKey, limit, settings: settings ?? {}, now, model };
   let claims;
   try {
     claims = await provider.run(sample);

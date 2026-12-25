@@ -30,6 +30,7 @@ import { effectiveSelection } from "../contract/catalog.mjs";
 import { normalizeAlgorithmSettings } from "../contract/algorithm-settings.mjs";
 import { workspaceScopeKey } from "../contract/scope.mjs";
 import { runExtraction, episodeIdForSession } from "../engine/extract.mjs";
+import { stampClaimProvenance } from "../infra/claim-provenance.mjs";
 import { createHostPorts } from "../ports/index.mjs";
 
 export const MEMORY_AUTO_FLOW_VERSION = 1;
@@ -285,10 +286,12 @@ export function createMemoryAutoFlow({
 
     let writeRes = null;
     if (core.ok && core.claims.length > 0) {
+      const writeAt = now();
+      const claimsToWrite = stampClaimProvenance(core.claims, { algorithm: providerId, at: writeAt });
       if (typeof writeClaims === "function") {
-        writeRes = await writeClaims({ storeRoot, claims: core.claims, at: now() });
+        writeRes = await writeClaims({ storeRoot, claims: claimsToWrite, at: writeAt });
       } else if (p.store && typeof p.store.write === "function") {
-        writeRes = await p.store.write(core.claims, { at: now() });
+        writeRes = await p.store.write(claimsToWrite, { at: writeAt });
       }
     }
     const writeOk = !writeRes || writeRes.ok !== false;

@@ -18,15 +18,15 @@
 
 ```
 packages/sdk/                     @morning-start/dsh-context-forge-sdk
-├─ contract/      契约：封闭集/校验/schema/作用域/注册表/选择/一致性/自动策略/召回策略/settings schema/夹具
-├─ infra/         基础设施：路径/原子写/状态端口/claim-store/memory-store/适用条件核验/算法参数解析
+├─ contract/      契约：封闭集/校验/schema/作用域/注册表/选择/一致性/自动策略/召回策略/settings schema/夹具/协同协议
+├─ infra/         基础设施：路径/原子写/状态端口/claim-store/memory-store/适用条件与有效期核验/算法参数解析
 ├─ engine/        编排（一次动作）：surface 规划 / 压缩尝试 / 提取 / 召回
-├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / HostPorts / JobsPort（createJobBag）
+├─ ports/         端口形状 + 默认实现：Clock / Logger / State / ClaimStore / Protocol / ClaimValidity / HostPorts / JobsPort（createJobBag）
 ├─ flows/         流程（多步、有状态）：createContextForgeEngine
 │                   beforeModelStep / compressNow / recall / extract / resetSession
 │                   + createMemoryAutoFlow（preStep / compression / turnStopping / sessionEnd / agentCall / runOnce）
 │                   + lifecycle（STATE_KINDS / sessionStateFiles / resetSessionState / pruneSessionStates）
-│                   + session（openSession：SessionContext 领域服务，.compression / .memory / 生命周期 / Injection 合并）
+│                   + session（openSession：SessionContext 领域服务，.compression / .memory / .protocols / 生命周期 / Injection 合并）
 │                   + createSessionCache（宿主适配层：按 sessionId + 会话对象复用 SessionContext）
 ├─ testing/       测试支撑：conformance 重导出、fake session、fake host
 ├─ service.mjs    接入半：宿主对第三方的 `contextForge` 服务（register / unregister / list / get / ids）
@@ -46,6 +46,8 @@ packages/sdk/                     @morning-start/dsh-context-forge-sdk
 
 **`plugin/` 保留的是 DSH 适配层**：`agent/pre-step` / `agent/turn-stopping` / `agent/disposed` 的 payload
 与 `ctx` 读取、`session` surface 适配、HTTP 路由、host 工具、`/forge` 命令、DSH 默认路径探测、`client.js`。
+其中 `plugin/pre-step.mjs` 是唯一的 pre-step 入口：只调一次 `SessionContext.beforeStep`，把
+压缩重注入与记忆召回统一合并后按 placement 插入消息，不让适配层自己再维护第二条召回/压缩链。
 `algorithms/` 是内置 provider，不属于 SDK。
 
 ---
@@ -133,9 +135,15 @@ engine.resetSession({ sessionId });                                             
 | LoggerPort | `{ debug, info, warn, error }` | 静默（`createNullLogger`）；`createLogger({sink})` 可接 console |
 | StatePort | `{ load(key), save(key,value), remove?(key), keys?() }` | 内存版 `createMemoryStateStore()`；文件版 `createFileStateStore({dir, version?, migrate?})` |
 | ClaimStorePort | `{ read() → {ok,claims,total}, write(claims,{at}) → {ok,written,…}, verify?() }` | `createClaimStorePort({root})`（内置 claim store + 写锁；第三方可换成自己的存储） |
-| HostPorts | `{ clock, logger, state, store, session? }` | `createHostPorts({...})` 补齐缺省 |
+| ProtocolPort | `{ get(kind, key?), list(kind), set(kind,value) }`（kind：`roots / settled / budget`） | `createProtocolStore({state})`，值落在 StatePort 的 `cap:protocol:*` 空间；可替换为旧协议的适配器 |
+| ClaimValidityPort | `{ check(claim, ctx) → boolean | {ok?,valid?,reason?} }` | 默认由 `infra/claim-validity.mjs` 做 file-exists；commit/version 等由调用方注入 |
+| ModelPort | `{ invoke(input) → Promise<string|{text, usage?, raw?}> }` | 无默认；由宿主/独立使用者注入；`ports.model` 可为单端口，也可为 `{compression, memory}` 角色表（`modelPortFor` 取用；extraction 归 memory） |
+| EmbeddingPort | `{ embed(texts, opts?) → Promise<number[][]|{vectors}> }` | 无默认；混合检索 provider 使用 |
+| RerankPort | `{ rerank({query, documents, topK?, ...}) → Promise<{results:[{index,score}]}|Array> }` | 无默认；混合/图谱检索 provider 使用 |
+| HostPorts | `{ clock, logger, state, store, protocols?, claimValidity?, model?, embedding?, rerank?, session? }` | `createHostPorts({...})` 补齐缺省（含默认 memory protocols）；`model` 支持角色表 |
 
-流程状态键：`auto:<sessionId>`（自动压缩状态）、`recall:<sessionId>`（已注入 claimId）、`memory:<sessionId>`（自动记忆计数/游标）。
+流程状态键：`auto:<sessionId>`（自动压缩状态）、`recall:<sessionId>`（已注入 claimId）、`memory:<sessionId>`（自动记忆计数/游标）；
+跨算法协议落在 `cap:protocol:roots:all` / `cap:protocol:settled:all` / `cap:protocol:budget:all`（由 `session.protocols` 读写，`reset()` 不清）。
 宿主适配器可以把这些 key 映射回自己的文件布局（官方 `plugin/auto-hook.mjs` 就是映射到
 `<home>/context-forge/auto/<sid>.json`）。
 
@@ -171,7 +179,28 @@ engine.resetSession({ sessionId });                                             
   `agent/status` idle 转 `idle`，`agent/turn-stopping` 转 `turnEnd`，`agent/disposed` 与 `agent/created` clear 释放上下文。
   对象 provider 的命名空间状态 `cap:<kind>:<id>:<sid>:<key>` 走同一 state 端口（宿主实现于 `plugin/state-port.mjs`）。
 - **记忆注入**：`session.memory.inject(recallOutcome)` 对对象形态 provider 调它的 `inject`；对简单形态（`run`）记忆 provider
-  用 `buildRecallInjection` 渲染标准召回消息。宿主召回消息插入优先用该 Injection，provider 侧失败才回退本地渲染。
+  用 `buildRecallInjection` 渲染标准召回消息（默认 placement=`after-claimed`）。`plugin/pre-step.mjs` 调一次
+  `session.beforeStep`，把压缩重注入与记忆注入合并后的**全部** Injection 按 placement 插入 `decision.messages`；
+  provider 侧失败不会再退化成另一条独立召回链（旧的 `recall-inject` 模块保留供兼容/测试，但不再由 `index.js` 挂载）。
+- **协同协议**：`session.protocols.roots.get/set`、`session.protocols.settled.get/list/set`、`session.protocols.budget.get/list/set`
+  统一用 `contract/protocols.mjs` 的形状校验；`get` 返回 `{ok:true, <kind>}`，非法/写入失败返回结构化错误。
+  何时写 roots、何时结算由算法/宿主决定；预算一旦写入，`beforeStep` 会在未显式传
+  `reinjectBudgetTokens` / `recallBudgetTokens` 时用 `compact` / `memory` owner 的 `stepCapTokens`
+  分别限制两侧注入（总预算仍受 `injectionBudgetTokens` 截断）。
+- **claim 有效期**：`session.memory.recall({ claimValidity })` / `ports.claimValidity` 可以注入实现特定的检查函数；
+  默认仍只核 file-exists，因此旧行为不变。`infra/claim-validity.mjs#checkClaimValidity` 也把 claim 自身的
+  `validity.type:"file"` 纳入了检查；commit/version 需要调用方提供 validator，没有时按「无法核验放行」。
+- **claim 生命周期状态机**：`contract/claim-lifecycle.mjs` 提供纯规则 `supersedeClaim / invalidateClaim /
+  adjudicateClaims / transitionClaimState`（状态迁移表 + 幂等 + 非法迁移拒绝）。它只生成新的 claim 副本与
+  adjudication 记录，不碰存储；宿主/记忆 provider 负责 `putMany` 与 `verify`。本包的宿主层用
+  `plugin/memory-lifecycle.mjs` + `memory_supersede / memory_invalidate / memory_adjudicate`（及 CLI）落到
+  `claims/` 与 `adjudications/`，不物理删除旧 claim。
+- **模型 / 检索端口**：`ports.model` / `embedding` / `rerank` 是可选端口，无内置适配器；它们进入
+  `createSession(context)`，并且 `model` 会进压缩 / 提取 provider 的 `run(input)`。宿主可按角色注入
+  `ports.model = { compression, memory }`：压缩 provider 拿 compression，记忆/提取 provider 拿 memory；
+  单端口形状仍兼容（所有角色共用同一端口）。
+  `graph` 现在同时进入压缩与记忆召回（`session.memory.recall({ graph })`、`beforeStep({ graph })`），
+  供图谱感知召回 / 混合检索使用。
 - **归档 / 复位**：宿主用 DSH 的 `domain/changed`（workspace 域 `archivedSessionIds` 新增）转发到 `session.archive()`；
   归档不销毁会话、不 evict 上下文，取消归档后可再次触发。`/forge reset-session` 先备份状态文件，再走 `session.reset()`
   （引擎状态 / 对象 provider 会话 / `cap:` 命名空间状态一起清）。
@@ -190,9 +219,13 @@ engine.resetSession({ sessionId });                                             
 - DSH 适配：`plugin/auto-hook.mjs`（事件绑定）、`plugin/recall-inject.mjs`（消息注入 + 诊断文件）、
   `plugin/extract-once.mjs`（会话日志查找）、
   `plugin/lifecycle.mjs`（probeHost/probeStore/命令实现）、`plugin/api.mjs` / `route.mjs` / `commands.mjs`、
-  `plugin/status.mjs`、`plugin/session-meta.mjs`、`plugin/memory-tools.mjs`、`plugin/compress-tool.mjs`。
+  `plugin/status.mjs`、`plugin/session-meta.mjs`、`plugin/memory-tools.mjs`、`plugin/memory-lifecycle.mjs`、`plugin/compress-tool.mjs`。
 - 客户端 UI（`client.js`）、设置页、HTTP 路由、host 工具声明。
 - 某个商店 / 某个产品专属规则、模板、文案。
+- **压缩折叠策略 / checkpoint / LLM 摘要引擎**：属于算法实现（provider）本身，不是通用契约；SDK 只提供
+  `compress / shouldCompress / reinject / observe` 与生命周期入口，不规定是否分层、折叠几代、用不用 LLM。
+- **claim 生命周期的存储治理链**：SDK 提供纯状态机（`contract/claim-lifecycle.mjs`）与生命周期入口
+  （`refresh / consolidate`）与有效期端口；具体怎么存、何时自动治理、合并策略仍由记忆 provider / 宿主决定。
 
 > 说明：`contract/session-log.mjs`、`contract/scan-graphs.mjs`、`contract/classify.mjs` 带 DSH / 棋谱领域色彩，
 > 目前作为「领域基础设施」留在 contract（文件头有说明）；它们是零依赖纯函数，第三方不用也不受影响。
@@ -235,8 +268,11 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
 | kit import 闭包里没有宿主/DSH/Cordis/第三方依赖 | `test/workspace-structure.test.mjs`（全 SDK + kit 越层检查） |
 | SDK 里没有内置算法 / 内置配方 / UI | 边界测试 + 文件列表 |
 | 产品默认值可覆盖；import 无副作用；无全局单例 | `ports`/`flows` 全部参数/端口注入；`createRegistry` 每宿主自建 |
-| 结构化返回 + 原因码 + `CONTRACT_VERSION` | `contract/names.mjs` + 各 flow 返回形状 |
+| 结构化返回 + 原因码 + 闭集 | `contract/names.mjs`、`closed-set.json` + 各 flow 返回形状；只有产品包与 SDK 两个版本号 |
 | 旧导出还在 | `plugin/paths.mjs`、`auto-state.mjs`、`algorithm-settings.mjs`、`claim-store.mjs`、`claim-validity.mjs`、`memory-store.mjs`、`surface-range.mjs` 均为兼容 shim |
+| 统一注入链 | `test/pre-step.test.mjs`：压缩重注入 + 记忆召回都进 `decision.messages`；usage 缺失时召回仍可独立注入 |
+| 协同协议可生产/消费 | `test/sdk-protocols.test.mjs`：`session.protocols` 读写 roots/settled/budget + 对象 provider 可拿到协议端口 |
+| 有效期可扩展 | `test/claim-validity.test.mjs` + `test/sdk-kit.test.mjs`：file 内置，commit/version 由 `claimValidity` 注入 |
 
 ---
 
@@ -259,3 +295,17 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
 
 后续若要让第三方复用更多流程，可按同样方式把 recall 消息生成（`renderRecallText` / `buildRecallMessage`）与
 插入位置逻辑沉到 `flows`，宿主只留 payload/事件翻译与诊断文件。
+
+### v2.2 · 缺口补齐（不把算法塞进 SDK）
+
+- **统一 pre-step**：新增 `plugin/pre-step.mjs`，`index.js` 只挂这一个 pre-step 入口；它调用一次
+  `SessionContext.beforeStep`，把压缩 `reinject` 和记忆 `inject` 合并后的全部 Injection 按 placement 写入
+  `decision.messages`，同时保留 `recall-last.json` / 每会话 `last` 诊断。旧 `createAutoPreStep` 仍供手动压缩工具使用，
+  旧 `createRecallInjector` 保留为兼容/独立调用，但不再由宿主重复挂载。
+- **协同协议运行时**：`contract/protocols.mjs`（构造器 + 统一校验）与 `ports.createProtocolStore`；
+  `SessionContext.protocols` 提供 `roots / settled / budget` 的 get/list/set；对象 provider 的 `createSession(context)`
+  也能拿到 `context.protocols`。默认持久化在 StatePort 的 `cap:protocol:*`，宿主现有 state 端口直接承接。
+- **claim 有效期扩展**：`ClaimValidityPort` + `checkClaimValidity`；默认仍是 file-exists，
+  `validity.type:"file"` 在没有同名 precondition 时也会核验，commit/version 由调用方注入 validator。
+- **刻意保留在算法/产品层**：压缩折叠/checkpoint/LLM 摘要引擎，以及 claim 生命周期的自动治理策略/存储链。
+  SDK 提供 claim 的 supersede / invalidate / adjudication 纯状态机与生命周期入口，但不替实现决定何时触发或怎么写库。

@@ -89,7 +89,7 @@ function defaultApplyReplacement(session, message, opts) {
  *
  * @param {{session:any, sessionId:string, algorithm:any, events:any[], windowTokens:number,
  *          keepRecentTurns?:number, now?:()=>number, timeoutMs?:number, manual?:boolean,
- *          settings?:object, graph?:any, planReplacement?:Function, applyReplacement?:Function}} input
+ *          settings?:object, graph?:any, model?:any, planReplacement?:Function, applyReplacement?:Function}} input
  * @returns {Promise<{ok:true, digest:any, digestMessage:any, plan:any, removedTokens:number, digestTokens:number,
  *                    droppedTokens:number, elapsedMs:number, mode:string}
  *          | {ok:false, reason:string, planReason?:string|null, error?:string, elapsedMs?:number|null,
@@ -107,6 +107,7 @@ export async function attemptCompression({
   manual = false,
   settings = {},
   graph = null,
+  model = null,
   planReplacement = planSurfaceReplacement,
   applyReplacement = defaultApplyReplacement,
 } = {}) {
@@ -134,7 +135,7 @@ export async function attemptCompression({
   try {
     timed = await runWithTimeout(
       algorithm.run,
-      { events: scopedEvents, graph, episode, budgetTokens, settings: settings ?? {}, now: now(), manual },
+      { events: scopedEvents, graph, model, episode, budgetTokens, settings: settings ?? {}, now: now(), manual },
       timeoutMs,
     );
   } catch (error) {

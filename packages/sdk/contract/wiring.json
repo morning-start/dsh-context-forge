@@ -35,11 +35,11 @@
   ],
   "capability": {
     "compression": {
-      "providers": 2,
+      "providers": 4,
       "callers": 1
     },
     "memory": {
-      "providers": 2,
+      "providers": 4,
       "callers": 2
     },
     "extraction": {

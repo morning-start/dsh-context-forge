@@ -10,7 +10,7 @@
  * 与 longmemory `src/rooms/persist.mjs` 保持一致 —— 装了 longmemory 之后可以直接读同一个库（反之亦然）。
  *
  * 布局（与 longmemory 相同）：
- *   <root>/claims/<encodeId(id)>.json     一条一个文件：claim 字段 + `_store:{createdAt, updatedAt}`
+ *   <root>/claims/<encodeId(id)>.json     一条一个文件：claim 字段 + `_store:{createdAt, updatedAt, recordedBy?}`
  *   <root>/{episodes,joseki,adjudications,topics,links,threads,journal}/   空目录也建（接管时 longmemory 的 verify 期待这些目录）
  *   <root>/journal/archive.jsonl          append-only 审计（v/at/op/kind/id/path/sha256/prevSha256）
  *   <root>/manifest.json                  {version:1, schemaVersion:1, schema, user, createdAt, updatedAt,
