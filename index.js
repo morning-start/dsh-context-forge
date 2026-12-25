@@ -45,11 +45,6 @@ export const inject = ["webServer", "tools"];
 
 export function apply(ctx) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
-  const route = createRoute({ home, registry: REGISTRY, ctx });
-  const register = () => ctx.webServer.register(route);
-  if (typeof ctx.effect === "function") ctx.effect(register, "context-forge: api route");
-  else register();
-
   const memoryAuto = createMemoryAuto({ home, registry: REGISTRY });
   // v1.9.9：agent/created —— 只有 source === "clear" 会复位本会话状态（先备份）；startup/resume/compact 不动（见 lifecycle.mjs）。
   const onAgentCreated = createAgentCreatedHandler({ home });
@@ -74,6 +69,11 @@ export function apply(ctx) {
   // B1：记忆管理工具（memory_search / memory_mark）；C1：手动压缩工具（context_compress_now）。
   const memoryTools = createMemoryTools({ home });
   const compressTool = createCompressTool({ autoPreStep });
+  // HTTP API 与命令面共享同一个会话缓存（生命周期 reset-session 需要它来释放对象 provider 会话）。
+  const route = createRoute({ home, registry: REGISTRY, ctx, sessionCache });
+  const register = () => ctx.webServer.register(route);
+  if (typeof ctx.effect === "function") ctx.effect(register, "context-forge: api route");
+  else register();
 
   const registerHook = () => {
     const offs = [];

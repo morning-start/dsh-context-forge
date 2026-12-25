@@ -207,6 +207,29 @@ window.__ModuleLoader__.load({
       return "执行形态：对象会话（createSession）· 必需：" + (req.join(" / ") || "—") + " · 可选生命周期：" + (opt.join(" / ") || "—") + "（按会话对象实际实现）";
     }
 
+    function lifecycleSummaryText(report) {
+      if (!report || report.ok !== true) return "";
+      const host = report.host || {};
+      const store = report.store || {};
+      const verify = store.verify || {};
+      const features = report.features || {};
+      const problems = Array.isArray(report.config && report.config.problems) ? report.config.problems : [];
+      const mark = function (v) { return v === true ? "✓" : v === false ? "✗" : "?"; };
+      const parts = [
+        "配置：" + (problems.length > 0 ? "有 " + problems.length + " 个问题" : "正常"),
+        "记忆库：" + (store.exists ? (verify.ok ? "校验通过" : "校验失败") + "（" + (Number(verify.claims) || 0) + " 条）" : "未初始化"),
+        "主机前提：tokenMeter " + mark(host.tokenMeter) + " · hooks " + mark(host.hooks) + " · tools " + mark(host.tools),
+        "功能：压缩 " + (features.compression && features.compression.enabled ? "开" : "关") + " · 召回 " + (features.recall && features.recall.enabled ? "开" : "关") + " · 提取 " + (features.extraction && features.extraction.enabled ? "开" : "关"),
+      ];
+      if (problems.length > 0) {
+        parts.push("问题：" + problems.slice(0, 2).map(function (p) { return p.message || p.code; }).join("；"));
+      }
+      if (store.exists && verify.ok !== true && Array.isArray(verify.errors) && verify.errors.length > 0) {
+        parts.push("记忆库问题：" + verify.errors.slice(0, 2).map(function (e) { return e.message || e.code; }).join("；"));
+      }
+      return parts.join("；");
+    }
+
     /**
      * 算法卡片（v1.9.10）：整张卡可点 → 进入该算法的详情/参数页；卡片头里的 radio 单独负责「选中」。
      * customizedCount > 0 时显示「已自定义 N 项」。伪卡片（不提取）不走这里。
@@ -453,6 +476,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       // v1.9.10：{ kind, id } = 正在查看哪个算法的参数页（null = 配置总览）
       const [detail, setDetail] = React.useState(null);
+      const [lifecycle, setLifecycle] = React.useState(null);
+      const [lifecycleBusy, setLifecycleBusy] = React.useState(false);
+      const [lifecycleMsg, setLifecycleMsg] = React.useState("");
 
       const takePolicy = function (st) {
         if (!st || !st.ok) return;
@@ -564,6 +590,34 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const loadLifecycle = async function () {
+        setLifecycleBusy(true);
+        setLifecycleMsg("检查中…");
+        const reply = await callApi({ action: "lifecycle" });
+        setLifecycleBusy(false);
+        if (reply && reply.ok) {
+          setLifecycle(reply);
+          setLifecycleMsg("");
+        } else {
+          setLifecycleMsg("检查失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
+      const runInitLifecycle = async function () {
+        setLifecycleBusy(true);
+        setLifecycleMsg("初始化中…");
+        const reply = await callApi({ action: "lifecycleInit" });
+        setLifecycleBusy(false);
+        if (reply && reply.ok) {
+          setLifecycle(reply.report || null);
+          const changed = reply.changed || {};
+          const created = (Array.isArray(changed.stateDirsCreated) ? changed.stateDirsCreated.length : 0) + (changed.storeRootCreated ? 1 : 0) + (changed.manifestCreated ? 1 : 0);
+          setLifecycleMsg(created > 0 ? "初始化完成：新建 " + created + " 项" : "初始化完成：环境已是就绪状态");
+        } else {
+          setLifecycleMsg("初始化失败：" + errorText(reply, "未知错误"));
+        }
+      };
+
       const percentOf = function (ratio) {
         const n = Number(ratio);
         return Number.isFinite(n) ? Math.round(n * 100) : 35;
@@ -605,6 +659,22 @@ window.__ModuleLoader__.load({
             ),
           )
         : null;
+
+      const lifecycleSection = h(
+        "section",
+        { className: "forge-section forge-policy", key: "forge-lifecycle", "data-forge-lifecycle": "true" },
+        h("h4", { className: "forge-section-title" }, "生命周期诊断", h("span", { className: "forge-section-sub" }, "只读检查；初始化不写 claim、不改配置")),
+        h(
+          "div",
+          { className: "forge-actions" },
+          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: loadLifecycle, "data-forge-lifecycle-check": "true" }, "检查环境"),
+          h("button", { type: "button", className: "forge-btn-sm", disabled: lifecycleBusy, onClick: runInitLifecycle, "data-forge-lifecycle-init": "true" }, "初始化环境"),
+          h("span", { className: "forge-status", role: "status" }, lifecycleMsg),
+        ),
+        lifecycle
+          ? h("div", { className: "forge-hint", "data-forge-lifecycle-report": "true" }, lifecycleSummaryText(lifecycle))
+          : h("div", { className: "forge-hint" }, "点「检查环境」读取配置 / 主机前提 / 记忆库状态；不会在打开页面时自动 verify 全库。"),
+      );
 
       const sectionHint = { compression: "先选压缩：怎么压、保住什么", memory: "再选记忆：下次怎么把记下的找回来", extraction: "最后选提取（可选）：把会话事件变成要写进记忆库的 claims" };
 
@@ -708,6 +778,7 @@ window.__ModuleLoader__.load({
             h("span", { className: "forge-status", role: "status" }, status),
           ),
           policySection,
+          lifecycleSection,
           h("div", { className: "forge-foot" }, "默认 = 压缩 " + catalog.defaultSelection.compression + " / 记忆 " + catalog.defaultSelection.memory + " / 提取 " + (catalog.defaultSelection.extraction || "（不提取）") + " · 选择与各算法参数写入 context-forge.json"),
           ),
         ),
@@ -724,6 +795,7 @@ window.__ModuleLoader__.load({
       const [stateFilter, setStateFilter] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [memBusy, setMemBusy] = React.useState(false);
+      const [resetBusy, setResetBusy] = React.useState(false);
 
       const loadStatus = async function () {
         if (!sessionId) return;
@@ -780,6 +852,26 @@ window.__ModuleLoader__.load({
           setNotice("操作失败：" + errorText(reply, "未知错误"));
         }
         setMemBusy(false);
+      };
+
+      const doResetSession = async function () {
+        if (!sessionId || resetBusy) return;
+        if (typeof window !== "undefined" && typeof window.confirm === "function") {
+          const ok = window.confirm("重置本会话运行状态（自动压缩计数 / 召回去重 / 提取游标）？状态文件会先备份为 .bak-<ts>；claims、配置不会动。");
+          if (!ok) return;
+        }
+        setResetBusy(true);
+        setNotice("");
+        const reply = await callApi({ action: "lifecycleResetSession", sessionId: sessionId });
+        if (reply && reply.ok) {
+          const moved = Array.isArray(reply.moved) ? reply.moved.length : 0;
+          setNotice(moved > 0 ? "已重置本会话运行状态（备份并移走 " + moved + " 个状态文件）。" : "已重置本会话运行状态（没有状态文件需要备份）。");
+          await loadStatus();
+          await loadMemory(query, stateFilter);
+        } else {
+          setNotice("重置失败：" + errorText(reply, "未知错误"));
+        }
+        setResetBusy(false);
       };
 
       const kv = function (label, value) {
@@ -942,6 +1034,7 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "forge-view-actions" },
+            h("button", { type: "button", className: "forge-btn-sm", disabled: resetBusy, onClick: doResetSession, "data-forge-reset-session": "true" }, resetBusy ? "重置中…" : "重置本会话状态"),
             h("button", { type: "button", className: "forge-btn-sm", onClick: function () { loadStatus(); loadMemory(query, stateFilter); } }, "刷新"),
           ),
         ),

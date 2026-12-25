@@ -11,7 +11,7 @@
  * **不进入模型上下文**。宿主没有 commands 服务（无头运行）时 registerForgeCommands 直接返回 false。
  * 所有逻辑在 plugin/lifecycle.mjs —— 命令层只解析与排版；HTTP `action:"lifecycle"` 用同一份报告。
  */
-import { lifecycleReport, initLifecycle, resetSessionState, sessionGlance, pruneSessionStates } from "./lifecycle.mjs";
+import { lifecycleReport, initLifecycle, resetSessionRuntime, sessionGlance, pruneSessionStates } from "./lifecycle.mjs";
 
 export const FORGE_COMMAND_NAME = "forge";
 export const FORGE_SUBCOMMANDS = Object.freeze(["init", "status", "verify", "reset-session", "help"]);
@@ -181,30 +181,9 @@ export function createForgeCommand(deps = {}) {
         }
         // reset-session
         if (!sessionId) return { kind: "error", text: "reset-session 需要当前会话 id（没有收到 agent）。" };
-        const reset = resetSessionState({ home, sessionId, now: Date.now() });
+        const reset = resetSessionRuntime({ home, sessionId, session, sessionCache: deps.sessionCache ?? null, now: Date.now() });
         if (!reset.ok) return { kind: "error", text: `重置失败：${reset.error}` };
-        // 若该会话已有 SessionContext：走 session.reset()（清引擎状态 / 对象 provider 会话 / cap: 命名空间状态），
-        // 否则只有状态文件备份这一步（无对象 provider 实例可重置）。
-        let ctxSession = null;
-        try {
-          const cache = deps.sessionCache;
-          if (cache && typeof cache.peek === "function") {
-            ctxSession = cache.peek({ sessionId, ...(session ? { session } : {}) });
-          }
-        } catch {
-          ctxSession = null;
-        }
-        let sessionReset = null;
-        if (ctxSession && typeof ctxSession.reset === "function") {
-          try {
-            sessionReset = ctxSession.reset();
-          } catch (error) {
-            sessionReset = { error: String(error?.message ?? error) };
-          }
-        }
-        if (sessionReset && !Array.isArray(sessionReset)) {
-          return { kind: "error", text: `状态文件已处理，但会话上下文重置失败：${sessionReset.error ?? "unknown"}` };
-        }
+        const sessionReset = reset.sessionReset;
         if (reset.moved.length === 0 && !Array.isArray(sessionReset)) {
           return { kind: "success", text: `本会话（${sessionId}）没有运行状态文件，无需重置。claims / 存储 / 配置未动。` };
         }

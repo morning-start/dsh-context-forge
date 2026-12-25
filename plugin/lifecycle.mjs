@@ -259,6 +259,43 @@ export function sessionGlance(report) {
 }
 
 /**
+ * 重置本会话运行状态：先备份并移走 3 个状态文件；若该会话已有 SessionContext，再调 session.reset()
+ * （释放对象 provider 会话 / 清 cap: 命名空间状态）。命令面与 HTTP API 共用这一套语义。
+ * @param {{home:string, sessionId:string, session?:any, sessionCache?:any, now?:number}} input
+ */
+export function resetSessionRuntime({ home, sessionId, session = null, sessionCache = null, now = Date.now() } = {}) {
+  if (typeof sessionId !== "string" || sessionId === "") return { ok: false, error: "sessionId 必填" };
+  const reset = resetSessionState({ home, sessionId, now });
+  if (!reset.ok) return { ok: false, error: reset.error ?? "状态文件重置失败", moved: [] };
+  let ctxSession = null;
+  try {
+    if (sessionCache && typeof sessionCache.peek === "function") {
+      ctxSession = sessionCache.peek({ sessionId, ...(session ? { session } : {}) });
+    }
+  } catch {
+    ctxSession = null;
+  }
+  let sessionReset = null;
+  if (ctxSession && typeof ctxSession.reset === "function") {
+    try {
+      sessionReset = ctxSession.reset();
+    } catch (error) {
+      sessionReset = { error: String(error?.message ?? error) };
+    }
+  }
+  const sessionResetOk = Array.isArray(sessionReset);
+  if (sessionReset && !sessionResetOk) {
+    return {
+      ok: false,
+      error: `状态文件已处理，但会话上下文重置失败：${sessionReset.error ?? "unknown"}`,
+      moved: reset.moved,
+      sessionReset: null,
+    };
+  }
+  return { ok: true, moved: reset.moved, sessionReset: sessionResetOk ? sessionReset : null };
+}
+
+/**
  * `agent/created` 监听（v1.9.9，设计 19 阶段 2）。
  *
  * 2026-12-24 对 DSH 0.3.0-rc.4 的 asar 扫描：`SessionStartSource` 类型里声明了 `startup | resume | clear | compact`，
@@ -290,5 +327,5 @@ export function createAgentCreatedHandler({ home, now = () => Date.now() } = {})
 
 export default {
   LIFECYCLE_VERSION, readLifecycleConfig, probeHost, probeStore, lifecycleReport, initLifecycle,
-  sessionStateFiles, resetSessionState, sessionGlance, STATE_KINDS, pruneSessionStates, createAgentCreatedHandler,
+  sessionStateFiles, resetSessionState, sessionGlance, resetSessionRuntime, STATE_KINDS, pruneSessionStates, createAgentCreatedHandler,
 };

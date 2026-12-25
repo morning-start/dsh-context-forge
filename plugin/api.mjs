@@ -36,7 +36,7 @@ import { readSessionReportForId } from "./status.mjs";
 import { resolveSessionScopeKey } from "./session-meta.mjs";
 import { searchClaims, markClaimState } from "./memory-tools.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
-import { lifecycleReport } from "./lifecycle.mjs";
+import { lifecycleReport, initLifecycle, resetSessionRuntime } from "./lifecycle.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
 
@@ -94,7 +94,7 @@ function writeConfigObject(home, obj) {
  * @param {{home:string, registry:any, now?:number}} deps
  * @returns {{status:number, body:any}}
  */
-export function handleApi(input, { home, registry, ctx = null }) {
+export function handleApi(input, { home, registry, ctx = null, sessionCache = null }) {
   const action = String(input?.action ?? "state");
 
   if (action === "state") return { status: 200, body: stateResponse({ home, registry }) };
@@ -103,6 +103,27 @@ export function handleApi(input, { home, registry, ctx = null }) {
     // v1.9.8（设计 19）：只读生命周期快照 —— 与 /forge status 同一份报告（配置/主机前提/记忆库/可选本会话）。
     const sessionId = typeof input?.sessionId === "string" && input.sessionId !== "" ? input.sessionId : null;
     return { status: 200, body: lifecycleReport({ home, registry, ctx, sessionId }) };
+  }
+
+  if (action === "lifecycleInit") {
+    // 生命周期写路径（/forge init 同一套实现）：幂等建目录/补 manifest；不写 claim、不改配置。
+    try {
+      return { status: 200, body: initLifecycle({ home, registry, ctx, now: Date.now() }) };
+    } catch (error) {
+      return { status: 500, body: { ok: false, error: { code: "lifecycle/init-failed", message: String(error?.message ?? error) } } };
+    }
+  }
+
+  if (action === "lifecycleResetSession") {
+    const sessionId = typeof input?.sessionId === "string" && input.sessionId !== "" ? input.sessionId : "";
+    if (!sessionId) return { status: 400, body: { ok: false, error: { code: "lifecycle/session-required", message: "lifecycleResetSession 需要 sessionId" } } };
+    try {
+      const out = resetSessionRuntime({ home, sessionId, sessionCache, now: Date.now() });
+      if (!out.ok) return { status: 500, body: { ok: false, error: { code: "lifecycle/reset-failed", message: out.error ?? "重置失败" }, moved: out.moved ?? [] } };
+      return { status: 200, body: { ok: true, moved: out.moved, sessionReset: out.sessionReset } };
+    } catch (error) {
+      return { status: 500, body: { ok: false, error: { code: "lifecycle/reset-failed", message: String(error?.message ?? error) } } };
+    }
   }
 
   if (action === "save") {

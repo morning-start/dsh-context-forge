@@ -192,6 +192,35 @@ test("/forge reset-session：有 SessionContext 时即使没有状态文件也�
   assert.match(out.text, /清掉 1 个命名空间状态/);
 });
 
+test("API lifecycleInit / lifecycleResetSession：写路径与命令同一套语义；reset 需要 sessionId，有缓存则走 session.reset()", async () => {
+  const home = tmpHome();
+  const init = handleApi({ action: "lifecycleInit" }, { home, registry: REGISTRY });
+  assert.equal(init.status, 200);
+  assert.equal(init.body.ok, true);
+  assert.equal(fs.existsSync(path.join(home, "memory-context", "manifest.json")), true);
+  assert.ok(Array.isArray(init.body.changed.stateDirsCreated));
+
+  const missing = handleApi({ action: "lifecycleResetSession" }, { home, registry: REGISTRY });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error.code, "lifecycle/session-required");
+
+  saveAutoState(home, SID, { ...initialState(SID), autoRuns: 3 });
+  let resetCalls = 0;
+  const sessionCache = {
+    peek({ sessionId }) {
+      if (sessionId !== SID) return null;
+      return { reset() { resetCalls += 1; return ["cap:compression:acme:session-1:k"]; } };
+    },
+  };
+  const out = handleApi({ action: "lifecycleResetSession", sessionId: SID }, { home, registry: REGISTRY, sessionCache });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.moved.length, 1);
+  assert.equal(resetCalls, 1);
+  assert.deepEqual(out.body.sessionReset, ["cap:compression:acme:session-1:k"]);
+  assert.equal(fs.existsSync(autoStatePath(home, SID)), false);
+});
+
 test("registerForgeCommands：走 ctx.inject(['commands']) + effect 注册 /forge；没有 inject 的宿主返回 false 不抛", () => {
   let registered = null;
   const ctx = {
