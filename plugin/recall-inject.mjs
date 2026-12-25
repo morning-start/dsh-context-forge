@@ -112,6 +112,40 @@ function writeLastRecall(home, obj) {
   }
 }
 
+/**
+ * 把一次召回结果记进全局 `recall-last.json` 与每会话 `recall/<sid>.json` 的 `last`。
+ * 供统一的 pre-step 适配器使用；旧的 recall-inject 适配器仍保留自己的等价逻辑以保证兼容。
+ * @param {{home:string, sessionId?:string|null, outcome:any, query:string, scopeKey?:string|null,
+ *          policy?:any, elapsedMs?:number, at?:number}} input
+ */
+export function recordRecallOutcome({ home, sessionId = null, outcome, query, scopeKey = null, policy = null, elapsedMs = 0, at = Date.now() }) {
+  const hits = Array.isArray(outcome?.hits) ? outcome.hits : [];
+  const last = {
+    ok: outcome?.ok === true && hits.length > 0,
+    skipped: outcome?.skipped ?? null,
+    error: outcome?.error ?? null,
+    algorithm: outcome?.algorithm ?? null,
+    algorithmVersion: outcome?.algorithmVersion ?? null,
+    query,
+    scopeKey: scopeKey ?? null,
+    sessionId: sessionId || null,
+    totalClaims: outcome?.totalClaims ?? null,
+    candidates: outcome?.candidates ?? null,
+    hits: hits.length,
+    claimIds: hits.map((h) => String(h.claimId ?? "")),
+    tokensEstimate: Number.isFinite(outcome?.result?.tokensEstimate) ? outcome.result.tokensEstimate : 0,
+    budgetTokens: policy?.budgetTokens ?? null,
+    elapsedMs: Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0),
+    at,
+  };
+  writeLastRecall(home, last);
+  if (sessionId) {
+    const state = loadRecallState(home, sessionId);
+    saveRecallState(home, sessionId, { injected: state.injected, lastAt: at, last });
+  }
+  return last;
+}
+
 /** 一条消息的纯文本（content 是字符串或 `[{type:'text', text}]`）。 */
 function messageTextOf(message) {
   if (!message) return "";
@@ -389,4 +423,4 @@ export function createRecallInjector({ home, registry, now = () => Date.now(), r
   return onPreStep;
 }
 
-export default { createRecallInjector, recallOnce, readRecallPolicy, readLastRecall, renderRecallText, buildRecallMessage, lastUserQuery };
+export default { createRecallInjector, recallOnce, readRecallPolicy, readLastRecall, recordRecallOutcome, renderRecallText, buildRecallMessage, lastUserQuery };

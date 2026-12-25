@@ -19,6 +19,7 @@ import { readSessionLog } from "@morning-start/dsh-context-forge-sdk/contract/se
 import { readSelection } from "./auto-hook.mjs";
 import { runExtractionCore, episodeIdForSession } from "./extract-core.mjs";
 import { workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
+import { stampClaimProvenance } from "@morning-start/dsh-context-forge-sdk/infra/claim-provenance.mjs";
 import { writeClaimsToStore, memoryStoreRoot } from "./memory-store.mjs";
 import { readStateText, statePath } from "./paths.mjs";
 
@@ -129,7 +130,8 @@ export async function extractOnce({ home, sessionPrefix, scope, limit = 12, prov
   let writeError = null;
   let storeAvailable = true;
   if (write && core.ok && core.claims.length > 0) {
-    const wr = await writeClaimsToStore({ storeRoot: memoryStoreRoot(dshHome), claims: core.claims, at: now, createStore });
+    const claimsToWrite = stampClaimProvenance(core.claims, { algorithm: id, at: now });
+    const wr = await writeClaimsToStore({ storeRoot: memoryStoreRoot(dshHome), claims: claimsToWrite, at: now, createStore });
     written = Number(wr.written ?? 0);
     writeOk = wr.ok !== false;
     if (!writeOk) writeError = wr.error ?? "写库失败";

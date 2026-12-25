@@ -48,14 +48,22 @@ test("host 入口：同时在 agent/pre-step 上注册自动压缩钩子（经 c
   assert.equal(typeof handler, "function");
 });
 
-test("host 入口：注册 4 个工具 —— memory_extract_now / memory_search / memory_mark / context_compress_now", () => {
+test("host 入口：注册 7 个工具 —— memory_extract_now / memory_search / memory_mark / memory_supersede / memory_invalidate / memory_adjudicate / context_compress_now", () => {
   const names = [];
   const ctx = {
     webServer: { register: () => () => {} },
     tools: { register(tool) { names.push(tool.name); } },
   };
   apply(ctx);
-  assert.deepEqual([...names].sort(), ["context_compress_now", "memory_extract_now", "memory_mark", "memory_search"]);
+  assert.deepEqual([...names].sort(), [
+    "context_compress_now",
+    "memory_adjudicate",
+    "memory_extract_now",
+    "memory_invalidate",
+    "memory_mark",
+    "memory_search",
+    "memory_supersede",
+  ]);
 });
 
 test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（apiVersion 1 / 内置算法可见）；effect 清理调用 disposer", () => {
@@ -86,7 +94,7 @@ test("host 入口：ctx.provide('contextForge', service) 暴露 SDK 注册面（
   assert.equal(disposed, 1, "effect 清理要调用 provide 的 disposer");
 });
 
-test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/重载后 4 个工具都释放）", () => {
+test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/重载后工具都释放）", () => {
   const disposed = [];
   let cleanup = null;
   const ctx = {
@@ -97,7 +105,15 @@ test("v1.9.8：tools.register 返回的 disposer 收进 effect 清理（禁用/�
   apply(ctx);
   assert.equal(typeof cleanup, "function");
   cleanup();
-  assert.deepEqual([...disposed].sort(), ["context_compress_now", "memory_extract_now", "memory_mark", "memory_search"]);
+  assert.deepEqual([...disposed].sort(), [
+    "context_compress_now",
+    "memory_adjudicate",
+    "memory_extract_now",
+    "memory_invalidate",
+    "memory_mark",
+    "memory_search",
+    "memory_supersede",
+  ]);
 });
 
 test("v1.9.8：ctx.tools 抛 without inject 也不拖垮后面的 ctx.provide（v1.9.8 之前外层 try 把 provide 一起吞了）", () => {

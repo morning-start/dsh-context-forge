@@ -8,6 +8,7 @@
  *   state       → { ok, catalog, selection, defaultSelection, saved, lastExtraction, memoryAuto, autoPolicy, recall, lastRecall }（读盘）
  *   save        → 先 validate("selection") + resolveSelection，再原子写盘；保留其它顶层字段；返回新 state
  *   savePolicy  → A2：只改运行策略（policy: { autoPolicy?, memoryAuto?, recall? } 的 patch）；合并默认后校验、原子写盘
+ *   saveModel   → 设置页「模型配置」：只改 model（follow 默认模型 / fixed provider+model），不存 endpoint/API key
  *   reset       → A1：只清 selection（保留 memoryAuto / recall / autoPolicy 等）；没有别的字段时删文件
  *   extract     → v1.7-b：「提取一次」→ extractOnce（async；route 需 await）；state 带 lastExtraction
  *   sessionStatus / memorySearch / memoryMark → 会话视图（conversation.view）用：按 sessionId 读该会话的状态报告；
@@ -37,6 +38,7 @@ import { resolveSessionScopeKey } from "./session-meta.mjs";
 import { searchClaims, markClaimState } from "./memory-tools.mjs";
 import { CONFIG_BASENAME as PATH_CONFIG_BASENAME, configPath, legacyConfigPath, readConfigObject } from "./paths.mjs";
 import { lifecycleReport, initLifecycle, resetSessionRuntime } from "./lifecycle.mjs";
+import { readModelConfig, validateModelConfig } from "./model-config.mjs";
 
 export const CONFIG_BASENAME = PATH_CONFIG_BASENAME;
 
@@ -51,8 +53,46 @@ export function readSavedSelection(home) {
   return obj && obj.selection ? obj.selection : null;
 }
 
-/** @param {{home:string, registry:any}} deps */
-export function stateResponse({ home, registry }) {
+function serviceOfCtx(ctx, key) {
+  try {
+    if (typeof ctx?.get === "function") {
+      const value = ctx.get(key);
+      if (value) return value;
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    return ctx?.[key] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 设置页用来展示“跟随哪个默认模型 / 可选 provider”；读不到就是空，不影响 state。 */
+function modelInfoOf(ctx) {
+  const info = { providers: [], default: null };
+  try {
+    const llm = serviceOfCtx(ctx, "llm");
+    if (llm && typeof llm.listProviders === "function") {
+      const providers = llm.listProviders();
+      if (Array.isArray(providers)) info.providers = providers.map((p) => ({ id: String(p?.id ?? ""), name: String(p?.name ?? p?.id ?? "") })).filter((p) => p.id);
+    }
+  } catch {
+    /* 没有 llm 服务也可正常显示设置页 */
+  }
+  try {
+    const selector = serviceOfCtx(ctx, "agentDefaultModel");
+    const cur = selector && typeof selector.currentSelection === "function" ? selector.currentSelection() : null;
+    if (cur?.provider && cur?.model) info.default = { provider: String(cur.provider), model: String(cur.model) };
+  } catch {
+    /* ignore */
+  }
+  return info;
+}
+
+/** @param {{home:string, registry:any, ctx?:any}} deps */
+export function stateResponse({ home, registry, ctx = null }) {
   const saved = readSavedSelection(home);
   const eff = effectiveSelection(registry, saved);
   return {
@@ -68,6 +108,9 @@ export function stateResponse({ home, registry }) {
     // v1.9（自包含）：读侧召回策略（默认开 / 300 tokens / 5 条）与最近一次召回
     recall: readRecallPolicy(home),
     lastRecall: readLastRecall(home),
+    // 设置页「模型配置」：只存选择，不存 endpoint / API key
+    model: readModelConfig(() => readConfigObject(home)),
+    modelInfo: modelInfoOf(ctx),
     // v1.10：每算法可调参数的有效值（schema 默认值 ← 配置 algorithmSettings 里合法的值）
     algorithmSettings: allEffectiveAlgorithmSettings(home, registry),
   };
@@ -97,7 +140,7 @@ function writeConfigObject(home, obj) {
 export function handleApi(input, { home, registry, ctx = null, sessionCache = null }) {
   const action = String(input?.action ?? "state");
 
-  if (action === "state") return { status: 200, body: stateResponse({ home, registry }) };
+  if (action === "state") return { status: 200, body: stateResponse({ home, registry, ctx }) };
 
   if (action === "lifecycle") {
     // v1.9.8（设计 19）：只读生命周期快照 —— 与 /forge status 同一份报告（配置/主机前提/记忆库/可选本会话）。
@@ -156,7 +199,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
-    return { status: 200, body: { ...stateResponse({ home, registry }), saved: true } };
+    return { status: 200, body: { ...stateResponse({ home, registry, ctx }), saved: true } };
   }
 
   if (action === "savePolicy") {
@@ -218,7 +261,35 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
-    return { status: 200, body: stateResponse({ home, registry }) };
+    return { status: 200, body: stateResponse({ home, registry, ctx }) };
+  }
+
+  if (action === "saveModel") {
+    // 设置页「模型配置」：按压缩/记忆两个角色分别跟随默认或固定 provider/model；只改 model 字段，保留其它配置。
+    // 只提交其中一个角色时，另一个角色保留当前值（兼容部分表单）。
+    const prevForModel = readConfigObject(home) ?? {};
+    const rawModel = input?.model;
+    let candidate = rawModel;
+    if (rawModel && typeof rawModel === "object" && ("compression" in rawModel || "memory" in rawModel)) {
+      const current = readModelConfig(() => prevForModel);
+      candidate = {
+        ...current,
+        ...(rawModel.compression !== undefined ? { compression: rawModel.compression } : {}),
+        ...(rawModel.memory !== undefined ? { memory: rawModel.memory } : {}),
+      };
+    }
+    const check = validateModelConfig(candidate);
+    if (!check.ok) {
+      const first = check.errors[0];
+      return { status: 400, body: { ok: false, error: { code: first.code, path: first.path, message: first.message } } };
+    }
+    try {
+      const prev = readConfigObject(home) ?? {};
+      writeConfigObject(home, { ...prev, model: check.config });
+    } catch (error) {
+      return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
+    }
+    return { status: 200, body: stateResponse({ home, registry, ctx }) };
   }
 
   if (action === "saveAlgorithmSettings") {
@@ -269,7 +340,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
-    return { status: 200, body: stateResponse({ home, registry }) };
+    return { status: 200, body: stateResponse({ home, registry, ctx }) };
   }
 
   if (action === "resetAlgorithmSettings") {
@@ -282,7 +353,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     const prev = readConfigObject(home);
     const prevObj = isPlainObject(prev) ? prev : {};
     const savedAll = isPlainObject(prevObj.algorithmSettings) ? prevObj.algorithmSettings : null;
-    if (!savedAll) return { status: 200, body: stateResponse({ home, registry }) };
+    if (!savedAll) return { status: 200, body: stateResponse({ home, registry, ctx }) };
     const nextAll = { ...savedAll };
     if (kind === undefined && id === undefined) {
       for (const k of Object.keys(nextAll)) delete nextAll[k];
@@ -302,7 +373,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     } catch (error) {
       return { status: 500, body: { ok: false, error: { code: "storage/write-failed", message: String(error?.message ?? error) } } };
     }
-    return { status: 200, body: stateResponse({ home, registry }) };
+    return { status: 200, body: stateResponse({ home, registry, ctx }) };
   }
 
   if (action === "sessionStatus") {
@@ -389,7 +460,7 @@ export function handleApi(input, { home, registry, ctx = null, sessionCache = nu
     } catch {
       /* 删不掉就当没有保存过：下面读回默认 */
     }
-    return { status: 200, body: stateResponse({ home, registry }) };
+    return { status: 200, body: stateResponse({ home, registry, ctx }) };
   }
 
   return { status: 400, body: { ok: false, error: { code: "api/unknown-action", message: `unknown action: ${action}` } } };

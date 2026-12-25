@@ -87,7 +87,7 @@ test("recall-inject：pre-step 注入带出处的 user 消息（选 LCR，scope 
   const home = tmpHome();
   writeCfg(home, {});
   seedClaims(home, [
-    claim(),
+    claim({ _store: { recordedBy: { algorithm: "user-constraint-extractive", version: "1.0.0", at: 123 } } }),
     claim({ id: "x-bbbbbbbbbbbbbbbb", text: "别的项目规则：提交前必须跑测试。", scopeKey: "w:d:/work/other" }),
     claim({ id: "x-cccccccccccccccc", text: "提交前必须跑测试（已失效）。", state: "invalidated" }),
     claim({ id: "x-dddddddddddddddd", text: "全局：提交前必须跑测试。", scopeKey: "u:owner" }),
@@ -108,6 +108,7 @@ test("recall-inject：pre-step 注入带出处的 user 消息（选 LCR，scope 
   const text = injected.content[0].text;
   assert.match(text, /context-forge · 长期记忆召回 · lexical-claim-recall/);
   assert.match(text, /- \[rule\] 提交前必须跑测试。 — \(ep-12345678 seq 9\)/);
+  assert.match(text, /记录算法：user-constraint-extractive/, "召回行标注记录这条记忆的提取算法");
   assert.doesNotMatch(text, /别的项目规则/, "跨工作区不可见");
   assert.doesNotMatch(text, /已失效/, "invalidated 不召回");
   assert.match(text, /全局：提交前必须跑测试。/, "u: 全局对 w: 可见");

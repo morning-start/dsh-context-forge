@@ -74,6 +74,7 @@ test("自动触发：9 轮不提取；第 10 轮 turn-stopping 触发（10 轮�
   assert.equal(claim.support[0].episode, EP);
   assert.equal(claim.support[0].seq, 1);
   assert.equal(claim.scopeKey, "w:d:/work/demo", "scope 来自 session.header.cwd（与 longmemory 同规范化）");
+  assert.equal(claim._store?.recordedBy?.algorithm, "user-constraint-extractive", "写入的 claim 标注记录算法");
   const st = loadMemoryAutoState(home, SID);
   assert.deepEqual(st.sinceLast, { turns: 0, steps: 0, compressions: 0 });
   assert.equal(st.lastSeq, 1);

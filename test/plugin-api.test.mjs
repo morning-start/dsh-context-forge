@@ -184,7 +184,7 @@ test("A2 savePolicy：部分 patch 合并默认并落盘，保留 selection 与�
   assert.equal(ok.status, 200);
   assert.equal(ok.body.autoPolicy.enabled, false);
   assert.equal(ok.body.autoPolicy.timeoutMs, 15000);
-  assert.equal(ok.body.autoPolicy.maxPerSession, DEFAULT_AUTO_POLICY.maxPerSession, "缺的字段与默认合并");
+  assert.equal(ok.body.autoPolicy.keepRecentTurns, DEFAULT_AUTO_POLICY.keepRecentTurns, "缺的字段与默认合并");
   assert.equal(ok.body.memoryAuto.afterTurns, 4);
   assert.equal(ok.body.memoryAuto.afterSteps, 100);
   assert.equal(ok.body.recall.budgetTokens, 120);
@@ -208,4 +208,53 @@ test("A2 savePolicy：部分 patch 合并默认并落盘，保留 selection 与�
   const disk2 = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
   assert.equal(disk2.autoPolicy.timeoutMs, 15000, "坏请求不改盘");
   assert.equal(disk2.recall.budgetTokens, 120);
+});
+
+test("saveModel：模型配置独立落盘、保留 selection/策略；坏配置 400；state 返回模型与默认模型信息", () => {
+  const home = tmpHome();
+  handleApi({ action: "save", selection: { compression: "user-constraint-first", memory: "rule-recency-recall" } }, { home, registry: REGISTRY });
+  const initial = handleApi({ action: "state" }, { home, registry: REGISTRY });
+  assert.equal(initial.body.model.compression.mode, "follow");
+  assert.equal(initial.body.model.memory.mode, "follow");
+  assert.deepEqual(initial.body.modelInfo, { providers: [], default: null });
+
+  const bad = handleApi({ action: "saveModel", model: { mode: "fixed", provider: "", model: "", maxTokens: 1024, temperature: 0 } }, { home, registry: REGISTRY });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error.code, "model/config");
+  assert.equal(fs.existsSync(selectionPath(home)), true, "已有配置不被坏请求破坏");
+
+  const ok = handleApi({
+    action: "saveModel",
+    model: {
+      compression: { mode: "fixed", provider: "deepseek", model: "deepseek-chat", maxTokens: 2048, temperature: 0.3 },
+      memory: { mode: "fixed", provider: "deepseek", model: "deepseek-reasoner", maxTokens: 4096, temperature: 0 },
+    },
+  }, { home, registry: REGISTRY });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.model.compression, { mode: "fixed", provider: "deepseek", model: "deepseek-chat", maxTokens: 2048, temperature: 0.3 });
+  assert.deepEqual(ok.body.model.memory, { mode: "fixed", provider: "deepseek", model: "deepseek-reasoner", maxTokens: 4096, temperature: 0 });
+  assert.equal(ok.body.selection.compression, "user-constraint-first", "saveModel 不动 selection");
+  const disk = JSON.parse(fs.readFileSync(selectionPath(home), "utf8"));
+  assert.equal(disk.model.compression.model, "deepseek-chat");
+  assert.equal(disk.model.memory.model, "deepseek-reasoner");
+  assert.equal(disk.selection.memory, "rule-recency-recall");
+  // 只改一个角色时，另一个角色保持当前值
+  const partial = handleApi({
+    action: "saveModel",
+    model: { memory: { mode: "follow", provider: "", model: "", maxTokens: 1024, temperature: 0 } },
+  }, { home, registry: REGISTRY });
+  assert.equal(partial.status, 200);
+  assert.equal(partial.body.model.compression.model, "deepseek-chat");
+  assert.equal(partial.body.model.memory.mode, "follow");
+
+  const ctx = {
+    get(key) {
+      if (key === "llm") return { listProviders: () => [{ id: "dsh", name: "DSH" }] };
+      if (key === "agentDefaultModel") return { currentSelection: () => ({ provider: "dsh", model: "current" }) };
+      return null;
+    },
+  };
+  const withCtx = handleApi({ action: "state" }, { home, registry: REGISTRY, ctx });
+  assert.deepEqual(withCtx.body.modelInfo.providers, [{ id: "dsh", name: "DSH" }]);
+  assert.deepEqual(withCtx.body.modelInfo.default, { provider: "dsh", model: "current" });
 });

@@ -41,7 +41,7 @@ test("memory_search：只返回当前 scope 可见的 claims（含已失效）�
   const cwd = tmpDir("forge-cwd-");
   const scope = workspaceScopeKey(cwd);
   seed(home, [
-    claim({ id: "x-aaa0000000000001", scopeKey: scope, text: "alpha 规则一" }),
+    claim({ id: "x-aaa0000000000001", scopeKey: scope, text: "alpha 规则一", _store: { recordedBy: { algorithm: "user-constraint-extractive", version: "1.0.0", at: 123 } } }),
     claim({ id: "x-aaa0000000000002", scopeKey: scope, text: "alpha 已失效", state: "invalidated" }),
     claim({ id: "x-aaa0000000000003", scopeKey: "w:e:/work/other", text: "alpha 别的项目" }),
     claim({ id: "x-aaa0000000000004", scopeKey: "u:owner", text: "alpha 全局" }),
@@ -50,6 +50,8 @@ test("memory_search：只返回当前 scope 可见的 claims（含已失效）�
   const all = searchClaims({ home, scopeKey: scope });
   assert.equal(all.ok, true);
   assert.deepEqual(all.claims.map((c) => c.id).sort(), ["x-aaa0000000000001", "x-aaa0000000000002", "x-aaa0000000000004"], "跨 scope 不可见；失效的也能看到");
+  assert.deepEqual(all.claims.find((c) => c.id === "x-aaa0000000000001").recordedBy, { algorithm: "user-constraint-extractive", version: "1.0.0", at: 123 });
+  assert.equal(all.claims.find((c) => c.id === "x-aaa0000000000002").recordedBy, null, "旧 claim 没有溯源时为 null");
   assert.ok(all.claims.find((c) => c.id === "x-aaa0000000000002").state === "invalidated");
 
   const onlyInvalid = searchClaims({ home, scopeKey: scope, state: "invalidated" });
@@ -116,13 +118,13 @@ test("memory_mark：改 state 落盘并 verify；不可见/不存在/非法 stat
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test("memory 工具：memory_search / memory_mark 用 exec.agent.session.header.cwd 取 scope；无 cwd 报 memory/no-scope", async () => {
+test("memory 工具：memory_search / memory_mark / lifecycle 工具用 exec.agent.session.header.cwd 取 scope；无 cwd 报 memory/no-scope", async () => {
   const home = tmpDir("forge-mt-");
   const cwd = tmpDir("forge-cwd-");
   const scope = workspaceScopeKey(cwd);
   seed(home, [claim({ id: "x-ccc0000000000001", scopeKey: scope, text: "工具可见规则" })]);
   const tools = createMemoryTools({ home });
-  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark"]);
+  assert.deepEqual(tools.map((t) => t.name), ["memory_search", "memory_mark", "memory_supersede", "memory_invalidate", "memory_adjudicate"]);
   const exec = { agent: { id: SID, session: { header: { cwd } } } };
   const found = await tools[0].execute({ query: "工具可见" }, exec);
   assert.equal(found.ok, true);

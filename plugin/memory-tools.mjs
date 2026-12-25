@@ -15,8 +15,10 @@
  */
 import { CLAIM_STATES } from "@morning-start/dsh-context-forge-sdk/contract/names.mjs";
 import { isScopeVisible, workspaceScopeKey } from "@morning-start/dsh-context-forge-sdk/contract/scope.mjs";
+import { recordedByOf } from "@morning-start/dsh-context-forge-sdk/infra/claim-provenance.mjs";
 import { createClaimStore, readClaimsFromStore } from "./claim-store.mjs";
 import { memoryStoreRoot, withStoreLock } from "./memory-store.mjs";
+import { supersedeClaim, invalidateClaim, adjudicateClaims } from "./memory-lifecycle.mjs";
 
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
@@ -77,6 +79,7 @@ export function searchClaims({ home, scopeKey, query = "", limit = DEFAULT_LIMIT
       text: c.text ?? "",
       scopeKey: c.scopeKey,
       cite: citeOf(c),
+      recordedBy: recordedByOf(c),
       updatedAt: Number.isFinite(Number(c?._store?.updatedAt)) ? Number(c._store.updatedAt) : null,
     })),
   };
@@ -153,7 +156,7 @@ const textOutput = {
 export function createMemoryTools({ home } = {}) {
   const memorySearch = {
     name: "memory_search",
-    description: "查看/搜索当前工作区能看到的长期记忆（claims）：传 query 按文本词面过滤（空=列出最近的）；返回 id / kind / state / text / scopeKey / 出处（cite）。管理用——含已失效的记忆（看 state）。",
+    description: "查看/搜索当前工作区能看到的长期记忆（claims）：传 query 按文本词面过滤（空=列出最近的）；返回 id / kind / state / text / scopeKey / 出处（cite） / 记录算法（recordedBy，旧记忆可能为 null）。管理用——含已失效的记忆（看 state）。",
     parameters: {
       type: "object",
       properties: {
@@ -218,7 +221,111 @@ export function createMemoryTools({ home } = {}) {
     },
   };
 
-  return [memorySearch, memoryMark];
+  const memorySupersede = {
+    name: "memory_supersede",
+    description: "用一条新的、已存在的 claim 替代旧 claim：旧 claim 置 invalidated 并记 supersededBy / 时间 / 原因；不物理删除。两条 claim 都必须在当前可见 scope。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "要被替代的旧 claim id" },
+        by: { type: "string", description: "替代它的新 claim id（必须已存在）" },
+        reason: { type: "string", description: "可选：为什么替代" },
+      },
+      required: ["id", "by"],
+      additionalProperties: false,
+    },
+    output: { schema: { type: "object" }, ...textOutput },
+    isConcurrencySafe: () => false,
+    execute: async (args, exec) => {
+      try {
+        const scopeKey = scopeOfExec(exec);
+        if (!scopeKey) return { ok: false, error: { code: "memory/no-scope", message: "当前会话没有 cwd，无法确定工作区" } };
+        return await supersedeClaim({
+          home,
+          scopeKey,
+          id: args?.id,
+          by: args?.by,
+          reason: typeof args?.reason === "string" ? args.reason : null,
+          now: Date.now(),
+        });
+      } catch (error) {
+        return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
+      }
+    },
+  };
+
+  const memoryInvalidate = {
+    name: "memory_invalidate",
+    description: "把当前工作区可见的一条 claim 置 invalidated（无替代者），记原因/时间；不物理删除，之后可由裁决或 memory_mark 恢复。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "要失效的 claim id" },
+        reason: { type: "string", description: "可选：为什么失效" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    output: { schema: { type: "object" }, ...textOutput },
+    isConcurrencySafe: () => false,
+    execute: async (args, exec) => {
+      try {
+        const scopeKey = scopeOfExec(exec);
+        if (!scopeKey) return { ok: false, error: { code: "memory/no-scope", message: "当前会话没有 cwd，无法确定工作区" } };
+        return await invalidateClaim({
+          home,
+          scopeKey,
+          id: args?.id,
+          reason: typeof args?.reason === "string" ? args.reason : null,
+          now: Date.now(),
+        });
+      } catch (error) {
+        return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
+      }
+    },
+  };
+
+  const memoryAdjudicate = {
+    name: "memory_adjudicate",
+    description: "对一组冲突 claim 裁决：winner 恢复/置为 winnerState（默认 observed），loser 置 loserState（默认 invalidated），并写一条 adjudications 记录。所有 claim 都必须在当前可见 scope。",
+    parameters: {
+      type: "object",
+      properties: {
+        claimIds: { type: "array", items: { type: "string" }, description: "参与裁决的 claim id（至少两条，包含 winnerId）" },
+        winnerId: { type: "string", description: "胜出的 claim id" },
+        loserIds: { type: "array", items: { type: "string" }, description: "可选：显式指定败方；省略时 claimIds 里除 winnerId 外都是败方" },
+        winnerState: { type: "string", description: "可选：胜者状态，默认 observed（observed | candidate | semantic）" },
+        loserState: { type: "string", description: "可选：败者状态，默认 invalidated（invalidated | stale | disputed）" },
+        reason: { type: "string", description: "可选：裁决理由" },
+      },
+      required: ["claimIds", "winnerId"],
+      additionalProperties: false,
+    },
+    output: { schema: { type: "object" }, ...textOutput },
+    isConcurrencySafe: () => false,
+    execute: async (args, exec) => {
+      try {
+        const scopeKey = scopeOfExec(exec);
+        if (!scopeKey) return { ok: false, error: { code: "memory/no-scope", message: "当前会话没有 cwd，无法确定工作区" } };
+        return await adjudicateClaims({
+          home,
+          scopeKey,
+          claimIds: args?.claimIds,
+          winnerId: args?.winnerId,
+          loserIds: args?.loserIds,
+          winnerState: typeof args?.winnerState === "string" ? args.winnerState : null,
+          loserState: typeof args?.loserState === "string" ? args.loserState : "invalidated",
+          reason: typeof args?.reason === "string" ? args.reason : null,
+          now: Date.now(),
+        });
+      } catch (error) {
+        return { ok: false, error: { code: "memory/write-failed", message: String(error?.message ?? error) } };
+      }
+    },
+  };
+
+  return [memorySearch, memoryMark, memorySupersede, memoryInvalidate, memoryAdjudicate];
 }
 
-export default { createMemoryTools, searchClaims, markClaimState };
+export { supersedeClaim, invalidateClaim, adjudicateClaims };
+export default { createMemoryTools, searchClaims, markClaimState, supersedeClaim, invalidateClaim, adjudicateClaims };

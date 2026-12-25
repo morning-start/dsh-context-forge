@@ -24,13 +24,14 @@ import { REGISTRY } from "./algorithms/index.mjs";
 import { createRoute } from "./plugin/route.mjs";
 import { createAutoPreStep } from "./plugin/auto-hook.mjs";
 import { createMemoryAuto } from "./plugin/memory-auto.mjs";
-import { createRecallInjector } from "./plugin/recall-inject.mjs";
+import { createPreStep } from "./plugin/pre-step.mjs";
 import { createMemoryTools } from "./plugin/memory-tools.mjs";
 import { createCompressTool } from "./plugin/compress-tool.mjs";
 import { registerForgeCommands } from "./plugin/commands.mjs";
 import { createAgentCreatedHandler } from "./plugin/lifecycle.mjs";
 import { createHostStatePort } from "./plugin/state-port.mjs";
 import { createArchiveSignalHandler } from "./plugin/archive-signal.mjs";
+import { createHostModelPorts } from "./plugin/model-port.mjs";
 import { readConfigObject } from "./plugin/paths.mjs";
 import { readSessionGraph } from "./plugin/compress-core.mjs";
 import { readClaimsFromStore } from "./plugin/claim-store.mjs";
@@ -51,21 +52,26 @@ export function apply(ctx) {
   // 共享的领域服务运行时 + 每会话缓存：compression / recall / 观察 / 生命周期都走同一个 SessionContext。
   // 状态仍落在宿主既有文件布局（plugin/state-port.mjs 分发 auto:/recall:/memory: + cap: 命名空间）。
   const hostState = createHostStatePort({ home });
+  // 模型端口：读 DSH 的 llm / agentDefaultModel；设置页的「模型配置」按压缩/记忆两个角色决定跟随默认还是固定。
+  const modelPorts = createHostModelPorts({ ctx, readConfig: () => readConfigObject(home) });
   const sessionRuntime = createSessionRuntime({
     registry: REGISTRY,
     config: () => readConfigObject(home) ?? {},
     ports: {
       state: hostState,
       store: { read: () => readClaimsFromStore(memoryStoreRoot(home)) },
+      model: modelPorts,
     },
     engineOptions: { readGraph: (sessionId) => readSessionGraph(home, sessionId) },
   });
   const sessionCache = createSessionCache(sessionRuntime);
   const onArchiveSignal = createArchiveSignalHandler({ sessionCache });
-  const recallInjector = createRecallInjector({ home, registry: REGISTRY, sessionCache });
   const providerService = createProviderService({ registry: REGISTRY });
   // agent/pre-step：一步自动压缩（默认开；策略 enabled=false 时只做 next() 透传；usage 读不到也不压）。
   const autoPreStep = createAutoPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid), sessionCache });
+  // v2.2：唯一的 pre-step 入口 —— 用 SessionContext 的完整流水线（压缩 → 重注入 → 召回 → 记忆注入 → 合并）
+  // 并把所有 Injection 按 placement 插入 decision.messages；autoPreStep 只保留给手动压缩工具用。
+  const preStep = createPreStep({ home, registry: REGISTRY, ctx, onCompressed: (sid) => memoryAuto.onCompression(sid), sessionCache });
   // B1：记忆管理工具（memory_search / memory_mark）；C1：手动压缩工具（context_compress_now）。
   const memoryTools = createMemoryTools({ home });
   const compressTool = createCompressTool({ autoPreStep });
@@ -140,9 +146,8 @@ export function apply(ctx) {
             /* 单个事件挂不上不影响其它 */
           }
         };
-        attach("agent/pre-step", autoPreStep);
+        attach("agent/pre-step", preStep);
         attach("agent/pre-step", memoryAuto.onPreStep);
-        attach("agent/pre-step", recallInjector);
         attach("agent/turn-stopping", memoryAuto.onTurnStopping);
         attach("agent/turn-stopping", onTurnStopping);
         attach("agent/disposed", memoryAuto.onSessionEnd);
@@ -180,7 +185,7 @@ export function apply(ctx) {
     }
     return () => {
       try { autoPreStep.dispose?.(); } catch { /* ignore */ }
-      try { recallInjector.dispose?.(); } catch { /* ignore */ }
+      try { preStep.dispose?.(); } catch { /* ignore */ }
       try { sessionCache.dispose(); } catch { /* ignore */ }
       for (const off of offs) {
         try { off(); } catch { /* ignore */ }
