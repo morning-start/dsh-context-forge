@@ -10,16 +10,20 @@
  *   pairedWith —— 若与另一类的某个算法**成套匹配**，写对方的 id（设置页据此显示"推荐搭配"）；
  *                 普通算法不写这个字段，设置页就不会给它挂推荐。
  *
- * 今天内置四个：压缩 = failure-first-extractive（FFE，与 LCR 成套）+ user-constraint-first（UCF，独立）；
- *              记忆 = lexical-claim-recall（LCR，与 FFE 成套）+ rule-recency-recall（RPR，独立）。
+ * 内置八个：压缩 = FFE（与 LCR 成套）/ UCF / GFC（目标+失败+约束，与 ECR 成套）/ GRD（目标+最近决定）；
+ *          记忆 = LCR（与 FFE 成套）/ RPR / GAR（图锚定）/ ECR（多证据共识，与 GFC 成套）。
  */
 import { defineCompressionAlgorithm, defineMemoryAlgorithm, defineExtractionAlgorithm } from "@morning-start/dsh-context-forge-sdk/contract/provider.mjs";
 import { createRegistry } from "@morning-start/dsh-context-forge-sdk/contract/registry.mjs";
 import { defaultSelection } from "@morning-start/dsh-context-forge-sdk/contract/selection.mjs";
 import * as compressionFailureFirst from "./compression-failure-first.mjs";
 import * as compressionUserFirst from "./compression-user-constraint-first.mjs";
+import * as compressionGoalFailure from "./compression-goal-failure-constraint.mjs";
+import * as compressionGoalDecisions from "./compression-goal-recent-decisions.mjs";
 import * as memoryLexical from "./memory-lexical.mjs";
 import * as memoryRuleRecency from "./memory-rule-recency.mjs";
+import * as memoryGraphAnchored from "./memory-graph-anchored.mjs";
+import * as memoryEvidenceConsensus from "./memory-evidence-consensus.mjs";
 import * as extractionConstraint from "./extraction-constraint.mjs";
 
 /** @type {readonly any[]} */
@@ -54,6 +58,37 @@ export const BUILTIN = Object.freeze({
       settings: compressionUserFirst.SETTINGS,
       run: compressionUserFirst.compressUserConstraintFirst,
     }),
+    defineCompressionAlgorithm({
+      id: "goal-failure-constraint",
+      version: compressionGoalFailure.version,
+      title: "目标+失败+约束（GFC）",
+      summary: "先保最初目标，再保错误行，再保最近用户补充；三类都按逐字抽取装入同一份预算。",
+      description: "适合长任务：代理容易忘记最早目标，也容易忽略后来补充的约束。GFC 把 initial-goal、失败原文和最近用户消息放在一起，不调用模型；每一项仍是事件原文的逐字前缀。",
+      bestFor: ["长任务目标容易丢", "失败多且约束多", "需要逐字出处"],
+      pairedWith: "multi-evidence-recall",
+      deterministic: true,
+      usesModel: false,
+      lossless: false,
+      guarantees: ["failure", "user"],
+      settings: compressionGoalFailure.SETTINGS,
+      run: compressionGoalFailure.compressGoalFailureConstraint,
+      createSession: compressionGoalFailure.createGoalFailureSession,
+    }),
+    defineCompressionAlgorithm({
+      id: "goal-and-recent-decisions",
+      version: compressionGoalDecisions.version,
+      title: "目标+最近决定（GRD）",
+      summary: "保最早一条真人目标，再保最近几条助手消息的原文前缀；适合恢复现场，不保留失败行。",
+      description: "适合需要快速接上上次结论的会话：只保留最初目标和最近 assistant/message（role=decision），不会被失败输出刷满；没有失败行保留，失败优先请选 FFE/GFC。",
+      bestFor: ["接上上次结论", "只关心目标与最近助手输出", "不想被失败输出刷屏"],
+      deterministic: true,
+      usesModel: false,
+      lossless: false,
+      guarantees: ["user"],
+      settings: compressionGoalDecisions.SETTINGS,
+      run: compressionGoalDecisions.compressGoalRecentDecisions,
+      createSession: compressionGoalDecisions.createGoalRecentDecisionsSession,
+    }),
   ]),
   memory: Object.freeze([
     defineMemoryAlgorithm({
@@ -80,6 +115,32 @@ export const BUILTIN = Object.freeze({
       usesModel: false,
       settings: memoryRuleRecency.SETTINGS,
       run: memoryRuleRecency.recallRuleRecency,
+    }),
+    defineMemoryAlgorithm({
+      id: "lexical-graph-recall",
+      version: memoryGraphAnchored.version,
+      title: "图锚定词面召回（LGR）",
+      summary: "词面命中之外，优先当前图里仍挂着的出处（support 的 edgeId/nodeId）；没有图时退化为词面召回。",
+      description: "适合图还在、想让「仍挂在当前图上的证据」优先被找回来的会话。用 edgeId/nodeId 做锚定加权；不跨 work scope、不召回失效状态。",
+      bestFor: ["按关键词找当前图上的证据", "失败/节点仍存在时优先召回", "要求带出处"],
+      deterministic: true,
+      usesModel: false,
+      settings: memoryGraphAnchored.SETTINGS,
+      run: memoryGraphAnchored.recallGraphAnchored,
+      createSession: memoryGraphAnchored.createGraphAnchoredSession,
+    }),
+    defineMemoryAlgorithm({
+      id: "multi-evidence-recall",
+      version: memoryEvidenceConsensus.version,
+      title: "多证据共识召回（MER）",
+      summary: "词面命中后，额外按 support 条数和 semantic 状态加权；多条出处 / 已被提升为 semantic 的记忆更靠前。",
+      description: "适合记忆库里同一条结论有多条出处、或经过多轮确认的情况。仍要求词面命中；不召回失效状态，不跨 work scope。",
+      bestFor: ["多出处/高可信记忆", "被多轮确认过的 semantic 决定", "按关键词找结论"],
+      pairedWith: "goal-failure-constraint",
+      deterministic: true,
+      usesModel: false,
+      settings: memoryEvidenceConsensus.SETTINGS,
+      run: memoryEvidenceConsensus.recallEvidenceConsensus,
     }),
   ]),
   // v1.7-b：第三类 kind —— 记忆写侧（会话事件 → claims[]）。

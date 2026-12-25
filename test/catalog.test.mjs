@@ -13,19 +13,30 @@ test("目录：两个 section，压缩在上面、记忆在下面", () => {
   assert.equal(cat.sections[0].title, "压缩算法");
   assert.equal(cat.sections[1].title, "记忆算法");
   assert.equal(cat.sections[2].title, "记忆提取");
-  assert.deepEqual(cat.sections[0].algorithms.map((a) => a.id), ["failure-first-extractive", "user-constraint-first"]);
-  assert.deepEqual(cat.sections[1].algorithms.map((a) => a.id), ["lexical-claim-recall", "rule-recency-recall"]);
+  assert.deepEqual(cat.sections[0].algorithms.map((a) => a.id), [
+    "failure-first-extractive",
+    "goal-and-recent-decisions",
+    "goal-failure-constraint",
+    "user-constraint-first",
+  ]);
+  assert.deepEqual(cat.sections[1].algorithms.map((a) => a.id), [
+    "lexical-claim-recall",
+    "lexical-graph-recall",
+    "multi-evidence-recall",
+    "rule-recency-recall",
+  ]);
 });
 
 test("每个算法都有介绍（summary）与擅长（bestFor）；元数据齐全", () => {
   const cat = buildCatalog(REGISTRY);
+  const objectIds = new Set(["goal-failure-constraint", "goal-and-recent-decisions", "lexical-graph-recall"]);
   for (const section of cat.sections) {
     for (const a of section.algorithms) {
       assert.ok(a.title && a.summary && a.description, `${a.id} 缺 title/summary/description`);
       assert.ok(Array.isArray(a.bestFor) && a.bestFor.length > 0, `${a.id} 缺 bestFor`);
       assert.equal(typeof a.deterministic, "boolean");
       assert.equal(typeof a.usesModel, "boolean");
-      assert.equal(a.session.form, "function", "内置算法均为函数式（run）");
+      assert.equal(a.session.form, objectIds.has(a.id) ? "object" : "function", `${a.id} 的执行形态`);
     }
   }
 });
@@ -68,11 +79,11 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
   assert.equal(ghost.saved, false);
   assert.deepEqual(ghost.selection, { ...DEFAULT_SELECTION });
   const builtinCount = BUILTIN.compression.length + BUILTIN.memory.length;
-  assert.equal(builtinCount, 4);
+  assert.equal(builtinCount, 8);
 });
 import { checkCompressionConformance, checkMemoryConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
 
-test("四个内置算法都过一致性检查（新加的两个也一样）", async () => {
+test("八个内置算法都过一致性检查（新增的四个也一样）", async () => {
   const events = [
     { type: "user/message", seq: 1, time: 1, data: { content: [{ type: "text", text: "真实用户目标：不要动 app/" }], source: { kind: "user" } } },
     { type: "tool/result", seq: 2, time: 2, data: { message: { content: [{ type: "text", text: "boom\nerror: real failure\n[exit code: 1]" }] } } },
