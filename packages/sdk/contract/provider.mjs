@@ -25,6 +25,7 @@ import { validateSettingsSchema } from "./algorithm-settings.mjs";
 
 export const PROVIDER_KINDS = Object.freeze(["compression", "memory", "extraction"]);
 export const ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+export const LIFECYCLE_STAGES = Object.freeze(["experimental", "stable", "recommended", "deprecated", "retired"]);
 
 export class ContractError extends Error {
   /**
@@ -69,6 +70,32 @@ export function validateAlgorithmDescriptor(kind, def) {
   if (d.summary !== undefined && (typeof d.summary !== "string" || d.summary.trim() === "")) bad("summary", "summary must be a non-empty string when present");
   if (d.bestFor !== undefined) {
     if (!Array.isArray(d.bestFor) || d.bestFor.some((x) => typeof x !== "string" || x.trim() === "")) bad("bestFor", "bestFor must be an array of non-empty strings when present");
+  }
+  // v2.5：算法生命周期 + 领域标签（设置页用来分组、显示推荐/弃用/退役与迁移信息）。
+  if (d.lifecycle !== undefined) {
+    const lc = d.lifecycle;
+    if (typeof lc !== "object" || lc === null || Array.isArray(lc)) {
+      bad("lifecycle", "lifecycle must be an object when present");
+    } else {
+      if (!LIFECYCLE_STAGES.includes(lc.stage)) bad("lifecycle.stage", `lifecycle.stage must be one of ${LIFECYCLE_STAGES.join("|")}`);
+      if (typeof lc.since !== "string" || lc.since.trim() === "") bad("lifecycle.since", "lifecycle.since must be a non-empty string");
+      if (lc.replacedBy !== undefined && lc.replacedBy !== null && (typeof lc.replacedBy !== "string" || !ID_PATTERN.test(lc.replacedBy))) {
+        bad("lifecycle.replacedBy", "lifecycle.replacedBy must be a kebab-case id or null when present");
+      }
+      if (lc.removeAfter !== undefined && lc.removeAfter !== null && (typeof lc.removeAfter !== "string" || lc.removeAfter.trim() === "")) {
+        bad("lifecycle.removeAfter", "lifecycle.removeAfter must be a non-empty string or null when present");
+      }
+      if (lc.note !== undefined && lc.note !== null && typeof lc.note !== "string") bad("lifecycle.note", "lifecycle.note must be a string when present");
+      if (lc.stage === "deprecated" && !lc.replacedBy && !(typeof lc.note === "string" && lc.note.trim() !== "")) {
+        bad("lifecycle.replacedBy", "deprecated algorithms need replacedBy or note");
+      }
+    }
+  }
+  if (d.tags !== undefined) {
+    if (!Array.isArray(d.tags) || d.tags.some((x) => typeof x !== "string" || x.trim() === "")) bad("tags", "tags must be an array of non-empty strings when present");
+  }
+  if (d.avoidFor !== undefined) {
+    if (!Array.isArray(d.avoidFor) || d.avoidFor.some((x) => typeof x !== "string" || x.trim() === "")) bad("avoidFor", "avoidFor must be an array of non-empty strings when present");
   }
   if (d.pairedWith !== undefined && d.pairedWith !== null && (typeof d.pairedWith !== "string" || !ID_PATTERN.test(d.pairedWith))) {
     bad("pairedWith", "pairedWith must be a kebab-case id or null when present");

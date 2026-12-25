@@ -35,6 +35,7 @@ test("内置算法已按 v1.3 契约注册：描述符冻结、声明 determinis
     "goal-and-recent-decisions",
     "goal-failure-constraint",
     "hierarchical-summary",
+    "observation-masking",
     "structured-handoff",
     "tool-output-compact",
     "user-constraint-first",
@@ -46,8 +47,8 @@ test("内置算法已按 v1.3 契约注册：描述符冻结、声明 determinis
     "rule-recency-recall",
     "semantic-hybrid-recall",
   ]);
-  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }); // v1.8 默认选内置 UCE
-  assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "failure-first-extractive"));
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "goal-failure-constraint", memory: "semantic-hybrid-recall", extraction: "user-constraint-extractive" }); // v1.8 默认选内置 UCE
+  assert.equal(DEFAULT_COMPRESSION, REGISTRY.select("compression", "goal-failure-constraint"));
   assert.equal(DEFAULT_MEMORY.deterministic, true);
   assert.equal(DEFAULT_MEMORY.usesModel, false);
   assert.equal(DEFAULT_COMPRESSION.deterministic, true);
@@ -87,11 +88,11 @@ test("createRegistry：每个宿主各一个；重复注册、未知 kind、未�
   assert.equal(REGISTRY.ids("compression").includes("my-comp"), false, "注册表互不污染");
 });
 
-test("selection：形状校验 → 解析出描述符；未知 id 是 selection/unknown；默认取排序第一个", () => {
+test("selection：形状校验 → 解析出描述符；未知 id 是 selection/unknown；默认取 recommended", () => {
   assert.equal(validate("selection", { compression: "failure-first-extractive", memory: "lexical-claim-recall" }).ok, true);
   assert.equal(validate("selection", { compression: "Bad Id", memory: "lexical-claim-recall" }).errors[0].code, "selection/compression");
   assert.equal(validate("selection", { compression: "x-y" }).errors[0].code, "selection/memory");
-  const resolved = resolveSelection({ compression: "failure-first-extractive", memory: "lexical-claim-recall" }, REGISTRY);
+  const resolved = resolveSelection({ ...DEFAULT_SELECTION }, REGISTRY);
   assert.equal(resolved.compression.run, DEFAULT_COMPRESSION.run);
   assert.equal(resolved.memory.run, DEFAULT_MEMORY.run);
   assert.throws(() => resolveSelection({ compression: "nope", memory: "lexical-claim-recall" }, REGISTRY), (e) => e.code === "selection/unknown");
@@ -198,6 +199,7 @@ test("第三个算法可按同一契约注册并被用户选中（机制存在�
     "goal-failure-constraint",
     "hierarchical-summary",
     "keep-first-line",
+    "observation-masking",
     "structured-handoff",
     "tool-output-compact",
     "user-constraint-first",

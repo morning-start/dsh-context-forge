@@ -7,6 +7,7 @@
  *
  * 每个算法条目：
  *   { id, version, title, summary, description, bestFor[], deterministic, usesModel, lossless?,
+ *     lifecycle:{stage,since,replacedBy,removeAfter,note}, tags[], avoidFor[],
  *     recommendation: null | { kind, id, title, text } }
  *
  * 推荐规则（用户要求）：**只有成套匹配的才推荐** —— 即描述符里写了 `pairedWith`，且对方 kind 的注册表里
@@ -52,6 +53,17 @@ export function buildCatalog(registry, { selection = null } = {}) {
       summary: d.summary ?? "",
       description: d.description ?? "",
       bestFor: Array.isArray(d.bestFor) ? [...d.bestFor] : [],
+      lifecycle: d.lifecycle && typeof d.lifecycle === "object"
+        ? {
+            stage: d.lifecycle.stage,
+            since: d.lifecycle.since ?? null,
+            replacedBy: d.lifecycle.replacedBy ?? null,
+            removeAfter: d.lifecycle.removeAfter ?? null,
+            note: d.lifecycle.note ?? null,
+          }
+        : { stage: "stable", since: null, replacedBy: null, removeAfter: null, note: null },
+      tags: Array.isArray(d.tags) ? [...d.tags] : [],
+      avoidFor: Array.isArray(d.avoidFor) ? [...d.avoidFor] : [],
       deterministic: d.deterministic,
       usesModel: d.usesModel,
       ...(d.lossless !== undefined ? { lossless: d.lossless } : {}),
@@ -88,6 +100,33 @@ export function buildCatalog(registry, { selection = null } = {}) {
     algorithms: registry.list(kind).map((d) => describe(kind, d)),
   }));
 
+  // 当前选择如果落在 deprecated / retired 上，目录层直接给出迁移提示（UI 与 API 共用）。
+  if (selection && typeof selection === "object") {
+    for (const kind of ["compression", "memory", "extraction"]) {
+      const id = selection[kind];
+      if (typeof id !== "string" || id === "") continue;
+      const d = registry.get?.(kind, id);
+      const stage = d?.lifecycle?.stage ?? "stable";
+      if (stage === "deprecated") {
+        warnings.push({
+          code: "selection/deprecated",
+          kind,
+          id,
+          replacedBy: d?.lifecycle?.replacedBy ?? null,
+          message: `${kind} "${id}" 已弃用${d?.lifecycle?.replacedBy ? `，建议迁移到 ${d.lifecycle.replacedBy}` : ""}`,
+        });
+      } else if (stage === "retired") {
+        warnings.push({
+          code: "selection/retired",
+          kind,
+          id,
+          replacedBy: d?.lifecycle?.replacedBy ?? null,
+          message: `${kind} "${id}" 已退役${d?.lifecycle?.replacedBy ? `，请迁移到 ${d.lifecycle.replacedBy}` : ""}`,
+        });
+      }
+    }
+  }
+
   let fallback = { compression: null, memory: null };
   try {
     fallback = { ...defaultSelection(registry) };
@@ -109,8 +148,9 @@ export function buildCatalog(registry, { selection = null } = {}) {
  */
 export function effectiveSelection(registry, selection) {
   const fallback = { ...defaultSelection(registry) };
-  if (!selection) return { selection: fallback, saved: false };
-  if (!validate("selection", selection).ok) return { selection: fallback, saved: false };
+  const fallbackOut = { selection: fallback, saved: false, warnings: [] };
+  if (!selection) return fallbackOut;
+  if (!validate("selection", selection).ok) return fallbackOut;
   try {
     resolveSelection(selection, registry);
     const out = { compression: selection.compression, memory: selection.memory };
@@ -121,8 +161,27 @@ export function effectiveSelection(registry, selection) {
       // 老配置只有两字段（v1.7 之前保存的）→ 补默认的提取器（默认 UCE，自动写入开箱即用）
       out.extraction = fallback.extraction;
     }
-    return { selection: out, saved: true };
+    const warnings = [];
+    let saved = true;
+    for (const kind of ["compression", "memory", "extraction"]) {
+      const id = out[kind];
+      if (typeof id !== "string" || id === "") continue;
+      const d = registry.get?.(kind, id);
+      const stage = d?.lifecycle?.stage ?? "stable";
+      if (stage === "deprecated") {
+        warnings.push({ code: "selection/deprecated", kind, id, replacedBy: d?.lifecycle?.replacedBy ?? null, message: `${kind} "${id}" 已弃用` });
+      } else if (stage === "retired") {
+        warnings.push({ code: "selection/retired", kind, id, replacedBy: d?.lifecycle?.replacedBy ?? null, message: `${kind} "${id}" 已退役` });
+        const replacement = d?.lifecycle?.replacedBy;
+        if (typeof replacement === "string" && replacement !== "" && registry.get?.(kind, replacement)) {
+          out[kind] = replacement;
+          saved = false;
+          warnings.push({ code: "selection/migrated", kind, from: id, to: replacement, message: `${kind} "${id}" 已自动迁移到 ${replacement}` });
+        }
+      }
+    }
+    return { selection: out, saved, ...(warnings.length > 0 ? { warnings } : {}) };
   } catch {
-    return { selection: fallback, saved: false };
+    return fallbackOut;
   }
 }

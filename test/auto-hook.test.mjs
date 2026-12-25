@@ -15,11 +15,17 @@ import { renderDigestMessage, renderDigestText, digestHash } from "@morning-star
 const POLICY_ON = { ...DEFAULT_AUTO_POLICY, enabled: true };
 const SID = "session-abcdefgh-1111-2222-3333-444455556666";
 
+const AUTO_HOOK_SELECTION = {
+  compression: "failure-first-extractive",
+  memory: "lexical-claim-recall",
+  extraction: "user-constraint-extractive",
+};
+
 function homeWith(autoPolicy) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cmc-hook-"));
   fs.writeFileSync(
     path.join(home, "context-forge.json"),
-    JSON.stringify({ version: 1, selection: { ...DEFAULT_SELECTION }, ...(autoPolicy ? { autoPolicy } : {}) }, null, 2),
+    JSON.stringify({ version: 1, selection: { ...AUTO_HOOK_SELECTION }, ...(autoPolicy ? { autoPolicy } : {}) }, null, 2),
   );
   return home;
 }

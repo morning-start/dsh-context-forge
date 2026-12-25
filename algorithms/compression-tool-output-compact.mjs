@@ -56,10 +56,11 @@ function renderItems(items) {
 
 /**
  * 从一个工具输出事件里挑关键行（每条都是 normalizeText 后的原文逐字子串）。
+ * 也供 observation-masking 复用（保持两条压缩算法对「工具输出的关键行」口径一致）。
  * @param {any} ev
  * @param {{quoteChars:number, maxLines:number}} opts
  */
-function linesForEvent(ev, { quoteChars, maxLines }) {
+export function linesForEvent(ev, { quoteChars, maxLines }) {
   const raw = String(eventText(ev) ?? "");
   const rawLines = raw.split(/\r?\n/);
   const lines = rawLines

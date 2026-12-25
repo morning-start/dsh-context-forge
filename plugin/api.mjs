@@ -101,6 +101,7 @@ export function stateResponse({ home, registry, ctx = null }) {
     catalog: buildCatalog(registry, { selection: eff.selection }),
     selection: eff.selection,
     saved: eff.saved,
+    selectionWarnings: Array.isArray(eff.warnings) ? eff.warnings : [],
     lastExtraction: readLastExtraction(home),
     // v1.8：自动记忆策略（默认 10 轮 / 100 步 / 5 次压缩；配置里 memoryAuto 可改）
     memoryAuto: readMemoryPolicy(home),

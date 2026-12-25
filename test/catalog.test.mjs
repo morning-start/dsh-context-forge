@@ -18,6 +18,7 @@ test("目录：两个 section，压缩在上面、记忆在下面", () => {
     "goal-and-recent-decisions",
     "goal-failure-constraint",
     "hierarchical-summary",
+    "observation-masking",
     "structured-handoff",
     "tool-output-compact",
     "user-constraint-first",
@@ -45,14 +46,15 @@ test("每个算法都有介绍（summary）与擅长（bestFor）；元数据齐
   }
 });
 
-test("推荐只给成套匹配的：FFE ↔ LCR 互相推荐；UCF 与 RPR 是普通算法 → recommendation 为 null，只介绍擅长", () => {
+test("推荐只给成套匹配的：GFC ↔ HR 互相推荐；UCF 与 RPR 是普通算法 → recommendation 为 null，只介绍擅长", () => {
   const cat = buildCatalog(REGISTRY);
   const comp = Object.fromEntries(cat.sections[0].algorithms.map((a) => [a.id, a]));
   const mem = Object.fromEntries(cat.sections[1].algorithms.map((a) => [a.id, a]));
-  assert.equal(comp["failure-first-extractive"].recommendation.id, "lexical-claim-recall");
-  assert.equal(comp["failure-first-extractive"].recommendation.kind, "memory");
-  assert.match(comp["failure-first-extractive"].recommendation.text, /推荐搭配：.*词面召回/);
-  assert.equal(mem["lexical-claim-recall"].recommendation.id, "failure-first-extractive");
+  assert.equal(comp["goal-failure-constraint"].recommendation.id, "semantic-hybrid-recall");
+  assert.equal(comp["goal-failure-constraint"].recommendation.kind, "memory");
+  assert.match(comp["goal-failure-constraint"].recommendation.text, /推荐搭配：.*混合召回/);
+  assert.equal(mem["semantic-hybrid-recall"].recommendation.id, "goal-failure-constraint");
+  assert.equal(mem["lexical-claim-recall"].recommendation, null);
   assert.equal(comp["user-constraint-first"].recommendation, null);
   assert.equal(mem["rule-recency-recall"].recommendation, null);
   assert.ok(comp["user-constraint-first"].bestFor.length > 0, "普通算法仍要有 擅长 标签");
@@ -83,7 +85,7 @@ test("effectiveSelection：没保存 → 默认 saved:false；保存的未知 id
   assert.equal(ghost.saved, false);
   assert.deepEqual(ghost.selection, { ...DEFAULT_SELECTION });
   const builtinCount = BUILTIN.compression.length + BUILTIN.memory.length;
-  assert.equal(builtinCount, 12);
+  assert.equal(builtinCount, 13);
 });
 import { checkCompressionConformance, checkMemoryConformance } from "@morning-start/dsh-context-forge-sdk/contract/conformance.mjs";
 

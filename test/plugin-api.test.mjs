@@ -45,8 +45,9 @@ test("state：没保存过 → selection 是默认，saved:false；目录带 4 �
   assert.deepEqual(out.body.selection, { ...DEFAULT_SELECTION });
   const cat = out.body.catalog;
   assert.deepEqual(cat.sections.map((s) => s.kind), ["compression", "memory", "extraction"]);
-  const ffe = cat.sections[0].algorithms.find((a) => a.id === "failure-first-extractive");
-  assert.ok(ffe.recommendation && ffe.recommendation.id === "lexical-claim-recall");
+  const gfc = cat.sections[0].algorithms.find((a) => a.id === "goal-failure-constraint");
+  assert.equal(gfc.lifecycle.stage, "recommended");
+  assert.ok(gfc.recommendation && gfc.recommendation.id === "semantic-hybrid-recall");
   const ucf = cat.sections[0].algorithms.find((a) => a.id === "user-constraint-first");
   assert.equal(ucf.recommendation, null);
 });
@@ -60,7 +61,7 @@ test("save：合法的非默认组合写入 <home>/context-forge.json，再读�
   assert.ok(fs.existsSync(selectionPath(home)));
   const onDisk = readSavedSelection(home);
   assert.deepEqual(onDisk, { compression: "user-constraint-first", memory: "rule-recency-recall" });
-  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "failure-first-extractive", memory: "lexical-claim-recall", extraction: "user-constraint-extractive" }, "保存不改默认");
+  assert.deepEqual({ ...DEFAULT_SELECTION }, { compression: "goal-failure-constraint", memory: "semantic-hybrid-recall", extraction: "user-constraint-extractive" }, "保存不改默认");
 
   const again = handleApi({ action: "state" }, { home, registry: REGISTRY });
   assert.equal(again.body.saved, true);

@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const API = "/context-forge/api";
     const ROLE_LABELS = { goal: "目标", constraint: "约束", failure: "失败教训", unverified: "未验证", decision: "已定结论", user: "用户原话" };
+    const LIFECYCLE_ORDER = ["experimental", "stable", "recommended", "deprecated", "retired"];
+    const LIFECYCLE_LABELS = { experimental: "实验", stable: "稳定", recommended: "推荐", deprecated: "弃用", retired: "退役" };
 
     const CSS = [
       ".forge-root{color:inherit;font-size:13px;line-height:1.55}",
@@ -33,6 +35,8 @@ window.__ModuleLoader__.load({
       ".forge-group-lead{margin:0;opacity:.78}",
       ".forge-section-title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:600;margin:0;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.28)}",
       ".forge-section-sub{font-size:12px;font-weight:400;opacity:.62}",
+      ".forge-no-extraction{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:400;opacity:.85;cursor:pointer;white-space:nowrap}",
+      ".forge-no-extraction input{accent-color:#4c8bf5;margin:0}",
       ".forge-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:stretch}",
       ".forge-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid rgba(127,127,127,.3);border-radius:12px;cursor:default;transition:border-color .12s,box-shadow .12s;min-width:0}",
       ".forge-card:hover{border-color:rgba(96,148,255,.65)}",
@@ -122,6 +126,30 @@ window.__ModuleLoader__.load({
       ".forge-detail-hint{font-size:11px;opacity:.6;line-height:1.5}",
       ".forge-detail-unit{font-size:12px;opacity:.65}",
       ".forge-detail-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:2px}",
+      // v2.5：算法生命周期 / 领域标签 / 迁移提示
+      ".forge-lifecycle-badge{display:inline-block;font-size:11px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;border:1px solid rgba(127,127,127,.4);white-space:nowrap}",
+      ".forge-lifecycle-recommended{color:#2f7d4f;border-color:rgba(47,125,79,.5);background:rgba(47,125,79,.1)}",
+      ".forge-lifecycle-stable{color:#3f7fe8;border-color:rgba(76,139,245,.45);background:rgba(76,139,245,.08)}",
+      ".forge-lifecycle-experimental{color:#8b6b1f;border-color:rgba(139,107,31,.45);background:rgba(139,107,31,.08)}",
+      ".forge-lifecycle-deprecated{color:#a05a3a;border-color:rgba(160,90,58,.5);background:rgba(160,90,58,.1)}",
+      ".forge-lifecycle-retired{color:#777;border-color:rgba(127,127,127,.4);background:rgba(127,127,127,.1)}",
+      ".forge-card-deprecated{opacity:.82;border-style:dashed}",
+      ".forge-algo-groups{display:flex;flex-direction:column;gap:14px}",
+      ".forge-algo-group{display:flex;flex-direction:column;gap:8px}",
+      ".forge-algo-group-title{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;opacity:.74}",
+      ".forge-group-count{font-size:11px;font-weight:400;opacity:.6}",
+      ".forge-group-deprecated>summary{cursor:pointer;font-size:12px;opacity:.7;padding:2px 0}",
+      ".forge-migration{font-size:12px;line-height:1.55;color:#8a4b22;background:rgba(160,90,58,.1);border:1px solid rgba(160,90,58,.35);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}",
+      ".forge-migration-warn{color:#8a4b22}",
+      ".forge-tag-domain{color:#3f7fe8;border-color:rgba(76,139,245,.35);background:rgba(76,139,245,.06)}",
+      ".forge-avoidfor{font-size:12px;opacity:.78}",
+      ".forge-lifecycle-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;padding:6px 8px;border:1px solid rgba(127,127,127,.25);border-radius:8px;background:rgba(127,127,127,.04)}",
+      ".forge-lifecycle-step{opacity:.45;padding:1px 6px;border-radius:999px;white-space:nowrap}",
+      ".forge-lifecycle-step-on{opacity:1;font-weight:600;border:1px solid rgba(76,139,245,.45);background:rgba(76,139,245,.12)}",
+      ".forge-lifecycle-arrow{opacity:.3}",
+      ".forge-lifecycle-meta{font-size:11px;opacity:.62}",
+      ".forge-lifecycle-note{font-size:12px;opacity:.8}",
+      ".forge-selected-warning{font-size:12px;line-height:1.5;color:#8a4b22}",
     ].join("\n");
 
     async function callApi(payload) {
@@ -206,7 +234,14 @@ window.__ModuleLoader__.load({
       tags.push(algo.mode === "generative" ? "生成式" : "抽取式");
       if (algo.lossless === true) tags.push("无损");
       if (algo.session && algo.session.form === "object") tags.push("对象会话");
-      if (algo.recommendation) tags.push("★ 有搭配");
+      if (algo.recommendation && lifecycleStage(algo) !== "deprecated") tags.push("★ 有搭配");
+      return tags;
+    }
+
+    function cardTags(algo) {
+      const tags = Array.isArray(algo.tags) ? algo.tags.slice(0, 4) : [];
+      if (algo.recommendation && lifecycleStage(algo) !== "deprecated") tags.push("★ 有搭配");
+      if (tags.length === 0) return algoTags(algo).slice(0, 4);
       return tags;
     }
 
@@ -217,6 +252,58 @@ window.__ModuleLoader__.load({
       const req = Array.isArray(s.required) ? s.required : [];
       const opt = Array.isArray(s.optional) ? s.optional : [];
       return "执行形态：对象会话（createSession）· 必需：" + (req.join(" / ") || "—") + " · 可选生命周期：" + (opt.join(" / ") || "—") + "（按会话对象实际实现）";
+    }
+
+    function lifecycleOf(algo) {
+      const lc = algo && algo.lifecycle;
+      return lc && typeof lc === "object" ? lc : { stage: "stable" };
+    }
+
+    function lifecycleStage(algo) {
+      const stage = lifecycleOf(algo).stage;
+      return LIFECYCLE_LABELS[stage] ? stage : "stable";
+    }
+
+    function LifecycleBadge(props) {
+      const stage = lifecycleStage(props.algo);
+      const label = LIFECYCLE_LABELS[stage] || stage;
+      return h("span", {
+        className: "forge-lifecycle-badge forge-lifecycle-" + stage,
+        "data-forge-lifecycle": stage,
+        title: "生命周期：" + label,
+      }, label);
+    }
+
+    function DomainTags(props) {
+      const { algo, kind } = props;
+      const tags = Array.isArray(algo.tags) ? algo.tags : [];
+      if (tags.length === 0) return null;
+      return h(
+        "div",
+        { className: "forge-tags forge-domain-tags", "data-forge-domain-tags": kind + ":" + algo.id },
+        tags.map(function (tag) { return h("span", { key: tag, className: "forge-tag forge-tag-domain" }, tag); }),
+      );
+    }
+
+    function LifecycleSteps(props) {
+      const { algo } = props;
+      const lc = lifecycleOf(algo);
+      const current = lifecycleStage(algo);
+      return h(
+        "div",
+        { className: "forge-lifecycle-steps", "data-forge-lifecycle-steps": algo.id },
+        LIFECYCLE_ORDER.map(function (stage, index) {
+          return [
+            index > 0 ? h("span", { key: "arrow-" + stage, className: "forge-lifecycle-arrow" }, "→") : null,
+            h("span", {
+              key: stage,
+              className: "forge-lifecycle-step" + (stage === current ? " forge-lifecycle-step-on" : ""),
+              "data-forge-lifecycle-step": stage,
+            }, LIFECYCLE_LABELS[stage] || stage),
+          ];
+        }),
+        h("span", { className: "forge-lifecycle-meta" }, lc.since ? "自 " + lc.since : ""),
+      );
     }
 
     function lifecycleSummaryText(report) {
@@ -259,7 +346,7 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         {
-          className: "forge-card" + (checked ? " forge-card-on" : ""),
+          className: "forge-card" + (checked ? " forge-card-on" : "") + (lifecycleStage(algo) === "deprecated" ? " forge-card-deprecated" : ""),
         },
         h(
           "div",
@@ -290,6 +377,7 @@ window.__ModuleLoader__.load({
             }),
             h("span", { className: "forge-title" }, algo.title),
             h("span", { className: "forge-id" }, algo.id),
+            h(LifecycleBadge, { algo: algo }),
             customizedCount > 0
               ? h("span", { className: "forge-card-custom", "data-forge-customized": String(customizedCount) }, "已自定义 " + customizedCount + " 项")
               : null,
@@ -297,10 +385,14 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "forge-tags", "data-forge-tags": kind + ":" + algo.id },
-            algoTags(algo).map(function (tag) {
+            cardTags(algo).map(function (tag) {
               return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
             }),
           ),
+          lifecycleStage(algo) === "deprecated"
+            ? h("div", { className: "forge-selected-warning", "data-forge-replaced-by": lifecycleOf(algo).replacedBy || "" },
+                (lifecycleOf(algo).replacedBy ? "替代：" + lifecycleOf(algo).replacedBy : "已弃用") + (lifecycleOf(algo).removeAfter ? " · 计划退役 " + lifecycleOf(algo).removeAfter : ""))
+            : null,
         ),
         h(
           "div",
@@ -437,7 +529,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "forge-detail-head" },
-          h("h3", { className: "forge-detail-title" }, algo.title, h("span", { className: "forge-id" }, algo.id)),
+          h("h3", { className: "forge-detail-title" }, algo.title, h("span", { className: "forge-id" }, algo.id), h(LifecycleBadge, { algo: algo })),
           h(
             "div",
             { className: "forge-detail-badges forge-tags", "data-forge-detail-tags": kind + ":" + algo.id },
@@ -445,13 +537,25 @@ window.__ModuleLoader__.load({
               return h("span", { key: tag, className: "forge-tag" + (tag.indexOf("★") === 0 ? " forge-tag-rec" : "") }, tag);
             }),
           ),
+          h(DomainTags, { algo: algo, kind: kind }),
+          h(LifecycleSteps, { algo: algo }),
+          lifecycleOf(algo).replacedBy
+            ? h("div", { className: "forge-migration", "data-forge-migration": kind + ":" + algo.id },
+                h("span", { className: "forge-migration-warn" },
+                  "当前状态：" + LIFECYCLE_LABELS[lifecycleStage(algo)] + (lifecycleOf(algo).since ? "（自 " + lifecycleOf(algo).since + "）" : "") +
+                  " · 替代：" + lifecycleOf(algo).replacedBy +
+                  (lifecycleOf(algo).removeAfter ? " · 计划退役 " + lifecycleOf(algo).removeAfter : "")),
+              )
+            : null,
+          lifecycleOf(algo).note ? h("div", { className: "forge-lifecycle-note" }, "说明：" + lifecycleOf(algo).note) : null,
           h("p", { className: "forge-lead" }, algo.summary || ""),
           sessionText(algo) ? h("div", { className: "forge-session", "data-forge-session": algo.session.form }, sessionText(algo)) : null,
           algo.description ? h("p", { className: "forge-desc" }, algo.description) : null,
           algo.bestFor && algo.bestFor.length ? h("div", { className: "forge-bestfor" }, "擅长：" + algo.bestFor.join(" · ")) : null,
+          algo.avoidFor && algo.avoidFor.length ? h("div", { className: "forge-avoidfor" }, "不适合：" + algo.avoidFor.join(" · ")) : null,
           algo.guarantees && algo.guarantees.length ? h("div", { className: "forge-guarantees" }, "保证保留：" + algo.guarantees.map(function (r) { return ROLE_LABELS[r] || r; }).join(" · ")) : null,
           algo.autoTrigger ? h("div", { className: "forge-trigger" }, "自动触发阀位：" + Math.round(algo.autoTrigger.pressureThreshold * 100) + "%（" + (algo.autoTrigger.source === "algorithm" ? "算法自带" : "默认") + "）") : null,
-          algo.recommendation ? h("div", { className: "forge-rec" }, "★ " + algo.recommendation.text) : null,
+          lifecycleStage(algo) !== "deprecated" && algo.recommendation ? h("div", { className: "forge-rec" }, "★ " + algo.recommendation.text) : null,
         ),
         h(
           "section",
@@ -686,6 +790,9 @@ window.__ModuleLoader__.load({
           h(NumberRow, { label: "每次预算（tokens）", value: policy.recall.budgetTokens, min: 1, onChange: function (v) { setPart("recall", { budgetTokens: Math.max(1, Math.round(v)) }); } }),
           h(NumberRow, { label: "最多条数", value: policy.recall.limit, min: 1, onChange: function (v) { setPart("recall", { limit: Math.max(1, Math.round(v)) }); } }),
           h(ToggleRow, { label: "同一会话里同一 claim 只注入一次", checked: policy.recall.perClaimOnce, onChange: function (v) { setPart("recall", { perClaimOnce: v }); } }),
+          h(ToggleRow, { label: "始终注入核心记忆（pinned claim）", checked: policy.recall.pinnedEnabled, onChange: function (v) { setPart("recall", { pinnedEnabled: v }); } }),
+          h(NumberRow, { label: "核心记忆预算（tokens）", value: policy.recall.pinnedBudgetTokens, min: 1, onChange: function (v) { setPart("recall", { pinnedBudgetTokens: Math.max(1, Math.round(v)) }); } }),
+          h(NumberRow, { label: "核心记忆最多条数", value: policy.recall.pinnedLimit, min: 1, onChange: function (v) { setPart("recall", { pinnedLimit: Math.max(1, Math.round(v)) }); } }),
         ),
         h(
           "div",
@@ -855,6 +962,17 @@ window.__ModuleLoader__.load({
         setStatus("");
       };
 
+      const switchReplacement = function (kind, replacement) {
+        if (!replacement) return;
+        const next = {};
+        next.compression = picked.compression;
+        next.memory = picked.memory;
+        if (picked.extraction) next.extraction = picked.extraction;
+        next[kind] = replacement;
+        setPicked(next);
+        setStatus("已选择替代算法 " + replacement + "，点击「保存」生效。");
+      };
+
       const save = async function () {
         setBusy(true);
         setStatus("保存中…");
@@ -908,6 +1026,12 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const selectionWarnings = Array.isArray(catalog.warnings)
+        ? catalog.warnings.filter(function (w) {
+            return w && (w.code === "selection/deprecated" || w.code === "selection/retired" || w.code === "selection/migrated");
+          })
+        : [];
+
       return h(
         "div",
         { className: "forge-root forge-main", "data-forge-main": "true" },
@@ -924,50 +1048,113 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { className: "forge-panel" },
+            selectionWarnings.length > 0
+              ? h(
+                  "div",
+                  { className: "forge-migration", "data-forge-migration-banner": "true" },
+                  selectionWarnings.map(function (w, index) {
+                    return h(
+                      "div",
+                      { key: (w.code || "warn") + ":" + (w.kind || "") + ":" + index, className: "forge-migration-warn" },
+                      w.message,
+                      w.replacedBy
+                        ? h("button", {
+                            type: "button",
+                            className: "forge-btn-sm",
+                            "data-forge-migrate-to": w.replacedBy,
+                            onClick: function () { switchReplacement(w.kind, w.replacedBy); },
+                          }, "切换到 " + w.replacedBy)
+                        : null,
+                    );
+                  }),
+                )
+              : null,
             (function () {
               const byKind = {};
               (catalog.sections || []).forEach(function (s) { byKind[s.kind] = s; });
               const renderSection = function (section, titleOverride) {
                 if (!section) return null;
-                const cards = [];
-                if (section.kind === "extraction") {
-                  cards.push(
-                    h(
-                      "label",
-                      { className: "forge-card" + (!picked || !picked.extraction ? " forge-card-on" : ""), key: "forge-extraction-off" },
-                      h(
-                        "div",
-                        { className: "forge-card-head" },
-                        h("input", { type: "radio", name: "forge-extraction", value: "", checked: !picked || !picked.extraction, onChange: function () { onPick("extraction", null); } }),
-                        h("span", { className: "forge-title" }, "不提取"),
-                      ),
-                      h("div", { className: "forge-tags" }, h("span", { className: "forge-tag" }, "关闭记忆写入")),
-                      h("div", { className: "forge-summary" }, "不自动把会话事件写成记忆。"),
-                    ),
-                  );
-                }
-                if (section.algorithms.length === 0) {
-                  cards.push(h("div", { className: "forge-empty", "data-forge-empty": section.kind }, section.kind === "extraction" ? "还没有注册提取器。" : "暂无算法。"));
-                } else {
-                  for (const algo of section.algorithms) {
-                    cards.push(
-                      h(AlgorithmCard, {
-                        key: algo.id,
-                        kind: section.kind,
-                        algo: algo,
-                        checked: Boolean(picked && picked[section.kind] === algo.id),
-                        onPick: onPick,
-                        onOpen: openDetail,
-                        customizedCount: customizedCountOf(section.kind, algo),
-                      }),
+                const selectedId = picked ? picked[section.kind] : null;
+                const cardsFor = function (list) {
+                  return list.map(function (algo) {
+                    return h(AlgorithmCard, {
+                      key: algo.id,
+                      kind: section.kind,
+                      algo: algo,
+                      checked: Boolean(selectedId === algo.id),
+                      onPick: onPick,
+                      onOpen: openDetail,
+                      customizedCount: customizedCountOf(section.kind, algo),
+                    });
+                  });
+                };
+                const renderGroup = function (key, title, list, opts) {
+                  const options = opts || {};
+                  const cards = options.extraCards ? [...options.extraCards, ...cardsFor(list)] : cardsFor(list);
+                  if (cards.length === 0) return null;
+                  const body = h("div", { className: "forge-cards", "data-forge-cards": section.kind + ":" + key }, cards);
+                  const head = title
+                    ? h("div", { className: "forge-algo-group-title" }, title, h("span", { className: "forge-group-count" }, cards.length + " 个"))
+                    : null;
+                  if (options.details) {
+                    return h(
+                      "details",
+                      { className: "forge-algo-group forge-group-deprecated", key: key, "data-forge-group": key, open: options.open || undefined },
+                      h("summary", null, head),
+                      body,
                     );
                   }
+                  return h("div", { className: "forge-algo-group", key: key, "data-forge-group": key }, head, body);
+                };
+
+                const byStage = function (stage) {
+                  return section.algorithms.filter(function (algo) { return lifecycleStage(algo) === stage; });
+                };
+                const recommended = byStage("recommended");
+                const stable = byStage("stable");
+                const experimental = byStage("experimental");
+                const deprecated = byStage("deprecated");
+                const retired = byStage("retired");
+                const groups = [];
+
+                // 推荐 + 稳定（+ 实验）合成一张可用列表：不按阶段分块，只保留卡片上的生命周期徽章。
+                const available = [...recommended, ...stable, ...experimental];
+                groups.push(renderGroup("available", "", available));
+                if (deprecated.length > 0) {
+                  const selectedDeprecated = deprecated.some(function (algo) { return algo.id === selectedId; });
+                  groups.push(renderGroup("deprecated", "弃用（兼容）", deprecated, { details: true, open: selectedDeprecated }));
+                }
+                if (retired.length > 0) {
+                  const selectedRetired = retired.some(function (algo) { return algo.id === selectedId; });
+                  groups.push(renderGroup("retired", "已退役", retired, { details: true, open: selectedRetired }));
+                }
+                if (section.algorithms.length === 0) {
+                  groups.push(h("div", { className: "forge-empty", "data-forge-empty": section.kind, key: "empty" }, section.kind === "extraction" ? "还没有注册提取器。" : "暂无算法。"));
                 }
                 return h(
                   "section",
                   { className: "forge-section", key: section.kind, "data-forge-section": section.kind },
-                  h("h4", { className: "forge-section-title" }, titleOverride || section.title, h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || "")),
-                  h("div", { className: "forge-cards", "data-forge-cards": section.kind }, cards),
+                  h(
+                    "h4",
+                    { className: "forge-section-title" },
+                    titleOverride || section.title,
+                    h("span", { className: "forge-section-sub" }, sectionHint[section.kind] || ""),
+                    section.kind === "extraction"
+                      ? h(
+                          "label",
+                          { className: "forge-no-extraction", "data-forge-extraction-off": "true" },
+                          h("input", {
+                            type: "radio",
+                            name: "forge-extraction",
+                            value: "",
+                            checked: !picked || !picked.extraction,
+                            onChange: function () { onPick("extraction", null); },
+                          }),
+                          h("span", null, "不提取"),
+                        )
+                      : null,
+                  ),
+                  h("div", { className: "forge-algo-groups", "data-forge-cards": section.kind }, groups),
                 );
               };
               return [

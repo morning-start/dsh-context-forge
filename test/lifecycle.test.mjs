@@ -47,7 +47,7 @@ test("readLifecycleConfig：空 home → 默认值、无问题、configFile 不�
   const fresh = readLifecycleConfig({ home, registry: REGISTRY });
   assert.equal(fresh.configFile.exists, false);
   assert.deepEqual(fresh.problems, []);
-  assert.equal(fresh.selection.compression, "failure-first-extractive");
+  assert.equal(fresh.selection.compression, "goal-failure-constraint");
   assert.equal(fresh.autoPolicy.enabled, true);
 
   const home2 = tmpHome();
@@ -55,14 +55,14 @@ test("readLifecycleConfig：空 home → 默认值、无问题、configFile 不�
   const broken = readLifecycleConfig({ home: home2, registry: REGISTRY });
   assert.equal(broken.configFile.exists, true);
   assert.ok(broken.problems.some((p) => p.code === "config/unreadable"));
-  assert.equal(broken.selection.compression, "failure-first-extractive", "坏配置仍按默认运行");
+  assert.equal(broken.selection.compression, "goal-failure-constraint", "坏配置仍按默认运行");
 
   const home3 = tmpHome();
   fs.writeFileSync(path.join(home3, "context-forge.json"), JSON.stringify({ version: 1, selection: { compression: "no-such-algo", memory: "lexical-claim-recall" }, autoPolicy: { maxDropRatio: 5 } }));
   const invalid = readLifecycleConfig({ home: home3, registry: REGISTRY });
   assert.ok(invalid.problems.some((p) => p.code === "config/selection-invalid"));
   assert.ok(invalid.problems.some((p) => p.code === "config/policy-invalid" && p.path.startsWith("autoPolicy")));
-  assert.equal(invalid.selection.compression, "failure-first-extractive", "无效选择回退默认");
+  assert.equal(invalid.selection.compression, "goal-failure-constraint", "无效选择回退默认");
 });
 
 test("probeStore：目录不存在 → exists:false + store/missing；initLifecycle 后 → exists:true、空库 verify ok；重复 init 幂等", () => {
