@@ -350,4 +350,4 @@ node scripts/conformance.mjs ./examples/acme-context-algos/index.mjs  # 第三�
 - **UI**：每个 kind 的可用算法（recommended + stable + experimental）合并成一个列表，弃用（兼容）/ 已退役各自折叠；
   卡片带生命周期徽章与领域标签；
   详情页有生命周期步骤条、替代/退役说明、擅长/不适合；当前选中 deprecated 时顶部显示迁移条与“切换到替代”。
-- **范围**：本版不标 retired、不删实现；0.2.0 后再迁移/删除。详见 `docs/design/34-算法生命周期与标签.md`。
+- **范围**：本版不标 retired、不删实现；0.3.0 后再迁移/删除。详见 `docs/design/34-算法生命周期与标签.md`。

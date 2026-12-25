@@ -14,7 +14,7 @@
 **接入半** = `service.mjs` / `authoring.mjs`（第三方算法插件接入 `contextForge` 服务）。**不含任何算法实现**。
 
 ```
-dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
+dsh-context-forge/                       @morning-start/dsh-context-forge 0.2.0（根 = DSH 主包：index.js / client.js / cordis.patch.yml）
 ├─ algorithms/                          内置算法（根主包自己的 provider，不属于 SDK）：FFE / UCF / GFC / GRD / HS / SHS / TOC / OM / LCR / RPR / LGR / MER / HR / UCE / MEE + index.mjs（REGISTRY / BUILTIN / DEFAULT_SELECTION）
 ├─ plugin/                              DSH 适配层（api / auto-hook / compress-core / memory-auto / recall-inject / claim-store / memory-tools …）
 ├─ scripts/                             CLI 与门禁（wiring / gen-closed-set / extract-once / algo-* / memory / conformance / context-forge-status …）
@@ -23,7 +23,7 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15
 ├─ examples/standalone-kit/             不装 DSH/宿主，普通 Node 跑 SDK 基础流程（contract + flows + testing）
 ├─ contract-shim.mjs                    旧出口 ./contract → @morning-start/dsh-context-forge-sdk/contract/index.mjs（longmemory 兼容）
 ├─ packages/
-│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.5.1（唯一子包，零第三方依赖、不 import DSH）
+│  └─ sdk/                              @morning-start/dsh-context-forge-sdk 0.6.0（唯一子包，零第三方依赖、不 import DSH）
 │     ├─ index.mjs                      入口：重导出 contract/index + service + authoring（不重导出任何算法）
 │     ├─ service.mjs                    宿主服务形状 / createProviderService / CONTEXT_FORGE_SERVICE（"contextForge"）
 │     ├─ authoring.mjs                  第三方接入：defineAlgorithmPlugin(...) → { name, apply }
@@ -44,7 +44,7 @@ dsh-context-forge/                       @morning-start/dsh-context-forge 0.1.15
 SDK = 通用层（契约 + 端口 + 编排 + 流程 + 基础设施 + 接入面）；算法 = 根主包自己的内置 provider（`algorithms/`），**不进 SDK**。
 边界靠目录 + 测试守（`test/workspace-structure.test.mjs`：全 SDK 只 import node://包内相对；kit 不得 import service/authoring/index；SDK 里不得有 algorithms；根 algorithms 只 import SDK contract）；独立使用由 `test/sdk-kit.test.mjs` + `examples/standalone-kit/run.mjs` 验。分层与逐文件归属：[docs/SDK.md](docs/SDK.md)。
 
-`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.5.1）。
+`pnpm install` 建立 workspace 链接（`workspace:*`）；`pnpm pack` / `pnpm publish` 会把 `workspace:*` 改写成实际版本（root → sdk 0.6.0）。
 **发布顺序：先 `packages/sdk`，再根主包**（npm 上旧的 0.1.2 是拆包前单包版；新结构尚未发版）。
 常用：`pnpm install`、`pnpm test`（根，341 条）、`pnpm run gate`、`pnpm -r list --depth -1`、`node examples/standalone-kit/run.mjs`。
 

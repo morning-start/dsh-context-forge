@@ -75,7 +75,7 @@ test("目录条目带 lifecycle / tags / avoidFor；内置旧算法为 deprecate
   assert.ok(comp["goal-failure-constraint"].avoidFor.length > 0);
   assert.equal(comp["failure-first-extractive"].lifecycle.stage, "deprecated");
   assert.equal(comp["failure-first-extractive"].lifecycle.replacedBy, "goal-failure-constraint");
-  assert.equal(comp["failure-first-extractive"].lifecycle.removeAfter, "0.2.0");
+  assert.equal(comp["failure-first-extractive"].lifecycle.removeAfter, "0.3.0");
   assert.equal(mem["rule-recency-recall"].lifecycle.replacedBy, "semantic-hybrid-recall");
   assert.equal(mem["semantic-hybrid-recall"].lifecycle.stage, "recommended");
   // 第三方没写 lifecycle → 目录按 stable 暴露，不影响兼容
